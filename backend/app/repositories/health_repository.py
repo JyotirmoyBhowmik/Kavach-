@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass
+
+from redis.asyncio import Redis
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+logger = logging.getLogger("kavach.health.repository")
+
+
+@dataclass(frozen=True, slots=True)
+class ProbeResult:
+    ok: bool
+    latency_ms: float
+    detail: str | None = None
+
+
+class HealthRepository:
+    """Performs low-level parameterized connectivity checks against PostgreSQL and Redis."""
+
+    def __init__(
+        self,
+        *,
+        db_engine: AsyncEngine,
+        redis_client: Redis,
+        timeout_seconds: float = 2.0,
+    ) -> None:
+        self._db_engine = db_engine
+        self._redis_client = redis_client
+        self._timeout_seconds = timeout_seconds
+
+    async def check_postgres(self) -> ProbeResult:
+        start = time.perf_counter()
+        try:
+            async with asyncio.timeout(self._timeout_seconds), self._db_engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            latency = round((time.perf_counter() - start) * 1000, 2)
+            return ProbeResult(ok=True, latency_ms=latency)
+        except Exception:
+            latency = round((time.perf_counter() - start) * 1000, 2)
+            logger.warning("PostgreSQL readiness check failed", exc_info=True)
+            return ProbeResult(
+                ok=False,
+                latency_ms=latency,
+                detail="Database connectivity check failed.",
+            )
+
+    async def check_redis(self) -> ProbeResult:
+        start = time.perf_counter()
+        try:
+            async with asyncio.timeout(self._timeout_seconds):
+                pong = await self._redis_client.ping()
+            latency = round((time.perf_counter() - start) * 1000, 2)
+            if not pong:
+                return ProbeResult(
+                    ok=False,
+                    latency_ms=latency,
+                    detail="Redis ping returned unexpected response.",
+                )
+            return ProbeResult(ok=True, latency_ms=latency)
+        except Exception:
+            latency = round((time.perf_counter() - start) * 1000, 2)
+            logger.warning("Redis readiness check failed", exc_info=True)
+            return ProbeResult(
+                ok=False,
+                latency_ms=latency,
+                detail="Cache broker connectivity check failed.",
+            )

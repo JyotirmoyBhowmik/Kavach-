@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class HealthResponse(BaseModel):
+    """Liveness probe response."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["ok"] = "ok"
+    service: str
+    version: str
+    environment: str
+    timestamp: datetime
+
+
+class DependencyCheck(BaseModel):
+    """Individual backing dependency readiness result."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["ok", "error"]
+    latency_ms: float = Field(ge=0.0)
+    detail: str | None = None
+
+
+class ReadinessResponse(BaseModel):
+    """Readiness probe aggregating PostgreSQL and Redis availability."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["ready", "degraded"]
+    checks: dict[str, DependencyCheck]
+    timestamp: datetime
+
+
+class OrganizationStatusResponse(BaseModel):
+    """Tenant-scoped system status demonstrating RBAC + object-level authorization."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    environment: str
+    version: str
+    readiness: ReadinessResponse

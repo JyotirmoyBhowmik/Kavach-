@@ -1,0 +1,6 @@
+{
+  "name": "Kavach",
+  "description": "Web-based Vulnerability Management System with modular FastAPI backend, React TypeScript console, RBAC, and DevSecOps foundation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

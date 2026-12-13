@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends
+
+from app.core.config import Settings, get_settings
+from app.core.database import get_engine
+from app.core.errors import ErrorEnvelope
+from app.core.redis import get_redis_client
+from app.core.security import Principal, Role, require_roles
+from app.repositories.health_repository import HealthRepository
+from app.schemas.health import (
+    HealthResponse,
+    OrganizationStatusResponse,
+    ReadinessResponse,
+)
+from app.services.health_service import HealthService
+
+probe_router = APIRouter(tags=["probes"])
+system_v1_router = APIRouter(prefix="/system", tags=["system"])
+
+
+def get_health_service(settings: Settings = Depends(get_settings)) -> HealthService:
+    repository = HealthRepository(
+        db_engine=get_engine(),
+        redis_client=get_redis_client(),
+        timeout_seconds=settings.readiness_timeout_seconds,
+    )
+    return HealthService(repository=repository, settings=settings)
+
+
+@probe_router.get(
+    "/health",
+    response_model=HealthResponse,
+    summary="Liveness probe",
+    description="Returns 200 OK when the Kavach API process is alive.",
+)
+async def health_check(
+    service: HealthService = Depends(get_health_service),
+) -> HealthResponse:
+    return service.get_liveness()
+
+
+@probe_router.get(
+    "/ready",
+    response_model=ReadinessResponse,
+    responses={503: {"model": ErrorEnvelope, "description": "Backing dependency unavailable"}},
+    summary="Readiness probe",
+    description="Verifies PostgreSQL and Redis connectivity before serving traffic.",
+)
+async def readiness_check(
+    service: HealthService = Depends(get_health_service),
+) -> ReadinessResponse:
+    return await service.get_readiness(raise_on_degraded=True)
+
+
+@system_v1_router.get(
+    "/organizations/{organization_id}/status",
+    response_model=OrganizationStatusResponse,
+    responses={
+        401: {"model": ErrorEnvelope, "description": "Authentication required"},
+        403: {"model": ErrorEnvelope, "description": "Forbidden by RBAC or tenant isolation"},
+        422: {"model": ErrorEnvelope, "description": "Validation error"},
+    },
+    summary="Tenant-scoped system status",
+    description=(
+        "Returns readiness diagnostics scoped to an organization. "
+        "Enforces RBAC (admin, analyst, auditor) and object-level tenant authorization."
+    ),
+)
+async def organization_system_status(
+    organization_id: UUID,
+    principal: Principal = Depends(require_roles(Role.ADMIN, Role.ANALYST, Role.AUDITOR)),
+    service: HealthService = Depends(get_health_service),
+) -> OrganizationStatusResponse:
+    return await service.get_organization_status(
+        organization_id=organization_id,
+        principal=principal,
+    )
