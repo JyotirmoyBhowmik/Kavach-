@@ -1,0 +1,112 @@
+import type { AppRouteId, Role, TeamRecord, UserSummary } from '../types/api';
+
+export interface RoutePolicy {
+  id: AppRouteId;
+  label: string;
+  allowedRoles: readonly Role[];
+}
+
+export const ROUTE_POLICIES: readonly RoutePolicy[] = [
+  {
+    id: 'executive',
+    label: 'Executive Dashboard',
+    allowedRoles: ['admin', 'executive', 'auditor'],
+  },
+  {
+    id: 'overview',
+    label: 'Platform Overview',
+    allowedRoles: ['admin', 'analyst', 'auditor'],
+  },
+  {
+    id: 'users-teams',
+    label: 'Users & Teams',
+    allowedRoles: ['admin', 'analyst', 'remediator', 'auditor'],
+  },
+  {
+    id: 'audit-logs',
+    label: 'Audit Logs',
+    allowedRoles: ['admin', 'auditor'],
+  },
+  {
+    id: 'access-control',
+    label: 'Access Control',
+    allowedRoles: ['admin', 'analyst', 'auditor'],
+  },
+  {
+    id: 'mfa-security',
+    label: 'MFA & Session',
+    allowedRoles: ['admin', 'analyst', 'remediator', 'auditor', 'executive'],
+  },
+  {
+    id: 'architecture',
+    label: 'Architecture',
+    allowedRoles: ['admin', 'auditor'],
+  },
+];
+
+export function getNavRoutesForRole(role: Role): RoutePolicy[] {
+  return ROUTE_POLICIES.filter((route) => route.allowedRoles.includes(role));
+}
+
+export function getDefaultRouteForRole(role: Role): AppRouteId {
+  if (role === 'executive') return 'executive';
+  if (role === 'remediator') return 'users-teams';
+  return 'overview';
+}
+
+export function isRoleAllowedOnRoute(role: Role, routeId: AppRouteId): boolean {
+  const policy = ROUTE_POLICIES.find((item) => item.id === routeId);
+  if (!policy) return false;
+  return policy.allowedRoles.includes(role);
+}
+
+export function filterVisibleTeams(user: UserSummary, allTeams: readonly TeamRecord[]): TeamRecord[] {
+  const sameOrg = allTeams.filter((team) => team.organization_id === user.organization_id);
+  if (user.role === 'admin' || user.role === 'auditor') {
+    return sameOrg;
+  }
+  return sameOrg.filter((team) => user.team_ids.includes(team.id));
+}
+
+export function filterVisibleUsers(
+  caller: UserSummary,
+  allUsers: readonly UserSummary[],
+): UserSummary[] {
+  const sameOrg = allUsers.filter((u) => u.organization_id === caller.organization_id);
+  if (caller.role === 'admin' || caller.role === 'auditor') {
+    return sameOrg;
+  }
+  if (caller.role === 'executive') {
+    return [];
+  }
+  const callerTeams = new Set(caller.team_ids);
+  return sameOrg.filter(
+    (u) => u.id === caller.id || u.team_ids.some((tid) => callerTeams.has(tid)),
+  );
+}
+
+export function validatePasswordStrength(password: string): string | null {
+  if (password.length < 12) {
+    return 'Password must be at least 12 characters long.';
+  }
+  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
+    return 'Password must include uppercase, lowercase, a number, and a special character.';
+  }
+  return null;
+}
+
+export function validateMfaCodeInput(code: string, mode: 'totp' | 'recovery'): string | null {
+  const trimmed = code.trim();
+  if (!trimmed) {
+    return mode === 'totp'
+      ? 'Enter the 6-digit code from your authenticator app.'
+      : 'Enter an 8-character single-use recovery code (e.g., K7M2-P9Q4).';
+  }
+  if (mode === 'totp' && !/^\d{6}$/.test(trimmed)) {
+    return 'Authenticator code must be exactly 6 numeric digits.';
+  }
+  if (mode === 'recovery' && !/^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/.test(trimmed)) {
+    return 'Recovery code must follow the XXXX-XXXX format.';
+  }
+  return null;
+}

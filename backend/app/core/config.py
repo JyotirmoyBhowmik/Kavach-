@@ -34,6 +34,27 @@ class Settings(BaseSettings):
     db_max_overflow: int = Field(default=20, ge=0, le=100)
     readiness_timeout_seconds: float = Field(default=2.0, gt=0.1, le=30.0)
 
+    jwt_issuer: str = Field(default="kavach-api")
+    access_token_expire_minutes: int = Field(default=15, ge=1, le=60)
+    mfa_challenge_expire_minutes: int = Field(default=5, ge=1, le=15)
+    refresh_token_expire_days: int = Field(default=7, ge=1, le=30)
+    refresh_cookie_name: str = Field(default="kavach_refresh_token")
+    refresh_cookie_secure: bool = Field(default=True)
+    refresh_cookie_samesite: Literal["lax", "strict", "none"] = Field(default="lax")
+    refresh_cookie_path: str = Field(default="/api/v1/auth")
+
+    max_failed_login_attempts: int = Field(default=5, ge=3, le=20)
+    account_lockout_minutes: int = Field(default=15, ge=1, le=120)
+    auth_rate_limit_requests: int = Field(default=10, ge=1, le=200)
+    auth_rate_limit_window_seconds: int = Field(default=60, ge=10, le=3600)
+
+    # Pluggable OIDC (Keycloak / Auth0) settings
+    auth_provider: Literal["local", "oidc"] = Field(default="local")
+    oidc_issuer_url: str | None = Field(default=None)
+    oidc_client_id: str | None = Field(default=None)
+    oidc_audience: str | None = Field(default=None)
+    oidc_jwks_url: str | None = Field(default=None)
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:

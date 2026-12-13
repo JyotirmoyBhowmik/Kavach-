@@ -35,12 +35,14 @@ class KavachError(Exception):
         message: str,
         status_code: int = status.HTTP_400_BAD_REQUEST,
         details: list[dict[str, Any]] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.status_code = status_code
         self.details = details or []
+        self.headers = headers or {}
 
 
 class AuthenticationError(KavachError):
@@ -58,6 +60,35 @@ class AuthorizationError(KavachError):
             code="FORBIDDEN",
             message=message,
             status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+
+class AccountLockedError(KavachError):
+    def __init__(
+        self,
+        message: str = "Account is temporarily locked due to repeated failed login attempts.",
+        retry_after_seconds: int | None = None,
+    ) -> None:
+        headers = {"Retry-After": str(retry_after_seconds)} if retry_after_seconds else {}
+        super().__init__(
+            code="ACCOUNT_LOCKED",
+            message=message,
+            status_code=status.HTTP_423_LOCKED,
+            headers=headers,
+        )
+
+
+class RateLimitError(KavachError):
+    def __init__(
+        self,
+        message: str = "Too many authentication requests. Please retry later.",
+        retry_after_seconds: int = 60,
+    ) -> None:
+        super().__init__(
+            code="RATE_LIMIT_EXCEEDED",
+            message=message,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(retry_after_seconds)},
         )
 
 
@@ -99,6 +130,7 @@ def _build_error_response(
     code: str,
     message: str,
     details: list[dict[str, Any]] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     envelope = ErrorEnvelope(
         error=ErrorBody(
@@ -108,7 +140,11 @@ def _build_error_response(
             details=details or [],
         )
     )
-    return JSONResponse(status_code=status_code, content=envelope.model_dump())
+    return JSONResponse(
+        status_code=status_code,
+        content=envelope.model_dump(),
+        headers=headers or None,
+    )
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -121,6 +157,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             code=exc.code,
             message=exc.message,
             details=exc.details,
+            headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)

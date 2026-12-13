@@ -1,0 +1,117 @@
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from app.core.security import Role
+from app.schemas.auth import UserSummary
+
+_PASSWORD_UPPER_RE = re.compile(r"[A-Z]")
+_PASSWORD_LOWER_RE = re.compile(r"[a-z]")
+_PASSWORD_DIGIT_RE = re.compile(r"\d")
+_PASSWORD_SYMBOL_RE = re.compile(r"[^A-Za-z0-9]")
+
+
+class UserCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    full_name: str = Field(min_length=2, max_length=160)
+    password: str = Field(min_length=12, max_length=128)
+    role: Role = Role.REMEDIATOR
+    team_ids: list[UUID] = Field(default_factory=list)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, value: str) -> str:
+        if not (
+            _PASSWORD_UPPER_RE.search(value)
+            and _PASSWORD_LOWER_RE.search(value)
+            and _PASSWORD_DIGIT_RE.search(value)
+            and _PASSWORD_SYMBOL_RE.search(value)
+        ):
+            raise ValueError(
+                "Password must be at least 12 characters and include uppercase, lowercase, "
+                "number, and special characters."
+            )
+        return value
+
+
+class UserRoleUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Role
+
+
+class UserStatusUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    is_active: bool
+
+
+class UserListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[UserSummary]
+    total: int
+
+
+class TeamCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=2, max_length=120)
+    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$")
+    description: str | None = Field(default=None, max_length=400)
+
+
+class TeamResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    organization_id: UUID
+    name: str
+    slug: str
+    description: str | None = None
+    member_ids: list[UUID] = Field(default_factory=list)
+    created_at: datetime
+
+
+class TeamListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[TeamResponse]
+    total: int
+
+
+class TeamMemberAssignRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: UUID
+
+
+class AuditLogResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    organization_id: UUID | None
+    actor_user_id: UUID | None
+    actor_email: str | None
+    action: str
+    target_type: str
+    target_id: str | None
+    request_id: str | None
+    ip_address: str | None
+    outcome: str
+    details: dict[str, Any]
+    created_at: datetime
+
+
+class AuditLogListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[AuditLogResponse]
+    total: int

@@ -1,0 +1,485 @@
+from __future__ import annotations
+
+import hmac
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+from app.core.config import Settings
+from app.core.crypto import (
+    build_totp_provisioning_uri,
+    create_access_token,
+    create_mfa_challenge_token,
+    decode_jwt_token,
+    decrypt_totp_secret,
+    encrypt_totp_secret,
+    generate_opaque_token,
+    generate_recovery_codes,
+    generate_totp_secret,
+    hash_opaque_token,
+    hash_password,
+    hash_recovery_code,
+    needs_password_rehash,
+    verify_password,
+    verify_totp_code,
+)
+from app.core.errors import AccountLockedError, AuthenticationError, ConflictError
+from app.core.logging import request_id_ctx
+from app.core.security import Principal, Role
+from app.models.iam import User
+from app.repositories.audit_repository import AuditRepository
+from app.repositories.auth_repository import AuthRepository
+from app.schemas.auth import (
+    LoginResponse,
+    MfaConfirmResponse,
+    MfaEnrollResponse,
+    TokenResponse,
+    UserSummary,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedSession:
+    response: LoginResponse | TokenResponse
+    refresh_token: str | None = None
+
+
+def user_to_summary(user: User) -> UserSummary:
+    return UserSummary(
+        id=user.id,
+        organization_id=user.organization_id,
+        email=user.email,
+        full_name=user.full_name,
+        role=Role(user.role_name),
+        team_ids=list(user.team_ids),
+        mfa_enabled=user.mfa_enabled,
+        is_active=user.is_active,
+        auth_provider=user.auth_provider,
+        last_login_at=user.last_login_at,
+    )
+
+
+class AuthService:
+    """Orchestrates Argon2id login, lockout, TOTP MFA, rotating refresh tokens, and audit logging."""
+
+    def __init__(
+        self,
+        *,
+        auth_repo: AuthRepository,
+        audit_repo: AuditRepository,
+        settings: Settings,
+    ) -> None:
+        self._auth_repo = auth_repo
+        self._audit_repo = audit_repo
+        self._settings = settings
+
+    async def login(
+        self,
+        *,
+        email: str,
+        password: str,
+        ip_address: str | None = None,
+    ) -> IssuedSession:
+        normalized_email = email.strip().lower()
+        user = await self._auth_repo.get_user_by_email(normalized_email)
+        now = datetime.now(UTC)
+
+        if user is None:
+            # Constant-time dummy Argon2id verification mitigates email enumeration timing attacks
+            verify_password(password, None)
+            await self._audit_repo.create_event(
+                organization_id=None,
+                actor_user_id=None,
+                actor_email=normalized_email,
+                action="auth.login.failed",
+                target_type="session",
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                outcome="failure",
+                details={"reason": "invalid_credentials"},
+            )
+            raise AuthenticationError("Invalid email or password.")
+
+        if not user.is_active:
+            verify_password(password, None)
+            await self._audit_repo.create_event(
+                organization_id=user.organization_id,
+                actor_user_id=user.id,
+                actor_email=user.email,
+                action="auth.login.failed",
+                target_type="user",
+                target_id=str(user.id),
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                outcome="failure",
+                details={"reason": "account_inactive"},
+            )
+            raise AuthenticationError("Invalid email or password.")
+
+        if user.locked_until is not None and user.locked_until > now:
+            remaining = max(1, int((user.locked_until - now).total_seconds()))
+            await self._audit_repo.create_event(
+                organization_id=user.organization_id,
+                actor_user_id=user.id,
+                actor_email=user.email,
+                action="auth.login.locked",
+                target_type="user",
+                target_id=str(user.id),
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                outcome="denied",
+                details={"retry_after_seconds": remaining},
+            )
+            raise AccountLockedError(retry_after_seconds=remaining)
+
+        if not verify_password(password, user.password_hash):
+            user.failed_login_attempts += 1
+            locked_now = False
+            if user.failed_login_attempts >= self._settings.max_failed_login_attempts:
+                user.locked_until = now + timedelta(minutes=self._settings.account_lockout_minutes)
+                locked_now = True
+            await self._auth_repo.save_user(user)
+            await self._audit_repo.create_event(
+                organization_id=user.organization_id,
+                actor_user_id=user.id,
+                actor_email=user.email,
+                action="auth.login.locked" if locked_now else "auth.login.failed",
+                target_type="user",
+                target_id=str(user.id),
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                outcome="failure",
+                details={
+                    "failed_attempts": user.failed_login_attempts,
+                    "locked": locked_now,
+                },
+            )
+            if locked_now:
+                raise AccountLockedError(
+                    retry_after_seconds=self._settings.account_lockout_minutes * 60
+                )
+            raise AuthenticationError("Invalid email or password.")
+
+        # Password matched: reset lockout counters and transparently rehash if parameters upgraded
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        if user.password_hash and needs_password_rehash(user.password_hash):
+            user.password_hash = hash_password(password)
+        await self._auth_repo.save_user(user)
+
+        if user.mfa_enabled:
+            challenge_token, challenge_ttl = create_mfa_challenge_token(
+                user_id=user.id,
+                organization_id=user.organization_id,
+                settings=self._settings,
+            )
+            await self._audit_repo.create_event(
+                organization_id=user.organization_id,
+                actor_user_id=user.id,
+                actor_email=user.email,
+                action="auth.mfa.challenged",
+                target_type="user",
+                target_id=str(user.id),
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                outcome="success",
+            )
+            return IssuedSession(
+                response=LoginResponse(
+                    mfa_required=True,
+                    mfa_challenge_token=challenge_token,
+                    expires_in=challenge_ttl,
+                ),
+                refresh_token=None,
+            )
+
+        return await self._issue_full_session(
+            user=user,
+            mfa_verified=False,
+            ip_address=ip_address,
+            audit_action="auth.login.succeeded",
+        )
+
+    async def verify_mfa_login(
+        self,
+        *,
+        mfa_challenge_token: str,
+        code: str,
+        ip_address: str | None = None,
+    ) -> IssuedSession:
+        claims = decode_jwt_token(
+            mfa_challenge_token,
+            expected_type="mfa_challenge",
+            settings=self._settings,
+        )
+        user_id = UUID(str(claims["sub"]))
+        user = await self._auth_repo.get_user_by_id(user_id)
+        if user is None or not user.is_active or not user.mfa_enabled or not user.mfa_secret_encrypted:
+            raise AuthenticationError("MFA verification could not be completed.")
+
+        secret_key = self._settings.secret_key.get_secret_value()
+        totp_secret = decrypt_totp_secret(user.mfa_secret_encrypted, secret_key=secret_key)
+        used_recovery = False
+
+        verified = verify_totp_code(totp_secret, code)
+        if not verified:
+            # Check single-use recovery codes
+            candidate_hash = hash_recovery_code(code, user_id=user.id, secret_key=secret_key)
+            unused_codes = await self._auth_repo.list_unused_recovery_codes(user.id)
+            for rec in unused_codes:
+                if hmac.compare_digest(rec.code_hash, candidate_hash):
+                    await self._auth_repo.mark_recovery_code_used(rec)
+                    verified = True
+                    used_recovery = True
+                    break
+
+        if not verified:
+            await self._audit_repo.create_event(
+                organization_id=user.organization_id,
+                actor_user_id=user.id,
+                actor_email=user.email,
+                action="auth.mfa.failed",
+                target_type="user",
+                target_id=str(user.id),
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                outcome="failure",
+            )
+            raise AuthenticationError("Invalid MFA verification code.")
+
+        return await self._issue_full_session(
+            user=user,
+            mfa_verified=True,
+            ip_address=ip_address,
+            audit_action="auth.login.succeeded",
+            extra_audit={"mfa_method": "recovery_code" if used_recovery else "totp"},
+        )
+
+    async def enroll_mfa(
+        self,
+        *,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> MfaEnrollResponse:
+        user = await self._auth_repo.get_user_by_id(principal.user_id)
+        if user is None or not user.is_active:
+            raise AuthenticationError("Authenticated user not found.")
+
+        secret_key = self._settings.secret_key.get_secret_value()
+        totp_secret = generate_totp_secret()
+        recovery_codes = generate_recovery_codes(count=8)
+        recovery_hashes = [
+            hash_recovery_code(raw, user_id=user.id, secret_key=secret_key) for raw in recovery_codes
+        ]
+
+        user.mfa_secret_encrypted = encrypt_totp_secret(totp_secret, secret_key=secret_key)
+        user.mfa_enabled = False
+        await self._auth_repo.save_user(user)
+        await self._auth_repo.replace_recovery_codes(user_id=user.id, code_hashes=recovery_hashes)
+
+        await self._audit_repo.create_event(
+            organization_id=user.organization_id,
+            actor_user_id=user.id,
+            actor_email=user.email,
+            action="auth.mfa.enrollment_started",
+            target_type="user",
+            target_id=str(user.id),
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            outcome="success",
+        )
+
+        return MfaEnrollResponse(
+            secret=totp_secret,
+            provisioning_uri=build_totp_provisioning_uri(secret=totp_secret, email=user.email),
+            recovery_codes=recovery_codes,
+        )
+
+    async def confirm_mfa_enrollment(
+        self,
+        *,
+        principal: Principal,
+        code: str,
+        ip_address: str | None = None,
+    ) -> MfaConfirmResponse:
+        user = await self._auth_repo.get_user_by_id(principal.user_id)
+        if user is None or not user.mfa_secret_encrypted:
+            raise ConflictError("MFA enrollment has not been initiated.")
+
+        totp_secret = decrypt_totp_secret(
+            user.mfa_secret_encrypted,
+            secret_key=self._settings.secret_key.get_secret_value(),
+        )
+        if not verify_totp_code(totp_secret, code):
+            raise AuthenticationError("Invalid 6-digit TOTP code.")
+
+        user.mfa_enabled = True
+        await self._auth_repo.save_user(user)
+        await self._audit_repo.create_event(
+            organization_id=user.organization_id,
+            actor_user_id=user.id,
+            actor_email=user.email,
+            action="auth.mfa.enrolled",
+            target_type="user",
+            target_id=str(user.id),
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            outcome="success",
+        )
+        return MfaConfirmResponse(mfa_enabled=True)
+
+    async def refresh_session(
+        self,
+        *,
+        raw_refresh_token: str | None,
+        ip_address: str | None = None,
+    ) -> IssuedSession:
+        if not raw_refresh_token:
+            raise AuthenticationError("Refresh token cookie is missing.")
+
+        token_hash = hash_opaque_token(raw_refresh_token)
+        stored = await self._auth_repo.get_refresh_token_by_hash(token_hash)
+        now = datetime.now(UTC)
+
+        if stored is None:
+            raise AuthenticationError("Invalid refresh token.")
+
+        if stored.revoked_at is not None:
+            # Refresh token replay detected: revoke the entire token family immediately
+            await self._auth_repo.revoke_token_family(stored.family_id)
+            await self._audit_repo.create_event(
+                organization_id=stored.organization_id,
+                actor_user_id=stored.user_id,
+                actor_email=None,
+                action="auth.refresh.reuse_detected",
+                target_type="refresh_token_family",
+                target_id=str(stored.family_id),
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                outcome="denied",
+                details={"revoked_family_id": str(stored.family_id)},
+            )
+            raise AuthenticationError("Refresh token reuse detected. Session revoked.")
+
+        if stored.expires_at <= now:
+            await self._auth_repo.revoke_refresh_token(stored)
+            raise AuthenticationError("Refresh token has expired.")
+
+        user = await self._auth_repo.get_user_by_id(stored.user_id)
+        if user is None or not user.is_active:
+            await self._auth_repo.revoke_token_family(stored.family_id)
+            raise AuthenticationError("Account is inactive.")
+
+        new_raw_refresh = generate_opaque_token()
+        new_record = await self._auth_repo.create_refresh_token(
+            organization_id=user.organization_id,
+            user_id=user.id,
+            family_id=stored.family_id,
+            token_hash=hash_opaque_token(new_raw_refresh),
+            expires_at=now + timedelta(days=self._settings.refresh_token_expire_days),
+        )
+        await self._auth_repo.revoke_refresh_token(stored, replaced_by_token_id=new_record.id)
+
+        access_token, expires_in = create_access_token(
+            user_id=user.id,
+            organization_id=user.organization_id,
+            email=user.email,
+            role=user.role_name,
+            team_ids=user.team_ids,
+            mfa_verified=user.mfa_enabled,
+            settings=self._settings,
+        )
+        return IssuedSession(
+            response=TokenResponse(
+                access_token=access_token,
+                expires_in=expires_in,
+                user=user_to_summary(user),
+            ),
+            refresh_token=new_raw_refresh,
+        )
+
+    async def logout(
+        self,
+        *,
+        raw_refresh_token: str | None,
+        principal: Principal | None = None,
+        ip_address: str | None = None,
+    ) -> None:
+        if raw_refresh_token:
+            stored = await self._auth_repo.get_refresh_token_by_hash(
+                hash_opaque_token(raw_refresh_token)
+            )
+            if stored is not None:
+                await self._auth_repo.revoke_token_family(stored.family_id)
+                await self._audit_repo.create_event(
+                    organization_id=stored.organization_id,
+                    actor_user_id=stored.user_id,
+                    actor_email=principal.email if principal else None,
+                    action="auth.logout",
+                    target_type="session",
+                    target_id=str(stored.family_id),
+                    request_id=request_id_ctx.get(),
+                    ip_address=ip_address,
+                    outcome="success",
+                )
+
+    async def get_current_user_summary(self, principal: Principal) -> UserSummary:
+        user = await self._auth_repo.get_user_by_id(principal.user_id)
+        if user is None or not user.is_active:
+            raise AuthenticationError("Authenticated user is inactive or missing.")
+        return user_to_summary(user)
+
+    async def _issue_full_session(
+        self,
+        *,
+        user: User,
+        mfa_verified: bool,
+        ip_address: str | None,
+        audit_action: str,
+        extra_audit: dict[str, object] | None = None,
+    ) -> IssuedSession:
+        now = datetime.now(UTC)
+        user.last_login_at = now
+        await self._auth_repo.save_user(user)
+
+        access_token, expires_in = create_access_token(
+            user_id=user.id,
+            organization_id=user.organization_id,
+            email=user.email,
+            role=user.role_name,
+            team_ids=user.team_ids,
+            mfa_verified=mfa_verified,
+            settings=self._settings,
+        )
+
+        raw_refresh = generate_opaque_token()
+        await self._auth_repo.create_refresh_token(
+            organization_id=user.organization_id,
+            user_id=user.id,
+            family_id=uuid4(),
+            token_hash=hash_opaque_token(raw_refresh),
+            expires_at=now + timedelta(days=self._settings.refresh_token_expire_days),
+        )
+
+        await self._audit_repo.create_event(
+            organization_id=user.organization_id,
+            actor_user_id=user.id,
+            actor_email=user.email,
+            action=audit_action,
+            target_type="user",
+            target_id=str(user.id),
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            outcome="success",
+            details=extra_audit or {"mfa_verified": mfa_verified},
+        )
+
+        return IssuedSession(
+            response=LoginResponse(
+                mfa_required=False,
+                access_token=access_token,
+                expires_in=expires_in,
+                user=user_to_summary(user),
+            ),
+            refresh_token=raw_refresh,
+        )

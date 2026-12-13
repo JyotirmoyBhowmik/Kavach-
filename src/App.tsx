@@ -1,43 +1,52 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, Layers, Menu, ShieldCheck, X } from 'lucide-react';
+import {
+  Activity,
+  BarChart3,
+  FileClock,
+  KeyRound,
+  Layers,
+  LogOut,
+  Menu,
+  ShieldCheck,
+  Users,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { AccessControlSection } from './components/AccessControlSection';
 import { ArchitectureSection } from './components/ArchitectureSection';
+import { AuditLogsSection } from './components/AuditLogsSection';
+import { ExecutiveDashboardSection } from './components/ExecutiveDashboardSection';
+import { LoginPage } from './components/LoginPage';
+import { MfaSetupSection } from './components/MfaSetupSection';
+import { MfaVerifyStep } from './components/MfaVerifyStep';
 import { OverviewSection } from './components/OverviewSection';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { UsersTeamsSection } from './components/UsersTeamsSection';
+import { useAuth } from './context/AuthContext';
 import { getConfiguredApiBaseUrl, runSystemProbe } from './lib/apiClient';
+import {
+  getDefaultRouteForRole,
+  getNavRoutesForRole,
+  isRoleAllowedOnRoute,
+} from './lib/authDomain';
+import type { AppRouteId } from './types/api';
 
-type SectionId = 'overview' | 'access-control' | 'architecture';
-
-interface NavItem {
-  id: SectionId;
-  label: string;
-  breadcrumb: string;
-  icon: typeof Activity;
-}
-
-const NAV_ITEMS: readonly NavItem[] = [
-  {
-    id: 'overview',
-    label: 'Platform Overview',
-    breadcrumb: 'Platform Overview',
-    icon: Activity,
-  },
-  {
-    id: 'access-control',
-    label: 'Access Control',
-    breadcrumb: 'Access Control',
-    icon: ShieldCheck,
-  },
-  {
-    id: 'architecture',
-    label: 'Architecture',
-    breadcrumb: 'Architecture',
-    icon: Layers,
-  },
-];
+const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
+  executive: BarChart3,
+  overview: Activity,
+  'users-teams': Users,
+  'audit-logs': FileClock,
+  'access-control': ShieldCheck,
+  'mfa-security': KeyRound,
+  architecture: Layers,
+};
 
 export default function App() {
-  const [activeSection, setActiveSection] = useState<SectionId>('overview');
+  const { user, isAuthenticated, pendingMfa, logout } = useAuth();
+  const [activeSection, setActiveSection] = useState<AppRouteId>(() =>
+    user ? getDefaultRouteForRole(user.role) : 'overview',
+  );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const configuredBaseUrl = getConfiguredApiBaseUrl();
@@ -49,9 +58,33 @@ export default function App() {
   const probeQuery = useQuery({
     queryKey: ['system-probe', probeConfig.baseUrl, probeConfig.forceLive],
     queryFn: () => runSystemProbe(probeConfig),
+    enabled: isAuthenticated && activeSection === 'overview',
     staleTime: 30_000,
     retry: false,
   });
+
+  const [previousUserId, setPreviousUserId] = useState<string | null>(() => user?.id ?? null);
+
+  // Synchronously align activeSection when the signed-in user identity changes so
+  // switching from an admin page to an executive account does not trigger a false 403 audit log.
+  const userChanged = Boolean(user && user.id !== previousUserId);
+  const resolvedSection: AppRouteId =
+    user && userChanged && !isRoleAllowedOnRoute(user.role, activeSection)
+      ? getDefaultRouteForRole(user.role)
+      : activeSection;
+
+  useEffect(() => {
+    if (!user) {
+      setPreviousUserId(null);
+      return;
+    }
+    if (user.id !== previousUserId) {
+      setPreviousUserId(user.id);
+      if (!isRoleAllowedOnRoute(user.role, activeSection)) {
+        setActiveSection(getDefaultRouteForRole(user.role));
+      }
+    }
+  }, [activeSection, previousUserId, user]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -64,11 +97,23 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileNavOpen]);
 
-  const currentNav = NAV_ITEMS.find((item) => item.id === activeSection) ?? NAV_ITEMS[0]!;
+  if (!isAuthenticated || !user) {
+    return pendingMfa ? <MfaVerifyStep /> : <LoginPage />;
+  }
 
-  const handleSelectSection = (id: SectionId) => {
+  const navItems = getNavRoutesForRole(user.role);
+  const currentNav =
+    navItems.find((item) => item.id === resolvedSection) ??
+    navItems[0] ?? { id: 'mfa-security' as const, label: 'MFA & Session', allowedRoles: [] };
+
+  const handleSelectSection = (id: AppRouteId) => {
     setActiveSection(id);
     setMobileNavOpen(false);
+  };
+
+  const handleSignOut = async () => {
+    setMobileNavOpen(false);
+    await logout();
   };
 
   return (
@@ -88,20 +133,21 @@ export default function App() {
         >
           <div className="flex h-16 items-center border-b border-slate-200 px-6">
             <a
-              href="#overview"
+              href={`#${getDefaultRouteForRole(user.role)}`}
               onClick={(event) => {
                 event.preventDefault();
-                handleSelectSection('overview');
+                handleSelectSection(getDefaultRouteForRole(user.role));
               }}
               className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap"
             >
               Kavach
             </a>
           </div>
-          <nav className="flex-1 space-y-1 p-4" aria-label="Workspace sections">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeSection === item.id;
+
+          <nav className="flex-1 space-y-1 p-4" aria-label="Role-based workspace navigation">
+            {navItems.map((item) => {
+              const Icon = ROUTE_ICONS[item.id];
+              const isActive = resolvedSection === item.id;
               return (
                 <button
                   key={item.id}
@@ -120,15 +166,24 @@ export default function App() {
               );
             })}
           </nav>
-          <div className="border-t border-slate-200 px-6 py-4 text-xs text-slate-600">
-            <p className="font-medium text-slate-900">Module 1 · Foundation</p>
-            <p className="mt-0.5 font-mono">OpenAPI /api/v1</p>
+
+          <div className="border-t border-slate-200 px-5 py-4 text-xs text-slate-600">
+            <p className="font-medium text-slate-900 truncate">{user.full_name}</p>
+            <p className="mt-0.5 font-mono truncate">{user.email}</p>
+            <p className="mt-1 font-mono text-slate-500">
+              Role: <span className="font-semibold text-slate-800">{user.role}</span>
+            </p>
           </div>
         </aside>
 
         {/* Mobile Drawer */}
         {mobileNavOpen && (
-          <div className="fixed inset-0 z-40 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
+          <div
+            className="fixed inset-0 z-40 flex lg:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+          >
             <div
               className="fixed inset-0 bg-slate-900/40"
               aria-hidden="true"
@@ -146,10 +201,10 @@ export default function App() {
                   <X className="h-5 w-5" aria-hidden="true" />
                 </button>
               </div>
-              <nav className="flex-1 space-y-1 p-4" aria-label="Mobile workspace sections">
-                {NAV_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeSection === item.id;
+              <nav className="flex-1 space-y-1 p-4" aria-label="Mobile workspace navigation">
+                {navItems.map((item) => {
+                  const Icon = ROUTE_ICONS[item.id];
+                  const isActive = resolvedSection === item.id;
                   return (
                     <button
                       key={item.id}
@@ -168,6 +223,10 @@ export default function App() {
                   );
                 })}
               </nav>
+              <div className="border-t border-slate-200 px-5 py-4 text-xs text-slate-600">
+                <p className="font-medium text-slate-900 truncate">{user.full_name}</p>
+                <p className="mt-0.5 font-mono text-slate-500">Role: {user.role}</p>
+              </div>
             </div>
           </div>
         )}
@@ -192,41 +251,50 @@ export default function App() {
                 <span aria-hidden="true" className="hidden sm:inline text-slate-400">
                   /
                 </span>
-                <span className="font-semibold text-slate-900 truncate">{currentNav.breadcrumb}</span>
+                <span className="font-semibold text-slate-900 truncate">{currentNav.label}</span>
               </nav>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setActiveSection('overview');
-                void probeQuery.refetch();
-              }}
-              className="min-h-10 rounded-md bg-slate-900 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
-            >
-              Run Readiness Probe
-            </button>
+            <div className="flex items-center gap-4 shrink-0">
+              <span className="hidden md:inline font-mono text-xs text-slate-600 whitespace-nowrap">
+                {user.role} · {user.email}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Sign Out</span>
+              </button>
+            </div>
           </header>
 
           <main id="main-content" className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-6xl">
-              {activeSection === 'overview' && (
-                <OverviewSection
-                  snapshot={probeQuery.data}
-                  isFetching={probeQuery.isFetching}
-                  onRefreshProbe={() => {
-                    void probeQuery.refetch();
-                  }}
-                  onProbeLiveOrigin={(normalizedOrigin) => {
-                    setProbeConfig({ baseUrl: normalizedOrigin, forceLive: true });
-                  }}
-                  onResetPreview={() => {
-                    setProbeConfig({ baseUrl: '', forceLive: false });
-                  }}
-                />
-              )}
-              {activeSection === 'access-control' && <AccessControlSection />}
-              {activeSection === 'architecture' && <ArchitectureSection />}
+              <ProtectedRoute routeId={resolvedSection} onNavigateFallback={handleSelectSection}>
+                {resolvedSection === 'executive' && <ExecutiveDashboardSection />}
+                {resolvedSection === 'overview' && (
+                  <OverviewSection
+                    snapshot={probeQuery.data}
+                    isFetching={probeQuery.isFetching}
+                    onRefreshProbe={() => {
+                      void probeQuery.refetch();
+                    }}
+                    onProbeLiveOrigin={(normalizedOrigin) => {
+                      setProbeConfig({ baseUrl: normalizedOrigin, forceLive: true });
+                    }}
+                    onResetPreview={() => {
+                      setProbeConfig({ baseUrl: '', forceLive: false });
+                    }}
+                  />
+                )}
+                {resolvedSection === 'users-teams' && <UsersTeamsSection />}
+                {resolvedSection === 'audit-logs' && <AuditLogsSection />}
+                {resolvedSection === 'access-control' && <AccessControlSection />}
+                {resolvedSection === 'mfa-security' && <MfaSetupSection />}
+                {resolvedSection === 'architecture' && <ArchitectureSection />}
+              </ProtectedRoute>
             </div>
           </main>
         </div>
