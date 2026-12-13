@@ -55,6 +55,14 @@ class Settings(BaseSettings):
     oidc_audience: str | None = Field(default=None)
     oidc_jwks_url: str | None = Field(default=None)
 
+    # Scan ingestion storage (must be strictly outside web root)
+    scan_storage_dir: str = Field(default="/var/lib/kavach/scans", min_length=1)
+    scan_max_upload_bytes: int = Field(
+        default=10 * 1024 * 1024,
+        ge=1024,
+        le=50 * 1024 * 1024,
+    )
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:

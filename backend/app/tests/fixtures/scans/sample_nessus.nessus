@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<NessusClientData_v2>
+  <Report name="Weekly Perimeter Scan">
+    <ReportHost name="gw-01.acme.sec">
+      <HostProperties>
+        <tag name="host-ip">203.0.113.10</tag>
+        <tag name="host-fqdn">gw-01.acme.sec</tag>
+        <tag name="operating-system">Ubuntu Linux 22.04</tag>
+      </HostProperties>
+      <ReportItem port="443" svc_name="https" protocol="tcp" severity="3" pluginID="195060" pluginName="TLS 1.0 / 1.1 Deprecated Protocol Enabled">
+        <risk_factor>High</risk_factor>
+        <cvss3_base_score>7.5</cvss3_base_score>
+        <cve>CVE-2023-4863</cve>
+        <cwe>327</cwe>
+        <description>Legacy TLS protocol versions are enabled on the HTTPS listener.</description>
+        <solution>Disable TLS 1.0 and TLS 1.1 and enforce TLS 1.2+.</solution>
+        <plugin_output>Accepted TLSv1.1 cipher ECDHE-RSA-AES128-SHA</plugin_output>
+        <see_also>https://csrc.nist.gov/publications/detail/sp/800-52/rev-2/final</see_also>
+      </ReportItem>
+      <ReportItem port="22" svc_name="ssh" protocol="tcp" severity="2" pluginID="70658" pluginName="SSH Server CBC Mode Ciphers Enabled">
+        <risk_factor>Medium</risk_factor>
+        <cvss3_base_score>5.3</cvss3_base_score>
+        <description>The SSH server supports weak CBC mode encryption ciphers.</description>
+        <solution>Remove aes128-cbc and aes256-cbc from sshd_config.</solution>
+        <plugin_output>Supported CBC ciphers: aes128-cbc</plugin_output>
+      </ReportItem>
+    </ReportHost>
+    <ReportHost name="10.24.40.12">
+      <HostProperties>
+        <tag name="host-ip">10.24.40.12</tag>
+        <tag name="host-fqdn">settlement.payments.internal</tag>
+      </HostProperties>
+      <ReportItem port="5432" svc_name="postgresql" protocol="tcp" severity="4" pluginID="201999" pluginName="PostgreSQL Unauthenticated Trust Rule">
+        <risk_factor>Critical</risk_factor>
+        <cvss3_base_score>9.8</cvss3_base_score>
+        <cve>CVE-2024-7348</cve>
+        <description>Database listener permits unauthenticated peer access from subnet.</description>
+        <solution>Require scram-sha-256 authentication in pg_hba.conf.</solution>
+      </ReportItem>
+    </ReportHost>
+  </Report>
+</NessusClientData_v2>

@@ -7,14 +7,25 @@ import {
   parseAndValidateAssetCsv,
   validateAssetForm,
 } from '../lib/assetDomain';
+import {
+  canUploadScanForTeam,
+  canUploadScans,
+  ingestParsedScan,
+  validateScanFileInput,
+} from '../lib/scanDomain';
 import type {
+  AssetEnvironment,
   AssetFormValues,
   AssetRecord,
   AuditLogEntry,
   CsvImportResult,
+  IngestedFindingSummary,
   LoginResponse,
   MfaEnrollResponse,
   Role,
+  ScannerType,
+  ScanRecord,
+  ScanType,
   TeamRecord,
   UserSummary,
 } from '../types/api';
@@ -43,6 +54,8 @@ interface AuthContextValue {
   users: UserSummary[];
   teams: TeamRecord[];
   assets: AssetRecord[];
+  scans: ScanRecord[];
+  findings: IngestedFindingSummary[];
   auditLogs: AuditLogEntry[];
   previewAccounts: readonly PreviewAccountSeed[];
   login: (email: string, password: string) => Promise<{ mfaRequired: boolean }>;
@@ -65,6 +78,18 @@ interface AuthContextValue {
   updateAsset: (assetId: string, values: AssetFormValues) => Promise<AssetRecord>;
   softDeleteAsset: (assetId: string) => Promise<void>;
   importAssetsCsv: (csvText: string, file?: File) => Promise<CsvImportResult>;
+  uploadAndIngestScan: (
+    input: {
+      scanner: ScannerType;
+      ownerTeamId: string;
+      scanType: ScanType;
+      defaultEnvironment: AssetEnvironment;
+      filename: string;
+      content: string;
+      file?: File;
+    },
+    onProgress?: (progress: { percent: number; stage: string }) => void,
+  ) => Promise<ScanRecord>;
   recordPermissionDenial: (routeId: string, requiredRoles: readonly Role[]) => void;
 }
 
@@ -324,6 +349,172 @@ const INITIAL_ASSETS: AssetRecord[] = [
   },
 ];
 
+const INITIAL_SCANS: ScanRecord[] = [
+  {
+    id: '44444444-4444-4444-8444-444444444401',
+    organization_id: PREVIEW_ORG_ID,
+    owner_team_id: TEAM_PLATFORM_ID,
+    uploaded_by_user_id: 'u-admin',
+    scanner: 'nessus',
+    scan_type: 'full',
+    default_environment: 'prod',
+    status: 'completed',
+    original_filename: 'weekly-perimeter-baseline.nessus',
+    file_sha256: 'a94a8fe5ccb19ba61c4c0873d391e987982fbbd3f4e0c8a1b5f9d7e3a2c1b001',
+    file_size_bytes: 48240,
+    total_records: 2,
+    new_count: 2,
+    updated_count: 0,
+    reopened_count: 0,
+    possibly_fixed_count: 0,
+    failed_count: 0,
+    assets_created_count: 0,
+    error_log: [],
+    celery_task_id: 'celery-44444401',
+    started_at: '2026-12-10T04:00:05Z',
+    completed_at: '2026-12-10T04:00:19Z',
+    created_at: '2026-12-10T04:00:00Z',
+    updated_at: '2026-12-10T04:00:19Z',
+  },
+  {
+    id: '44444444-4444-4444-8444-444444444402',
+    organization_id: PREVIEW_ORG_ID,
+    owner_team_id: TEAM_PAYMENTS_ID,
+    uploaded_by_user_id: 'u-admin',
+    scanner: 'sarif',
+    scan_type: 'full',
+    default_environment: 'prod',
+    status: 'completed',
+    original_filename: 'semgrep-settlement-baseline.sarif',
+    file_sha256: 'c2e6f1907a1488d21b9a0245e78c1d4a7b3290e5c8f2b713d4a96c1f2e40b002',
+    file_size_bytes: 19412,
+    total_records: 1,
+    new_count: 1,
+    updated_count: 0,
+    reopened_count: 0,
+    possibly_fixed_count: 0,
+    failed_count: 0,
+    assets_created_count: 0,
+    error_log: [],
+    celery_task_id: 'celery-44444402',
+    started_at: '2026-12-11T11:15:02Z',
+    completed_at: '2026-12-11T11:15:09Z',
+    created_at: '2026-12-11T11:15:00Z',
+    updated_at: '2026-12-11T11:15:09Z',
+  },
+  {
+    id: '44444444-4444-4444-8444-444444444403',
+    organization_id: PREVIEW_ORG_ID,
+    owner_team_id: TEAM_CLOUD_ID,
+    uploaded_by_user_id: 'u-analyst',
+    scanner: 'trivy',
+    scan_type: 'incremental',
+    default_environment: 'prod',
+    status: 'completed_with_errors',
+    original_filename: 'eks-runtime-trivy.json',
+    file_sha256: 'e7d8b41c2390af654e98c1032b4f78d1c2e390a45b6f7812c9d0e1f2a3b4c003',
+    file_size_bytes: 31820,
+    total_records: 2,
+    new_count: 1,
+    updated_count: 0,
+    reopened_count: 0,
+    possibly_fixed_count: 0,
+    failed_count: 1,
+    assets_created_count: 0,
+    error_log: [
+      {
+        record_index: 2,
+        message: 'Trivy vulnerability missing VulnerabilityID.',
+        context: 'prod-eks-control-plane (kube-proxy)',
+      },
+    ],
+    celery_task_id: 'celery-44444403',
+    started_at: '2026-12-12T17:40:04Z',
+    completed_at: '2026-12-12T17:40:14Z',
+    created_at: '2026-12-12T17:40:00Z',
+    updated_at: '2026-12-12T17:40:14Z',
+  },
+];
+
+const INITIAL_FINDINGS: IngestedFindingSummary[] = [
+  {
+    id: '55555555-5555-4555-8555-555555555501',
+    organization_id: PREVIEW_ORG_ID,
+    asset_id: '33333333-3333-4333-8333-333333333301',
+    asset_name: 'edge-api-gateway-01',
+    vulnerability_external_id: 'CVE-2023-4863',
+    title: 'TLS 1.0 / 1.1 Deprecated Protocol Enabled',
+    scanner: 'nessus',
+    status: 'fixed',
+    severity: 'high',
+    port: 443,
+    protocol: 'tcp',
+    location: 'https:443/tcp',
+    evidence: 'Remediated in change ticket CHG-4418',
+    first_seen_at: '2026-12-01T04:00:00Z',
+    last_seen_at: '2026-12-10T04:00:19Z',
+    last_scan_id: '44444444-4444-4444-8444-444444444401',
+    reopened_count: 0,
+  },
+  {
+    id: '55555555-5555-4555-8555-555555555502',
+    organization_id: PREVIEW_ORG_ID,
+    asset_id: '33333333-3333-4333-8333-333333333301',
+    asset_name: 'edge-api-gateway-01',
+    vulnerability_external_id: 'NESSUS-70658',
+    title: 'SSH Server CBC Mode Ciphers Enabled',
+    scanner: 'nessus',
+    status: 'open',
+    severity: 'medium',
+    port: 22,
+    protocol: 'tcp',
+    location: 'ssh:22/tcp',
+    evidence: 'aes128-cbc accepted during key exchange',
+    first_seen_at: '2026-12-10T04:00:19Z',
+    last_seen_at: '2026-12-10T04:00:19Z',
+    last_scan_id: '44444444-4444-4444-8444-444444444401',
+    reopened_count: 0,
+  },
+  {
+    id: '55555555-5555-4555-8555-555555555503',
+    organization_id: PREVIEW_ORG_ID,
+    asset_id: '33333333-3333-4333-8333-333333333303',
+    asset_name: 'card-settlement-api',
+    vulnerability_external_id: 'SARIF-python.sqlalchemy.security.raw-sql-format',
+    title: 'Potential SQL Injection via formatted SQL query',
+    scanner: 'sarif',
+    status: 'open',
+    severity: 'high',
+    port: null,
+    protocol: null,
+    location: 'app/repositories/ledger.py:74',
+    evidence: 'Formatted SQL query detected in ledger lookup endpoint.',
+    first_seen_at: '2026-12-11T11:15:09Z',
+    last_seen_at: '2026-12-11T11:15:09Z',
+    last_scan_id: '44444444-4444-4444-8444-444444444402',
+    reopened_count: 0,
+  },
+  {
+    id: '55555555-5555-4555-8555-555555555504',
+    organization_id: PREVIEW_ORG_ID,
+    asset_id: '33333333-3333-4333-8333-333333333305',
+    asset_name: 'prod-eks-control-plane',
+    vulnerability_external_id: 'CVE-2024-21626',
+    title: 'runc container breakout via leaked file descriptor',
+    scanner: 'trivy',
+    status: 'in_progress',
+    severity: 'critical',
+    port: null,
+    protocol: null,
+    location: 'prod-eks-control-plane (runc@1.1.9)',
+    evidence: 'Installed: 1.1.9; Fixed: 1.1.12',
+    first_seen_at: '2026-12-12T17:40:14Z',
+    last_seen_at: '2026-12-12T17:40:14Z',
+    last_scan_id: '44444444-4444-4444-8444-444444444403',
+    reopened_count: 0,
+  },
+];
+
 export const PREVIEW_ACCOUNTS: readonly PreviewAccountSeed[] = [
   {
     email: 'admin@acme.sec',
@@ -402,6 +593,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [users, setUsers] = useState<UserSummary[]>(INITIAL_USERS);
   const [teams] = useState<TeamRecord[]>(INITIAL_TEAMS);
   const [assets, setAssets] = useState<AssetRecord[]>(INITIAL_ASSETS);
+  const [scans, setScans] = useState<ScanRecord[]>(INITIAL_SCANS);
+  const [findings, setFindings] = useState<IngestedFindingSummary[]>(INITIAL_FINDINGS);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
   const [failedAttempts, setFailedAttempts] = useState<Record<string, number>>({});
   const [usedRecoveryCodes, setUsedRecoveryCodes] = useState<string[]>([]);
@@ -1223,6 +1416,182 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [accessToken, apiBase, appendAudit, assets, authMode, teams, user],
   );
 
+  const uploadAndIngestScan = useCallback(
+    async (
+      input: {
+        scanner: ScannerType;
+        ownerTeamId: string;
+        scanType: ScanType;
+        defaultEnvironment: AssetEnvironment;
+        filename: string;
+        content: string;
+        file?: File;
+      },
+      onProgress?: (progress: { percent: number; stage: string }) => void,
+    ): Promise<ScanRecord> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canUploadScans(user.role) || !canUploadScanForTeam(user, input.ownerTeamId)) {
+        appendAudit({
+          organization_id: user.organization_id,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          action: 'permission.denied',
+          target_type: 'scan',
+          target_id: null,
+          ip_address: '127.0.0.1',
+          outcome: 'denied',
+          details: { reason: 'scan_upload_forbidden', owner_team_id: input.ownerTeamId },
+        });
+        throw new Error('You are not authorized to upload scans for this team.');
+      }
+
+      const validationError = validateScanFileInput({
+        filename: input.filename,
+        content: input.content,
+        scanner: input.scanner,
+        sizeBytes: input.file?.size,
+      });
+      if (validationError) {
+        throw new Error(validationError);
+      }
+
+      if (authMode === 'live' && accessToken) {
+        onProgress?.({ percent: 20, stage: 'Uploading scan file to isolated storage' });
+        const formData = new FormData();
+        const upload =
+          input.file ?? new File([input.content], input.filename, { type: 'text/plain;charset=utf-8' });
+        formData.append('file', upload);
+        formData.append('scanner', input.scanner);
+        formData.append('owner_team_id', input.ownerTeamId);
+        formData.append('scan_type', input.scanType);
+        formData.append('default_environment', input.defaultEnvironment);
+
+        const uploadResp = await fetch(`${apiBase}/api/v1/scans/upload`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'X-Request-ID': nextRequestId(),
+          },
+          body: formData,
+        });
+        const uploadData: unknown = await uploadResp.json().catch(() => null);
+        if (!uploadResp.ok) {
+          const envelope = parseErrorEnvelope(uploadData, uploadResp.headers.get('X-Request-ID'));
+          throw new Error(envelope.error.message);
+        }
+        let currentScan = uploadData as ScanRecord;
+        setScans((prev) => [currentScan, ...prev]);
+
+        onProgress?.({ percent: 55, stage: 'Queued in Celery ingestion worker' });
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          if (currentScan.status !== 'queued' && currentScan.status !== 'processing') {
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          const pollResp = await fetch(`${apiBase}/api/v1/scans/${currentScan.id}`, {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'X-Request-ID': nextRequestId(),
+            },
+          });
+          if (pollResp.ok) {
+            currentScan = (await pollResp.json()) as ScanRecord;
+            setScans((prev) => prev.map((s) => (s.id === currentScan.id ? currentScan : s)));
+            onProgress?.({
+              percent: currentScan.status === 'processing' ? 80 : 100,
+              stage:
+                currentScan.status === 'processing'
+                  ? 'Deduplicating findings and reconciling assets'
+                  : 'Ingestion finished',
+            });
+          }
+        }
+        return currentScan;
+      }
+
+      const waitTick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      const scanId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `scan-${Date.now().toString(36)}`;
+
+      onProgress?.({ percent: 15, stage: 'Validating file signature, size, and safe XML/JSON rules' });
+      await waitTick(110);
+
+      onProgress?.({ percent: 40, stage: 'Persisting artifact outside web root and queuing Celery job' });
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'scan.uploaded',
+        target_type: 'scan',
+        target_id: scanId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          scanner: input.scanner,
+          scan_type: input.scanType,
+          owner_team_id: input.ownerTeamId,
+          original_filename: input.filename,
+        },
+      });
+      await waitTick(120);
+
+      onProgress?.({ percent: 65, stage: `Parsing ${input.scanner.toUpperCase()} plugin output` });
+      await waitTick(120);
+
+      onProgress?.({
+        percent: 85,
+        stage: 'Matching/creating assets, deduplicating findings, and reconciling status',
+      });
+      const result = ingestParsedScan({
+        scanId,
+        organizationId: user.organization_id,
+        ownerTeamId: input.ownerTeamId,
+        uploadedByUserId: user.id,
+        scanner: input.scanner,
+        scanType: input.scanType,
+        defaultEnvironment: input.defaultEnvironment,
+        filename: input.filename,
+        content: input.content,
+        existingAssets: assets,
+        existingFindings: findings,
+      });
+      await waitTick(100);
+
+      if (result.createdAssets.length > 0) {
+        setAssets((prev) => [...result.createdAssets, ...prev]);
+      }
+      setFindings(result.nextFindings);
+      setScans((prev) => [result.scan, ...prev]);
+
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'scan.processed',
+        target_type: 'scan',
+        target_id: result.scan.id,
+        ip_address: '127.0.0.1',
+        outcome: result.scan.status === 'failed' ? 'failure' : 'success',
+        details: {
+          scanner: result.scan.scanner,
+          status: result.scan.status,
+          new_count: result.scan.new_count,
+          updated_count: result.scan.updated_count,
+          reopened_count: result.scan.reopened_count,
+          possibly_fixed_count: result.scan.possibly_fixed_count,
+          failed_count: result.scan.failed_count,
+          assets_created_count: result.scan.assets_created_count,
+        },
+      });
+
+      onProgress?.({ percent: 100, stage: 'Scan ingestion complete' });
+      return result.scan;
+    },
+    [accessToken, apiBase, appendAudit, assets, authMode, findings, user],
+  );
+
   const recordPermissionDenial = useCallback(
     (routeId: string, requiredRoles: readonly Role[]) => {
       if (!user) return;
@@ -1251,6 +1620,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       users,
       teams,
       assets,
+      scans,
+      findings,
       auditLogs,
       previewAccounts: PREVIEW_ACCOUNTS,
       login,
@@ -1267,6 +1638,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       updateAsset,
       softDeleteAsset,
       importAssetsCsv,
+      uploadAndIngestScan,
       recordPermissionDenial,
     }),
     [
@@ -1279,17 +1651,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       createAsset,
       createUser,
       enrollMfa,
+      findings,
       importAssetsCsv,
       login,
       logout,
       pendingMfa,
       recordPermissionDenial,
       refreshAccessToken,
+      scans,
       softDeleteAsset,
       teams,
       updateAsset,
       updateUserRole,
       updateUserStatus,
+      uploadAndIngestScan,
       user,
       users,
       verifyMfa,

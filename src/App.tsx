@@ -8,6 +8,7 @@ import {
   Layers,
   LogOut,
   Menu,
+  ScanSearch,
   Server,
   ShieldCheck,
   Users,
@@ -24,6 +25,7 @@ import { MfaSetupSection } from './components/MfaSetupSection';
 import { MfaVerifyStep } from './components/MfaVerifyStep';
 import { OverviewSection } from './components/OverviewSection';
 import { ProtectedRoute } from './components/ProtectedRoute';
+import { ScansSection } from './components/ScansSection';
 import { UsersTeamsSection } from './components/UsersTeamsSection';
 import { useAuth } from './context/AuthContext';
 import { getConfiguredApiBaseUrl, runSystemProbe } from './lib/apiClient';
@@ -38,6 +40,7 @@ const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
   executive: BarChart3,
   overview: Activity,
   assets: Server,
+  scans: ScanSearch,
   'users-teams': Users,
   'audit-logs': FileClock,
   'access-control': ShieldCheck,
@@ -293,6 +296,7 @@ export default function App() {
                   />
                 )}
                 {resolvedSection === 'assets' && <AssetsSection />}
+                {resolvedSection === 'scans' && <ScansSection />}
                 {resolvedSection === 'users-teams' && <UsersTeamsSection />}
                 {resolvedSection === 'audit-logs' && <AuditLogsSection />}
                 {resolvedSection === 'access-control' && <AccessControlSection />}

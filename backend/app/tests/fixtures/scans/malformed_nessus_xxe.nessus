@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE foo [
+  <!ENTITY xxe SYSTEM "file:///etc/passwd">
+]>
+<NessusClientData_v2>
+  <Report name="XXE Attack">
+    <ReportHost name="&xxe;">
+      <ReportItem port="80" protocol="tcp" severity="3" pluginID="1001" pluginName="XXE Test"/>
+    </ReportHost>
+  </Report>
+</NessusClientData_v2>

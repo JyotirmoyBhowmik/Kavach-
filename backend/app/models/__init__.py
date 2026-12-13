@@ -12,6 +12,16 @@ from app.models.iam import (
     TeamMembership,
     User,
 )
+from app.models.scan import (
+    Finding,
+    FindingStatus,
+    Scan,
+    ScannerType,
+    ScanStatus,
+    ScanType,
+    Severity,
+    Vulnerability,
+)
 
 __all__ = [
     "Asset",
@@ -19,13 +29,21 @@ __all__ = [
     "AuditLog",
     "Base",
     "Environment",
+    "Finding",
+    "FindingStatus",
     "MfaRecoveryCode",
     "Organization",
     "RefreshToken",
     "RoleModel",
+    "Scan",
+    "ScanStatus",
+    "ScanType",
+    "ScannerType",
+    "Severity",
     "Team",
     "TeamMembership",
     "TimestampMixin",
     "UUIDPrimaryKeyMixin",
     "User",
+    "Vulnerability",
 ]

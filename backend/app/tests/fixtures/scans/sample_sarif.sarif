@@ -1,0 +1,89 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Semgrep",
+          "rules": [
+            {
+              "id": "python.sqlalchemy.security.raw-sql-format",
+              "name": "Raw SQL String Formatting",
+              "shortDescription": {
+                "text": "Potential SQL Injection via formatted SQL query"
+              },
+              "fullDescription": {
+                "text": "Avoid formatting user-controlled strings into SQL statements; use parameterized ORM queries."
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/89.html",
+              "help": {
+                "text": "Replace string interpolation with SQLAlchemy bound parameters."
+              },
+              "properties": {
+                "security-severity": "8.8",
+                "tags": ["security", "external/cwe/cwe-89"]
+              }
+            },
+            {
+              "id": "python.lang.security.audit.weak-hash",
+              "name": "Weak Cryptographic Hash",
+              "shortDescription": {
+                "text": "Use of weak MD5 hash function"
+              },
+              "properties": {
+                "security-severity": "5.3",
+                "tags": ["security", "external/cwe/cwe-328"]
+              }
+            }
+          ]
+        }
+      },
+      "versionControlProvenance": [
+        {
+          "repositoryUri": "https://github.com/acme/card-settlement-api.git"
+        }
+      ],
+      "results": [
+        {
+          "ruleId": "python.sqlalchemy.security.raw-sql-format",
+          "level": "error",
+          "message": {
+            "text": "Formatted SQL query detected in ledger lookup endpoint."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/repositories/ledger.py"
+                },
+                "region": {
+                  "startLine": 74
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "python.lang.security.audit.weak-hash",
+          "level": "warning",
+          "message": {
+            "text": "MD5 digest used for cache key generation."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/services/cache.py"
+                },
+                "region": {
+                  "startLine": 29
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

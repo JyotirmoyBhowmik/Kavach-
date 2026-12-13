@@ -4,6 +4,7 @@ export type AppRouteId =
   | 'overview'
   | 'executive'
   | 'assets'
+  | 'scans'
   | 'users-teams'
   | 'audit-logs'
   | 'access-control'
@@ -178,4 +179,79 @@ export interface CsvImportResult {
   failed_count: number;
   created_ids: string[];
   errors: CsvImportRowError[];
+}
+
+export type ScannerType = 'csv' | 'nessus' | 'trivy' | 'nuclei' | 'sarif';
+
+export type ScanType = 'full' | 'incremental';
+
+export type ScanStatus =
+  | 'queued'
+  | 'processing'
+  | 'completed'
+  | 'completed_with_errors'
+  | 'failed';
+
+export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
+
+export type FindingStatus =
+  | 'open'
+  | 'in_progress'
+  | 'fixed'
+  | 'reopened'
+  | 'possibly_fixed'
+  | 'accepted_risk'
+  | 'false_positive';
+
+export interface ScanErrorEntry {
+  record_index: number;
+  message: string;
+  context: string | null;
+}
+
+export interface ScanRecord {
+  id: string;
+  organization_id: string;
+  owner_team_id: string;
+  uploaded_by_user_id: string | null;
+  scanner: ScannerType;
+  scan_type: ScanType;
+  default_environment: AssetEnvironment;
+  status: ScanStatus;
+  original_filename: string;
+  file_sha256: string;
+  file_size_bytes: number;
+  total_records: number;
+  new_count: number;
+  updated_count: number;
+  reopened_count: number;
+  possibly_fixed_count: number;
+  failed_count: number;
+  assets_created_count: number;
+  error_log: ScanErrorEntry[];
+  celery_task_id: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IngestedFindingSummary {
+  id: string;
+  organization_id: string;
+  asset_id: string;
+  asset_name: string;
+  vulnerability_external_id: string;
+  title: string;
+  scanner: ScannerType;
+  status: FindingStatus;
+  severity: Severity;
+  port: number | null;
+  protocol: string | null;
+  location: string | null;
+  evidence: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  last_scan_id: string | null;
+  reopened_count: number;
 }

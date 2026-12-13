@@ -1,0 +1,55 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactName": "ghcr.io/acme/ledger-reconciler:2.4.1",
+  "ArtifactType": "container_image",
+  "Results": [
+    {
+      "Target": "ghcr.io/acme/ledger-reconciler:2.4.1 (alpine 3.19.1)",
+      "Class": "os-pkgs",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2024-4741",
+          "PkgName": "openssl",
+          "InstalledVersion": "3.1.4-r5",
+          "FixedVersion": "3.1.6-r0",
+          "Title": "openssl: Use after free with SSL_free_buffers",
+          "Description": "Calling SSL_free_buffers may cause memory corruption in TLS processing.",
+          "Severity": "HIGH",
+          "CweIDs": ["CWE-416"],
+          "CVSS": {
+            "nvd": {
+              "V3Score": 7.5
+            }
+          },
+          "References": ["https://nvd.nist.gov/vuln/detail/CVE-2024-4741"]
+        },
+        {
+          "VulnerabilityID": "CVE-2024-3094",
+          "PkgName": "xz-libs",
+          "InstalledVersion": "5.6.0-r0",
+          "FixedVersion": "5.6.2-r0",
+          "Title": "xz: malicious backdoor in liblzma",
+          "Description": "Compromised build artifacts in xz-utils enable unauthorized SSH access.",
+          "Severity": "CRITICAL",
+          "CweIDs": ["CWE-506"],
+          "CVSS": {
+            "nvd": {
+              "V3Score": 10.0
+            }
+          }
+        }
+      ],
+      "Misconfigurations": [
+        {
+          "ID": "DS002",
+          "Title": "Image user should not be 'root'",
+          "Description": "Running containers with root user increases breakout impact.",
+          "Message": "Specify at least 1 USER command in Dockerfile with non-root user.",
+          "Resolution": "Add 'USER 10001:10001' to the container image.",
+          "Severity": "HIGH",
+          "Status": "FAIL"
+        }
+      ]
+    }
+  ]
+}

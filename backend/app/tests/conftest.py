@@ -25,22 +25,27 @@ os.environ.setdefault("REFRESH_COOKIE_SECURE", "false")
 os.environ.setdefault("MAX_FAILED_LOGIN_ATTEMPTS", "5")
 os.environ.setdefault("AUTH_RATE_LIMIT_REQUESTS", "100")
 
+from pathlib import Path
 from app.api.assets import get_asset_service
 from app.api.auth import get_auth_service
 from app.api.health import get_health_service
 from app.api.iam import get_iam_service
+from app.api.scans import get_scan_service
 from app.core.config import Settings, get_settings
 from app.core.crypto import create_access_token, hash_password
 from app.core.database import get_db_session
 from app.core.rate_limit import AuthRateLimiter, get_auth_rate_limiter
 from app.core.security import Principal, Role, get_current_principal, get_denial_audit_recorder
 from app.main import create_app
+from app.models.scan import FindingStatus
 from app.repositories.health_repository import ProbeResult
 from app.schemas.asset import AssetSortField, SortDirection
 from app.services.asset_service import AssetService
 from app.services.auth_service import AuthService
 from app.services.health_service import HealthService
 from app.services.iam_service import IamService
+from app.services.scan_service import ScanService
+from app.services.scan_storage import ScanFileStorage
 
 
 class FakeHealthRepository:
@@ -187,8 +192,74 @@ class FakeAsset:
     deleted_at: datetime | None = None
 
 
+@dataclass
+class FakeVulnerability:
+    id: UUID
+    organization_id: UUID
+    external_id: str
+    title: str
+    severity: str
+    description: str | None = None
+    cvss_score: float | None = None
+    cwe_id: str | None = None
+    remediation: str | None = None
+    references: list[str] = field(default_factory=list)
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+@dataclass
+class FakeScan:
+    id: UUID
+    organization_id: UUID
+    owner_team_id: UUID
+    uploaded_by_user_id: UUID | None
+    scanner: str
+    scan_type: str
+    default_environment: str
+    status: str
+    original_filename: str
+    stored_path: str
+    file_sha256: str
+    file_size_bytes: int
+    total_records: int = 0
+    new_count: int = 0
+    updated_count: int = 0
+    reopened_count: int = 0
+    possibly_fixed_count: int = 0
+    failed_count: int = 0
+    assets_created_count: int = 0
+    error_log: list[dict[str, Any]] = field(default_factory=list)
+    celery_task_id: str | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+@dataclass
+class FakeFinding:
+    id: UUID
+    organization_id: UUID
+    asset_id: UUID
+    vulnerability_id: UUID
+    scanner: str
+    status: str
+    severity: str
+    port: int | None
+    protocol: str | None
+    location: str | None
+    evidence: str | None
+    first_seen_at: datetime
+    last_seen_at: datetime
+    last_scan_id: UUID | None = None
+    reopened_count: int = 0
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
 class InMemoryStore:
-    """In-memory transactional test store shared across Auth, IAM, Asset, and Audit repositories."""
+    """In-memory transactional test store shared across Auth, IAM, Asset, Scan, and Audit repositories."""
 
     def __init__(self) -> None:
         self.roles: dict[str, FakeRoleRecord] = {
@@ -203,6 +274,9 @@ class InMemoryStore:
         self.users: dict[UUID, FakeUser] = {}
         self.teams: dict[UUID, FakeTeam] = {}
         self.assets: dict[UUID, FakeAsset] = {}
+        self.vulnerabilities: dict[UUID, FakeVulnerability] = {}
+        self.scans: dict[UUID, FakeScan] = {}
+        self.findings: dict[UUID, FakeFinding] = {}
         self.refresh_tokens: dict[str, FakeRefreshToken] = {}
         self.recovery_codes: list[FakeRecoveryCode] = []
         self.audit_logs: list[FakeAuditLog] = []
@@ -584,13 +658,264 @@ class FakeAssetRepository:
         return asset
 
 
+class FakeScanRepository:
+    def __init__(self, store: InMemoryStore) -> None:
+        self._store = store
+
+    async def create_scan(
+        self,
+        *,
+        scan_id: UUID,
+        organization_id: UUID,
+        owner_team_id: UUID,
+        uploaded_by_user_id: UUID | None,
+        scanner: str,
+        scan_type: str,
+        default_environment: str,
+        original_filename: str,
+        stored_path: str,
+        file_sha256: str,
+        file_size_bytes: int,
+    ) -> FakeScan:
+        scan = FakeScan(
+            id=scan_id,
+            organization_id=organization_id,
+            owner_team_id=owner_team_id,
+            uploaded_by_user_id=uploaded_by_user_id,
+            scanner=scanner,
+            scan_type=scan_type,
+            default_environment=default_environment,
+            status="queued",
+            original_filename=original_filename,
+            stored_path=stored_path,
+            file_sha256=file_sha256,
+            file_size_bytes=file_size_bytes,
+        )
+        self._store.scans[scan.id] = scan
+        return scan
+
+    async def get_scan_by_id(self, scan_id: UUID) -> FakeScan | None:
+        return self._store.scans.get(scan_id)
+
+    async def list_scans(
+        self,
+        *,
+        organization_id: UUID,
+        team_scope: tuple[UUID, ...] | None = None,
+        scanner: str | None = None,
+        status: str | None = None,
+        owner_team_id: UUID | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[FakeScan], int]:
+        if team_scope is not None and len(team_scope) == 0:
+            return [], 0
+        rows = [s for s in self._store.scans.values() if s.organization_id == organization_id]
+        if team_scope is not None:
+            allowed = set(team_scope)
+            rows = [s for s in rows if s.owner_team_id in allowed]
+        if scanner is not None:
+            rows = [s for s in rows if s.scanner == scanner]
+        if status is not None:
+            rows = [s for s in rows if s.status == status]
+        if owner_team_id is not None:
+            rows = [s for s in rows if s.owner_team_id == owner_team_id]
+        rows.sort(key=lambda s: (s.created_at, str(s.id)), reverse=True)
+        total = len(rows)
+        start = (page - 1) * page_size
+        return rows[start : start + page_size], total
+
+    async def save_scan(self, scan: FakeScan) -> FakeScan:
+        scan.updated_at = datetime.now(UTC)
+        self._store.scans[scan.id] = scan
+        return scan
+
+    async def find_matching_asset(
+        self,
+        *,
+        organization_id: UUID,
+        name: str,
+        hostname: str | None,
+        ip: str | None,
+    ) -> FakeAsset | None:
+        lowered_name = name.strip().lower()
+        lowered_host = hostname.strip().lower() if hostname else None
+        cleaned_ip = ip.strip() if ip else None
+        for asset in self._store.assets.values():
+            if asset.organization_id != organization_id or asset.deleted_at is not None:
+                continue
+            if asset.name.lower() == lowered_name:
+                return asset
+            if lowered_host and asset.hostname and asset.hostname.lower() == lowered_host:
+                return asset
+            if cleaned_ip and asset.ip and asset.ip == cleaned_ip:
+                return asset
+        return None
+
+    async def upsert_vulnerability(
+        self,
+        *,
+        organization_id: UUID,
+        external_id: str,
+        title: str,
+        severity: str,
+        description: str | None,
+        cvss_score: float | None,
+        cwe_id: str | None,
+        remediation: str | None,
+        references: list[str],
+    ) -> FakeVulnerability:
+        for vuln in self._store.vulnerabilities.values():
+            if vuln.organization_id == organization_id and vuln.external_id == external_id:
+                if not vuln.description and description:
+                    vuln.description = description
+                if vuln.cvss_score is None and cvss_score is not None:
+                    vuln.cvss_score = cvss_score
+                if not vuln.cwe_id and cwe_id:
+                    vuln.cwe_id = cwe_id
+                if not vuln.remediation and remediation:
+                    vuln.remediation = remediation
+                if references and not vuln.references:
+                    vuln.references = list(references)
+                vuln.updated_at = datetime.now(UTC)
+                return vuln
+        created = FakeVulnerability(
+            id=uuid4(),
+            organization_id=organization_id,
+            external_id=external_id,
+            title=title,
+            severity=severity,
+            description=description,
+            cvss_score=cvss_score,
+            cwe_id=cwe_id,
+            remediation=remediation,
+            references=list(references),
+        )
+        self._store.vulnerabilities[created.id] = created
+        return created
+
+    async def get_finding_by_dedup_key(
+        self,
+        *,
+        asset_id: UUID,
+        vulnerability_id: UUID,
+        scanner: str,
+    ) -> FakeFinding | None:
+        return next(
+            (
+                f
+                for f in self._store.findings.values()
+                if f.asset_id == asset_id
+                and f.vulnerability_id == vulnerability_id
+                and f.scanner == scanner
+            ),
+            None,
+        )
+
+    async def create_finding(
+        self,
+        *,
+        organization_id: UUID,
+        asset_id: UUID,
+        vulnerability_id: UUID,
+        scanner: str,
+        severity: str,
+        port: int | None,
+        protocol: str | None,
+        location: str | None,
+        evidence: str | None,
+        seen_at: datetime,
+        scan_id: UUID,
+    ) -> FakeFinding:
+        finding = FakeFinding(
+            id=uuid4(),
+            organization_id=organization_id,
+            asset_id=asset_id,
+            vulnerability_id=vulnerability_id,
+            scanner=scanner,
+            status=FindingStatus.OPEN.value,
+            severity=severity,
+            port=port,
+            protocol=protocol,
+            location=location,
+            evidence=evidence,
+            first_seen_at=seen_at,
+            last_seen_at=seen_at,
+            last_scan_id=scan_id,
+            reopened_count=0,
+        )
+        self._store.findings[finding.id] = finding
+        return finding
+
+    async def save_finding(self, finding: FakeFinding) -> FakeFinding:
+        finding.updated_at = datetime.now(UTC)
+        self._store.findings[finding.id] = finding
+        return finding
+
+    async def mark_unseen_findings_possibly_fixed(
+        self,
+        *,
+        organization_id: UUID,
+        asset_ids: set[UUID],
+        scanner: str,
+        seen_finding_ids: set[UUID],
+        scan_id: UUID,
+    ) -> int:
+        active = {
+            FindingStatus.OPEN.value,
+            FindingStatus.REOPENED.value,
+            FindingStatus.IN_PROGRESS.value,
+        }
+        updated = 0
+        now = datetime.now(UTC)
+        for finding in self._store.findings.values():
+            if (
+                finding.organization_id == organization_id
+                and finding.asset_id in asset_ids
+                and finding.scanner == scanner
+                and finding.status in active
+                and finding.id not in seen_finding_ids
+            ):
+                finding.status = FindingStatus.POSSIBLY_FIXED.value
+                finding.last_scan_id = scan_id
+                finding.updated_at = now
+                updated += 1
+        return updated
+
+    async def list_findings_for_scan(
+        self,
+        *,
+        organization_id: UUID,
+        scan_id: UUID,
+    ) -> list[tuple[FakeFinding, FakeAsset, FakeVulnerability]]:
+        rows = [
+            (f, self._store.assets[f.asset_id], self._store.vulnerabilities[f.vulnerability_id])
+            for f in self._store.findings.values()
+            if f.organization_id == organization_id and f.last_scan_id == scan_id
+        ]
+        rows.sort(key=lambda row: (row[0].last_seen_at, str(row[0].id)), reverse=True)
+        return rows
+
+
+class RecordingScanTaskDispatcher:
+    """Test dispatcher recording queued scan IDs without needing Redis."""
+
+    def __init__(self) -> None:
+        self.dispatched_scan_ids: list[UUID] = []
+
+    def dispatch_scan_ingestion(self, scan_id: UUID) -> str:
+        self.dispatched_scan_ids.append(scan_id)
+        return f"celery-test-{scan_id}"
+
+
 class DummyAsyncSession:
     async def commit(self) -> None:
         return None
 
 
 @pytest.fixture
-def test_settings() -> Settings:
+def test_settings(tmp_path: Path) -> Settings:
+    os.environ["SCAN_STORAGE_DIR"] = str(tmp_path / "scan_uploads")
     get_settings.cache_clear()
     return get_settings()
 
@@ -621,11 +946,34 @@ def rate_limiter() -> AuthRateLimiter:
 
 
 @pytest.fixture
+def scan_dispatcher() -> RecordingScanTaskDispatcher:
+    return RecordingScanTaskDispatcher()
+
+
+@pytest.fixture
+def scan_service(
+    store: InMemoryStore,
+    test_settings: Settings,
+    scan_dispatcher: RecordingScanTaskDispatcher,
+) -> ScanService:
+    return ScanService(
+        scan_repo=FakeScanRepository(store),  # type: ignore[arg-type]
+        asset_repo=FakeAssetRepository(store),  # type: ignore[arg-type]
+        iam_repo=FakeIamRepository(store),  # type: ignore[arg-type]
+        audit_repo=FakeAuditRepository(store),  # type: ignore[arg-type]
+        storage=ScanFileStorage(test_settings.scan_storage_dir),
+        max_upload_bytes=test_settings.scan_max_upload_bytes,
+        task_dispatcher=scan_dispatcher,
+    )
+
+
+@pytest.fixture
 def app(
     test_settings: Settings,
     fake_health_repo: FakeHealthRepository,
     store: InMemoryStore,
     rate_limiter: AuthRateLimiter,
+    scan_service: ScanService,
 ) -> FastAPI:
     application = create_app(settings=test_settings)
     audit_repo = FakeAuditRepository(store)
@@ -658,6 +1006,7 @@ def app(
         iam_repo=iam_repo,  # type: ignore[arg-type]
         audit_repo=audit_repo,  # type: ignore[arg-type]
     )
+    application.dependency_overrides[get_scan_service] = lambda: scan_service
     return application
 
 
