@@ -3,11 +3,27 @@ export type Role = 'admin' | 'analyst' | 'remediator' | 'auditor' | 'executive';
 export type AppRouteId =
   | 'overview'
   | 'executive'
+  | 'assets'
   | 'users-teams'
   | 'audit-logs'
   | 'access-control'
   | 'mfa-security'
   | 'architecture';
+
+export type AssetType = 'host' | 'application' | 'container' | 'cloud_resource';
+
+export type AssetEnvironment = 'prod' | 'staging' | 'dev';
+
+export type AssetSortField =
+  | 'name'
+  | 'type'
+  | 'environment'
+  | 'criticality'
+  | 'internet_exposed'
+  | 'created_at'
+  | 'updated_at';
+
+export type SortDirection = 'asc' | 'desc';
 
 export interface HealthResponse {
   status: 'ok';
@@ -118,4 +134,48 @@ export interface AuditLogEntry {
   outcome: 'success' | 'failure' | 'denied';
   details: Record<string, unknown>;
   created_at: string;
+}
+
+export interface AssetRecord {
+  id: string;
+  organization_id: string;
+  owner_team_id: string;
+  name: string;
+  type: AssetType;
+  hostname: string | null;
+  ip: string | null;
+  environment: AssetEnvironment;
+  criticality: number;
+  internet_exposed: boolean;
+  tags: Record<string, string>;
+  created_at: string;
+  updated_at: string;
+  deleted_at?: string | null;
+}
+
+export interface AssetFormValues {
+  name: string;
+  type: AssetType;
+  hostname: string;
+  ip: string;
+  environment: AssetEnvironment;
+  criticality: number;
+  internet_exposed: boolean;
+  owner_team_id: string;
+  tags: Record<string, string>;
+}
+
+export interface CsvImportRowError {
+  row_number: number;
+  field: string;
+  message: string;
+  raw_name: string | null;
+}
+
+export interface CsvImportResult {
+  total_rows: number;
+  created_count: number;
+  failed_count: number;
+  created_ids: string[];
+  errors: CsvImportRowError[];
 }

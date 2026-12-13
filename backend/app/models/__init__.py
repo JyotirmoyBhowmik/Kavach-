@@ -1,5 +1,6 @@
 """SQLAlchemy 2.0 ORM models package."""
 
+from app.models.asset import Asset, AssetType, Environment
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models.iam import (
     AuditLog,
@@ -13,8 +14,11 @@ from app.models.iam import (
 )
 
 __all__ = [
+    "Asset",
+    "AssetType",
     "AuditLog",
     "Base",
+    "Environment",
     "MfaRecoveryCode",
     "Organization",
     "RefreshToken",

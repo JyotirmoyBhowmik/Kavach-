@@ -8,6 +8,7 @@ import {
   Layers,
   LogOut,
   Menu,
+  Server,
   ShieldCheck,
   Users,
   X,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { AccessControlSection } from './components/AccessControlSection';
 import { ArchitectureSection } from './components/ArchitectureSection';
+import { AssetsSection } from './components/AssetsSection';
 import { AuditLogsSection } from './components/AuditLogsSection';
 import { ExecutiveDashboardSection } from './components/ExecutiveDashboardSection';
 import { LoginPage } from './components/LoginPage';
@@ -35,6 +37,7 @@ import type { AppRouteId } from './types/api';
 const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
   executive: BarChart3,
   overview: Activity,
+  assets: Server,
   'users-teams': Users,
   'audit-logs': FileClock,
   'access-control': ShieldCheck,
@@ -289,6 +292,7 @@ export default function App() {
                     }}
                   />
                 )}
+                {resolvedSection === 'assets' && <AssetsSection />}
                 {resolvedSection === 'users-teams' && <UsersTeamsSection />}
                 {resolvedSection === 'audit-logs' && <AuditLogsSection />}
                 {resolvedSection === 'access-control' && <AccessControlSection />}

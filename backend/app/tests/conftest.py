@@ -25,6 +25,7 @@ os.environ.setdefault("REFRESH_COOKIE_SECURE", "false")
 os.environ.setdefault("MAX_FAILED_LOGIN_ATTEMPTS", "5")
 os.environ.setdefault("AUTH_RATE_LIMIT_REQUESTS", "100")
 
+from app.api.assets import get_asset_service
 from app.api.auth import get_auth_service
 from app.api.health import get_health_service
 from app.api.iam import get_iam_service
@@ -35,6 +36,8 @@ from app.core.rate_limit import AuthRateLimiter, get_auth_rate_limiter
 from app.core.security import Principal, Role, get_current_principal, get_denial_audit_recorder
 from app.main import create_app
 from app.repositories.health_repository import ProbeResult
+from app.schemas.asset import AssetSortField, SortDirection
+from app.services.asset_service import AssetService
 from app.services.auth_service import AuthService
 from app.services.health_service import HealthService
 from app.services.iam_service import IamService
@@ -166,8 +169,26 @@ class FakeAuditLog:
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
+@dataclass
+class FakeAsset:
+    id: UUID
+    organization_id: UUID
+    owner_team_id: UUID
+    name: str
+    type: str
+    hostname: str | None
+    ip: str | None
+    environment: str
+    criticality: int
+    internet_exposed: bool
+    tags: dict[str, str] = field(default_factory=dict)
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    deleted_at: datetime | None = None
+
+
 class InMemoryStore:
-    """In-memory transactional test store shared across Auth, IAM, and Audit repositories."""
+    """In-memory transactional test store shared across Auth, IAM, Asset, and Audit repositories."""
 
     def __init__(self) -> None:
         self.roles: dict[str, FakeRoleRecord] = {
@@ -181,6 +202,7 @@ class InMemoryStore:
         }
         self.users: dict[UUID, FakeUser] = {}
         self.teams: dict[UUID, FakeTeam] = {}
+        self.assets: dict[UUID, FakeAsset] = {}
         self.refresh_tokens: dict[str, FakeRefreshToken] = {}
         self.recovery_codes: list[FakeRecoveryCode] = []
         self.audit_logs: list[FakeAuditLog] = []
@@ -435,6 +457,133 @@ class FakeIamRepository:
         return membership
 
 
+class FakeAssetRepository:
+    def __init__(self, store: InMemoryStore) -> None:
+        self._store = store
+
+    async def list_assets(
+        self,
+        *,
+        organization_id: UUID,
+        team_scope: tuple[UUID, ...] | None = None,
+        asset_type: str | None = None,
+        environment: str | None = None,
+        criticality: int | None = None,
+        internet_exposed: bool | None = None,
+        owner_team_id: UUID | None = None,
+        tag_key: str | None = None,
+        tag_value: str | None = None,
+        search: str | None = None,
+        sort_by: AssetSortField = AssetSortField.UPDATED_AT,
+        sort_dir: SortDirection = SortDirection.DESC,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[FakeAsset], int]:
+        if team_scope is not None and len(team_scope) == 0:
+            return [], 0
+
+        rows = [
+            a
+            for a in self._store.assets.values()
+            if a.organization_id == organization_id and a.deleted_at is None
+        ]
+        if team_scope is not None:
+            allowed_teams = set(team_scope)
+            rows = [a for a in rows if a.owner_team_id in allowed_teams]
+        if asset_type is not None:
+            rows = [a for a in rows if a.type == asset_type]
+        if environment is not None:
+            rows = [a for a in rows if a.environment == environment]
+        if criticality is not None:
+            rows = [a for a in rows if a.criticality == criticality]
+        if internet_exposed is not None:
+            rows = [a for a in rows if a.internet_exposed is internet_exposed]
+        if owner_team_id is not None:
+            rows = [a for a in rows if a.owner_team_id == owner_team_id]
+        if tag_key is not None and tag_value is not None:
+            rows = [a for a in rows if a.tags.get(tag_key) == tag_value]
+        elif tag_key is not None:
+            rows = [a for a in rows if tag_key in a.tags]
+        if search and search.strip():
+            q = search.strip().lower()
+            rows = [
+                a
+                for a in rows
+                if q in a.name.lower()
+                or (a.hostname and q in a.hostname.lower())
+                or (a.ip and q in a.ip.lower())
+            ]
+
+        reverse = sort_dir == SortDirection.DESC
+        rows.sort(key=lambda a: (getattr(a, sort_by.value), str(a.id)), reverse=reverse)
+        total = len(rows)
+        start = (page - 1) * page_size
+        return rows[start : start + page_size], total
+
+    async def get_by_id(self, asset_id: UUID) -> FakeAsset | None:
+        asset = self._store.assets.get(asset_id)
+        if asset is None or asset.deleted_at is not None:
+            return None
+        return asset
+
+    async def get_active_by_name_in_org(
+        self, *, organization_id: UUID, name: str
+    ) -> FakeAsset | None:
+        cleaned = name.strip()
+        return next(
+            (
+                a
+                for a in self._store.assets.values()
+                if a.organization_id == organization_id
+                and a.deleted_at is None
+                and a.name == cleaned
+            ),
+            None,
+        )
+
+    async def create_asset(
+        self,
+        *,
+        organization_id: UUID,
+        owner_team_id: UUID,
+        name: str,
+        asset_type: str,
+        hostname: str | None,
+        ip: str | None,
+        environment: str,
+        criticality: int,
+        internet_exposed: bool,
+        tags: dict[str, str],
+    ) -> FakeAsset:
+        asset = FakeAsset(
+            id=uuid4(),
+            organization_id=organization_id,
+            owner_team_id=owner_team_id,
+            name=name,
+            type=asset_type,
+            hostname=hostname,
+            ip=ip,
+            environment=environment,
+            criticality=criticality,
+            internet_exposed=internet_exposed,
+            tags=dict(tags),
+        )
+        self._store.assets[asset.id] = asset
+        return asset
+
+    async def update_asset(self, asset: FakeAsset, changes: dict[str, Any]) -> FakeAsset:
+        for field_name, value in changes.items():
+            setattr(asset, field_name, value)
+        asset.updated_at = datetime.now(UTC)
+        return asset
+
+    async def soft_delete_asset(self, asset: FakeAsset) -> FakeAsset:
+        now = datetime.now(UTC)
+        asset.deleted_at = now
+        asset.updated_at = now
+        return asset
+
+
 class DummyAsyncSession:
     async def commit(self) -> None:
         return None
@@ -482,6 +631,7 @@ def app(
     audit_repo = FakeAuditRepository(store)
     auth_repo = FakeAuthRepository(store)
     iam_repo = FakeIamRepository(store)
+    asset_repo = FakeAssetRepository(store)
 
     async def _dummy_session() -> AsyncIterator[DummyAsyncSession]:
         yield DummyAsyncSession()
@@ -501,6 +651,11 @@ def app(
     application.dependency_overrides[get_iam_service] = lambda: IamService(
         iam_repo=iam_repo,  # type: ignore[arg-type]
         auth_repo=auth_repo,  # type: ignore[arg-type]
+        audit_repo=audit_repo,  # type: ignore[arg-type]
+    )
+    application.dependency_overrides[get_asset_service] = lambda: AssetService(
+        asset_repo=asset_repo,  # type: ignore[arg-type]
+        iam_repo=iam_repo,  # type: ignore[arg-type]
         audit_repo=audit_repo,  # type: ignore[arg-type]
     )
     return application
@@ -573,6 +728,37 @@ def make_principal(
         role=role,
         team_ids=team_ids,
     )
+
+
+def seed_asset(
+    store: InMemoryStore,
+    *,
+    organization_id: UUID,
+    owner_team_id: UUID,
+    name: str,
+    asset_type: str = "host",
+    hostname: str | None = "app-01.internal",
+    ip: str | None = "10.20.1.15",
+    environment: str = "prod",
+    criticality: int = 4,
+    internet_exposed: bool = False,
+    tags: dict[str, str] | None = None,
+) -> FakeAsset:
+    asset = FakeAsset(
+        id=uuid4(),
+        organization_id=organization_id,
+        owner_team_id=owner_team_id,
+        name=name,
+        type=asset_type,
+        hostname=hostname,
+        ip=ip,
+        environment=environment,
+        criticality=criticality,
+        internet_exposed=internet_exposed,
+        tags=dict(tags or {}),
+    )
+    store.assets[asset.id] = asset
+    return asset
 
 
 def override_principal(app: FastAPI, principal: Principal) -> None:

@@ -1,8 +1,17 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { getConfiguredApiBaseUrl } from '../lib/apiClient';
 import { parseErrorEnvelope } from '../lib/kavachDomain';
+import {
+  canMutateAssetForTeam,
+  canMutateAssets,
+  parseAndValidateAssetCsv,
+  validateAssetForm,
+} from '../lib/assetDomain';
 import type {
+  AssetFormValues,
+  AssetRecord,
   AuditLogEntry,
+  CsvImportResult,
   LoginResponse,
   MfaEnrollResponse,
   Role,
@@ -33,6 +42,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   users: UserSummary[];
   teams: TeamRecord[];
+  assets: AssetRecord[];
   auditLogs: AuditLogEntry[];
   previewAccounts: readonly PreviewAccountSeed[];
   login: (email: string, password: string) => Promise<{ mfaRequired: boolean }>;
@@ -51,6 +61,10 @@ interface AuthContextValue {
   }) => Promise<UserSummary>;
   updateUserRole: (userId: string, newRole: Role) => Promise<void>;
   updateUserStatus: (userId: string, isActive: boolean) => Promise<void>;
+  createAsset: (values: AssetFormValues) => Promise<AssetRecord>;
+  updateAsset: (assetId: string, values: AssetFormValues) => Promise<AssetRecord>;
+  softDeleteAsset: (assetId: string) => Promise<void>;
+  importAssetsCsv: (csvText: string, file?: File) => Promise<CsvImportResult>;
   recordPermissionDenial: (routeId: string, requiredRoles: readonly Role[]) => void;
 }
 
@@ -211,6 +225,105 @@ const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
   },
 ];
 
+const INITIAL_ASSETS: AssetRecord[] = [
+  {
+    id: '33333333-3333-4333-8333-333333333301',
+    organization_id: PREVIEW_ORG_ID,
+    owner_team_id: TEAM_PLATFORM_ID,
+    name: 'edge-api-gateway-01',
+    type: 'host',
+    hostname: 'gw-01.acme.sec',
+    ip: '203.0.113.10',
+    environment: 'prod',
+    criticality: 5,
+    internet_exposed: true,
+    tags: { tier: 'edge', region: 'ap-south-1', compliance: 'pci-dss' },
+    created_at: '2026-11-20T09:15:00Z',
+    updated_at: '2026-12-12T14:30:00Z',
+    deleted_at: null,
+  },
+  {
+    id: '33333333-3333-4333-8333-333333333302',
+    organization_id: PREVIEW_ORG_ID,
+    owner_team_id: TEAM_PLATFORM_ID,
+    name: 'sso-identity-portal',
+    type: 'application',
+    hostname: 'id.acme.sec',
+    ip: '203.0.113.14',
+    environment: 'prod',
+    criticality: 5,
+    internet_exposed: true,
+    tags: { service: 'iam', auth: 'oidc', owner: 'secops' },
+    created_at: '2026-11-21T11:00:00Z',
+    updated_at: '2026-12-11T16:45:00Z',
+    deleted_at: null,
+  },
+  {
+    id: '33333333-3333-4333-8333-333333333303',
+    organization_id: PREVIEW_ORG_ID,
+    owner_team_id: TEAM_PAYMENTS_ID,
+    name: 'card-settlement-api',
+    type: 'application',
+    hostname: 'settlement.payments.internal',
+    ip: '10.24.40.12',
+    environment: 'prod',
+    criticality: 5,
+    internet_exposed: false,
+    tags: { pci_scope: 'cde', runtime: 'python', tier: 'core' },
+    created_at: '2026-11-22T08:40:00Z',
+    updated_at: '2026-12-12T09:10:00Z',
+    deleted_at: null,
+  },
+  {
+    id: '33333333-3333-4333-8333-333333333304',
+    organization_id: PREVIEW_ORG_ID,
+    owner_team_id: TEAM_PAYMENTS_ID,
+    name: 'ledger-reconciler-job',
+    type: 'container',
+    hostname: 'reconciler.staging.internal',
+    ip: '10.24.42.88',
+    environment: 'staging',
+    criticality: 3,
+    internet_exposed: false,
+    tags: { orchestrator: 'eks', namespace: 'payments-stg' },
+    created_at: '2026-11-25T13:20:00Z',
+    updated_at: '2026-12-10T18:05:00Z',
+    deleted_at: null,
+  },
+  {
+    id: '33333333-3333-4333-8333-333333333305',
+    organization_id: PREVIEW_ORG_ID,
+    owner_team_id: TEAM_CLOUD_ID,
+    name: 'prod-eks-control-plane',
+    type: 'cloud_resource',
+    hostname: 'eks-prod.ap-south-1.acme.internal',
+    ip: '10.24.1.5',
+    environment: 'prod',
+    criticality: 4,
+    internet_exposed: false,
+    tags: { cloud: 'aws', account: 'prod-core', compliance: 'soc2' },
+    created_at: '2026-11-27T10:00:00Z',
+    updated_at: '2026-12-13T06:20:00Z',
+    deleted_at: null,
+  },
+  {
+    id: '33333333-3333-4333-8333-333333333306',
+    organization_id: PREVIEW_ORG_ID,
+    owner_team_id: TEAM_CLOUD_ID,
+    name: 'dev-artifact-registry',
+    type: 'cloud_resource',
+    hostname: 'registry.dev.internal',
+    ip: '10.24.99.20',
+    environment: 'dev',
+    criticality: 2,
+    internet_exposed: false,
+    tags: { cloud: 'aws', lifecycle: 'ephemeral' },
+    created_at: '2026-12-01T15:30:00Z',
+    updated_at: '2026-12-09T11:50:00Z',
+    deleted_at: null,
+  },
+];
+
 export const PREVIEW_ACCOUNTS: readonly PreviewAccountSeed[] = [
   {
     email: 'admin@acme.sec',
@@ -288,6 +401,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const [users, setUsers] = useState<UserSummary[]>(INITIAL_USERS);
   const [teams] = useState<TeamRecord[]>(INITIAL_TEAMS);
+  const [assets, setAssets] = useState<AssetRecord[]>(INITIAL_ASSETS);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
   const [failedAttempts, setFailedAttempts] = useState<Record<string, number>>({});
   const [usedRecoveryCodes, setUsedRecoveryCodes] = useState<string[]>([]);
@@ -742,6 +856,373 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [appendAudit, user, users],
   );
 
+  const createAsset = useCallback(
+    async (values: AssetFormValues): Promise<AssetRecord> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canMutateAssets(user.role) || !canMutateAssetForTeam(user, values.owner_team_id)) {
+        appendAudit({
+          organization_id: user.organization_id,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          action: 'permission.denied',
+          target_type: 'asset',
+          target_id: null,
+          ip_address: '127.0.0.1',
+          outcome: 'denied',
+          details: { reason: 'asset_create_forbidden', owner_team_id: values.owner_team_id },
+        });
+        throw new Error('You are not authorized to create assets for this team.');
+      }
+
+      const payload = {
+        name: values.name.trim(),
+        type: values.type,
+        hostname: values.hostname.trim() || null,
+        ip: values.ip.trim() || null,
+        environment: values.environment,
+        criticality: values.criticality,
+        internet_exposed: values.internet_exposed,
+        owner_team_id: values.owner_team_id,
+        tags: values.tags,
+      };
+
+      if (authMode === 'live' && accessToken) {
+        const resp = await fetch(`${apiBase}/api/v1/assets`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+            'X-Request-ID': nextRequestId(),
+          },
+          body: JSON.stringify(payload),
+        });
+        const data: unknown = await resp.json().catch(() => null);
+        if (!resp.ok) {
+          const envelope = parseErrorEnvelope(data, resp.headers.get('X-Request-ID'));
+          throw new Error(envelope.error.message);
+        }
+        const created = data as AssetRecord;
+        setAssets((prev) => [created, ...prev]);
+        return created;
+      }
+
+      const validationErrors = validateAssetForm(values, assets, null);
+      const firstError = Object.values(validationErrors)[0];
+      if (firstError) {
+        throw new Error(firstError);
+      }
+
+      const now = new Date().toISOString();
+      const created: AssetRecord = {
+        id:
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `ast-${Date.now().toString(36)}`,
+        organization_id: user.organization_id,
+        owner_team_id: payload.owner_team_id,
+        name: payload.name,
+        type: payload.type,
+        hostname: payload.hostname,
+        ip: payload.ip,
+        environment: payload.environment,
+        criticality: payload.criticality,
+        internet_exposed: payload.internet_exposed,
+        tags: payload.tags,
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      };
+      setAssets((prev) => [created, ...prev]);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'asset.created',
+        target_type: 'asset',
+        target_id: created.id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          name: created.name,
+          type: created.type,
+          environment: created.environment,
+          criticality: created.criticality,
+          owner_team_id: created.owner_team_id,
+        },
+      });
+      return created;
+    },
+    [accessToken, apiBase, appendAudit, assets, authMode, user],
+  );
+
+  const updateAsset = useCallback(
+    async (assetId: string, values: AssetFormValues): Promise<AssetRecord> => {
+      if (!user) throw new Error('Authentication required.');
+      const existing = assets.find((a) => a.id === assetId && !a.deleted_at);
+      if (!existing) throw new Error('Asset not found.');
+
+      if (
+        !canMutateAssets(user.role) ||
+        !canMutateAssetForTeam(user, existing.owner_team_id) ||
+        !canMutateAssetForTeam(user, values.owner_team_id)
+      ) {
+        appendAudit({
+          organization_id: user.organization_id,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          action: 'permission.denied',
+          target_type: 'asset',
+          target_id: assetId,
+          ip_address: '127.0.0.1',
+          outcome: 'denied',
+          details: { reason: 'asset_update_forbidden', owner_team_id: values.owner_team_id },
+        });
+        throw new Error('You are not authorized to modify this asset.');
+      }
+
+      const payload = {
+        name: values.name.trim(),
+        type: values.type,
+        hostname: values.hostname.trim() || null,
+        ip: values.ip.trim() || null,
+        environment: values.environment,
+        criticality: values.criticality,
+        internet_exposed: values.internet_exposed,
+        owner_team_id: values.owner_team_id,
+        tags: values.tags,
+      };
+
+      if (authMode === 'live' && accessToken) {
+        const resp = await fetch(`${apiBase}/api/v1/assets/${assetId}`, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+            'X-Request-ID': nextRequestId(),
+          },
+          body: JSON.stringify(payload),
+        });
+        const data: unknown = await resp.json().catch(() => null);
+        if (!resp.ok) {
+          const envelope = parseErrorEnvelope(data, resp.headers.get('X-Request-ID'));
+          throw new Error(envelope.error.message);
+        }
+        const updated = data as AssetRecord;
+        setAssets((prev) => prev.map((a) => (a.id === assetId ? updated : a)));
+        return updated;
+      }
+
+      const validationErrors = validateAssetForm(values, assets, assetId);
+      const firstError = Object.values(validationErrors)[0];
+      if (firstError) {
+        throw new Error(firstError);
+      }
+
+      const changes: Record<string, { before: unknown; after: unknown }> = {};
+      const fields = [
+        'name',
+        'type',
+        'hostname',
+        'ip',
+        'environment',
+        'criticality',
+        'internet_exposed',
+        'owner_team_id',
+        'tags',
+      ] as const;
+      for (const field of fields) {
+        if (JSON.stringify(existing[field]) !== JSON.stringify(payload[field])) {
+          changes[field] = { before: existing[field], after: payload[field] };
+        }
+      }
+
+      const updated: AssetRecord = {
+        ...existing,
+        ...payload,
+        updated_at: new Date().toISOString(),
+      };
+      setAssets((prev) => prev.map((a) => (a.id === assetId ? updated : a)));
+
+      if (Object.keys(changes).length > 0) {
+        appendAudit({
+          organization_id: user.organization_id,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          action: 'asset.updated',
+          target_type: 'asset',
+          target_id: updated.id,
+          ip_address: '127.0.0.1',
+          outcome: 'success',
+          details: { name: updated.name, changes },
+        });
+      }
+      return updated;
+    },
+    [accessToken, apiBase, appendAudit, assets, authMode, user],
+  );
+
+  const softDeleteAsset = useCallback(
+    async (assetId: string): Promise<void> => {
+      if (!user) throw new Error('Authentication required.');
+      const existing = assets.find((a) => a.id === assetId && !a.deleted_at);
+      if (!existing) throw new Error('Asset not found.');
+
+      if (!canMutateAssets(user.role) || !canMutateAssetForTeam(user, existing.owner_team_id)) {
+        appendAudit({
+          organization_id: user.organization_id,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          action: 'permission.denied',
+          target_type: 'asset',
+          target_id: assetId,
+          ip_address: '127.0.0.1',
+          outcome: 'denied',
+          details: { reason: 'asset_delete_forbidden' },
+        });
+        throw new Error('You are not authorized to delete this asset.');
+      }
+
+      if (authMode === 'live' && accessToken) {
+        const resp = await fetch(`${apiBase}/api/v1/assets/${assetId}`, {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'X-Request-ID': nextRequestId(),
+          },
+        });
+        const data: unknown = await resp.json().catch(() => null);
+        if (!resp.ok) {
+          const envelope = parseErrorEnvelope(data, resp.headers.get('X-Request-ID'));
+          throw new Error(envelope.error.message);
+        }
+        setAssets((prev) =>
+          prev.map((a) =>
+            a.id === assetId ? { ...a, deleted_at: new Date().toISOString() } : a,
+          ),
+        );
+        return;
+      }
+
+      const deletedAt = new Date().toISOString();
+      setAssets((prev) =>
+        prev.map((a) => (a.id === assetId ? { ...a, deleted_at: deletedAt } : a)),
+      );
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'asset.deleted',
+        target_type: 'asset',
+        target_id: existing.id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          name: existing.name,
+          owner_team_id: existing.owner_team_id,
+          soft_delete: true,
+        },
+      });
+    },
+    [accessToken, apiBase, appendAudit, assets, authMode, user],
+  );
+
+  const importAssetsCsv = useCallback(
+    async (csvText: string, file?: File): Promise<CsvImportResult> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canMutateAssets(user.role)) {
+        appendAudit({
+          organization_id: user.organization_id,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          action: 'permission.denied',
+          target_type: 'asset',
+          target_id: null,
+          ip_address: '127.0.0.1',
+          outcome: 'denied',
+          details: { reason: 'asset_import_forbidden' },
+        });
+        throw new Error('Only administrators and analysts can import assets.');
+      }
+
+      if (authMode === 'live' && accessToken) {
+        const formData = new FormData();
+        const upload =
+          file ?? new File([csvText], 'assets-import.csv', { type: 'text/csv;charset=utf-8' });
+        formData.append('file', upload);
+        const resp = await fetch(`${apiBase}/api/v1/assets/import`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'X-Request-ID': nextRequestId(),
+          },
+          body: formData,
+        });
+        const data: unknown = await resp.json().catch(() => null);
+        if (!resp.ok) {
+          const envelope = parseErrorEnvelope(data, resp.headers.get('X-Request-ID'));
+          throw new Error(envelope.error.message);
+        }
+        return data as CsvImportResult;
+      }
+
+      const report = parseAndValidateAssetCsv(csvText, user, teams, assets);
+      if (report.headerError) {
+        throw new Error(report.headerError);
+      }
+
+      const now = new Date().toISOString();
+      const createdRecords: AssetRecord[] = report.validRows.map((entry, idx) => ({
+        id:
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `ast-csv-${Date.now().toString(36)}-${idx}`,
+        organization_id: user.organization_id,
+        owner_team_id: entry.values.owner_team_id,
+        name: entry.values.name.trim(),
+        type: entry.values.type,
+        hostname: entry.values.hostname.trim() || null,
+        ip: entry.values.ip.trim() || null,
+        environment: entry.values.environment,
+        criticality: entry.values.criticality,
+        internet_exposed: entry.values.internet_exposed,
+        tags: entry.values.tags,
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      }));
+
+      if (createdRecords.length > 0) {
+        setAssets((prev) => [...createdRecords, ...prev]);
+      }
+
+      const result: CsvImportResult = {
+        total_rows: report.totalRows,
+        created_count: createdRecords.length,
+        failed_count: report.errors.length,
+        created_ids: createdRecords.map((r) => r.id),
+        errors: report.errors,
+      };
+
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'asset.bulk_imported',
+        target_type: 'asset',
+        target_id: null,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          total_rows: result.total_rows,
+          created_count: result.created_count,
+          failed_count: result.failed_count,
+        },
+      });
+      return result;
+    },
+    [accessToken, apiBase, appendAudit, assets, authMode, teams, user],
+  );
+
   const recordPermissionDenial = useCallback(
     (routeId: string, requiredRoles: readonly Role[]) => {
       if (!user) return;
@@ -769,6 +1250,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: Boolean(user && accessToken),
       users,
       teams,
+      assets,
       auditLogs,
       previewAccounts: PREVIEW_ACCOUNTS,
       login,
@@ -781,22 +1263,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       createUser,
       updateUserRole,
       updateUserStatus,
+      createAsset,
+      updateAsset,
+      softDeleteAsset,
+      importAssetsCsv,
       recordPermissionDenial,
     }),
     [
       accessToken,
+      assets,
       auditLogs,
       authMode,
       cancelMfa,
       confirmMfaEnrollment,
+      createAsset,
       createUser,
       enrollMfa,
+      importAssetsCsv,
       login,
       logout,
       pendingMfa,
       recordPermissionDenial,
       refreshAccessToken,
+      softDeleteAsset,
       teams,
+      updateAsset,
       updateUserRole,
       updateUserStatus,
       user,
