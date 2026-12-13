@@ -29,6 +29,7 @@ COPY --from=builder /opt/venv /opt/venv
 COPY --chown=kavach:kavach alembic.ini ./
 COPY --chown=kavach:kavach alembic ./alembic
 COPY --chown=kavach:kavach app ./app
+COPY --chown=kavach:kavach scripts ./scripts
 
 USER kavach
 

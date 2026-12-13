@@ -38,8 +38,8 @@ from app.tests.conftest import (
     InMemoryStore,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-SCRIPTS_DIR = REPO_ROOT / "scripts"
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS_DIR = BACKEND_ROOT / "scripts"
 USERS_MANIFEST_PATH = SCRIPTS_DIR / "users.production.json"
 SEED_SCRIPT_PATH = SCRIPTS_DIR / "seed_users.py"
 
