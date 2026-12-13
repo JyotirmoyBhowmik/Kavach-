@@ -101,9 +101,11 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     auth_provider: Mapped[str] = mapped_column(String(32), nullable=False, default="local")
     external_subject: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    # TOTP MFA fields (secret stored Fernet-encrypted at rest)
+    # TOTP MFA & onboarding security flags (secret stored Fernet-encrypted at rest)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    mfa_enrollment_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     mfa_secret_encrypted: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     # Account status & lockout state
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

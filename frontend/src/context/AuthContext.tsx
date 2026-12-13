@@ -1,6 +1,15 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { getConfiguredApiBaseUrl } from '../lib/apiClient';
-import { parseErrorEnvelope } from '../lib/kavachDomain';
+import { extractApiErrorMessage } from '../lib/kavachDomain';
 import {
   canMutateAssetForTeam,
   canMutateAssets,
@@ -13,6 +22,7 @@ import {
   ingestParsedScan,
   validateScanFileInput,
 } from '../lib/scanDomain';
+import type { DemoAccountSeed } from '../lib/demoFixtures';
 import type {
   AssetEnvironment,
   AssetFormValues,
@@ -34,22 +44,22 @@ interface PendingMfaChallenge {
   email: string;
   challengeToken: string;
   expiresIn: number;
-  previewHintCode?: string;
+  demoHintCode?: string;
 }
 
-export interface PreviewAccountSeed {
-  email: string;
-  fullName: string;
-  role: Role;
-  mfaEnabled: boolean;
-  teamNames: string[];
+interface DemoRuntimeConfig {
+  orgId: string;
+  totpCode: string;
+  recoveryCodes: readonly string[];
 }
+
+export type PreviewAccountSeed = DemoAccountSeed;
 
 interface AuthContextValue {
   user: UserSummary | null;
   accessToken: string | null;
   pendingMfa: PendingMfaChallenge | null;
-  authMode: 'live' | 'preview';
+  authMode: 'live' | 'demo';
   isAuthenticated: boolean;
   users: UserSummary[];
   teams: TeamRecord[];
@@ -57,7 +67,7 @@ interface AuthContextValue {
   scans: ScanRecord[];
   findings: IngestedFindingSummary[];
   auditLogs: AuditLogEntry[];
-  previewAccounts: readonly PreviewAccountSeed[];
+  demoAccounts: readonly DemoAccountSeed[];
   login: (email: string, password: string) => Promise<{ mfaRequired: boolean }>;
   verifyMfa: (code: string) => Promise<void>;
   cancelMfa: () => void;
@@ -95,476 +105,6 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const PREVIEW_ORG_ID = '11111111-1111-4111-8111-111111111111';
-const TEAM_PLATFORM_ID = '22222222-2222-4222-8222-222222222201';
-const TEAM_PAYMENTS_ID = '22222222-2222-4222-8222-222222222202';
-const TEAM_CLOUD_ID = '22222222-2222-4222-8222-222222222203';
-
-const INITIAL_TEAMS: TeamRecord[] = [
-  {
-    id: TEAM_PLATFORM_ID,
-    organization_id: PREVIEW_ORG_ID,
-    name: 'Platform Security',
-    slug: 'platform-security',
-    description: 'Core identity, Kubernetes ingress, and edge infrastructure.',
-    member_ids: ['u-admin', 'u-analyst', 'u-rem-platform'],
-    created_at: '2026-11-15T09:00:00Z',
-  },
-  {
-    id: TEAM_PAYMENTS_ID,
-    organization_id: PREVIEW_ORG_ID,
-    name: 'Payments Engineering',
-    slug: 'payments-engineering',
-    description: 'Cardholder boundary services and settlement APIs.',
-    member_ids: ['u-rem-payments'],
-    created_at: '2026-11-16T10:30:00Z',
-  },
-  {
-    id: TEAM_CLOUD_ID,
-    organization_id: PREVIEW_ORG_ID,
-    name: 'Cloud Infrastructure',
-    slug: 'cloud-infrastructure',
-    description: 'Production IAM, VPC peering, and container registries.',
-    member_ids: ['u-analyst'],
-    created_at: '2026-11-18T14:15:00Z',
-  },
-];
-
-const INITIAL_USERS: UserSummary[] = [
-  {
-    id: 'u-admin',
-    organization_id: PREVIEW_ORG_ID,
-    email: 'admin@acme.sec',
-    full_name: 'Ananya Rao',
-    role: 'admin',
-    team_ids: [TEAM_PLATFORM_ID],
-    mfa_enabled: true,
-    is_active: true,
-    auth_provider: 'local',
-    last_login_at: '2026-12-13T08:12:00Z',
-  },
-  {
-    id: 'u-analyst',
-    organization_id: PREVIEW_ORG_ID,
-    email: 'analyst@acme.sec',
-    full_name: 'Karan Verma',
-    role: 'analyst',
-    team_ids: [TEAM_PLATFORM_ID, TEAM_CLOUD_ID],
-    mfa_enabled: false,
-    is_active: true,
-    auth_provider: 'local',
-    last_login_at: '2026-12-13T07:45:00Z',
-  },
-  {
-    id: 'u-rem-platform',
-    organization_id: PREVIEW_ORG_ID,
-    email: 'remediator@acme.sec',
-    full_name: 'Dev Patel',
-    role: 'remediator',
-    team_ids: [TEAM_PLATFORM_ID],
-    mfa_enabled: false,
-    is_active: true,
-    auth_provider: 'local',
-    last_login_at: '2026-12-12T19:20:00Z',
-  },
-  {
-    id: 'u-rem-payments',
-    organization_id: PREVIEW_ORG_ID,
-    email: 'payments.eng@acme.sec',
-    full_name: 'Maya Chen',
-    role: 'remediator',
-    team_ids: [TEAM_PAYMENTS_ID],
-    mfa_enabled: true,
-    is_active: true,
-    auth_provider: 'local',
-    last_login_at: '2026-12-12T16:10:00Z',
-  },
-  {
-    id: 'u-auditor',
-    organization_id: PREVIEW_ORG_ID,
-    email: 'auditor@acme.sec',
-    full_name: 'Neha Singh',
-    role: 'auditor',
-    team_ids: [],
-    mfa_enabled: true,
-    is_active: true,
-    auth_provider: 'local',
-    last_login_at: '2026-12-13T06:30:00Z',
-  },
-  {
-    id: 'u-executive',
-    organization_id: PREVIEW_ORG_ID,
-    email: 'executive@acme.sec',
-    full_name: 'Rohan Mehta',
-    role: 'executive',
-    team_ids: [],
-    mfa_enabled: false,
-    is_active: true,
-    auth_provider: 'local',
-    last_login_at: '2026-12-11T15:00:00Z',
-  },
-];
-
-const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
-  {
-    id: 'aud-101',
-    organization_id: PREVIEW_ORG_ID,
-    actor_user_id: 'u-admin',
-    actor_email: 'admin@acme.sec',
-    action: 'auth.login.succeeded',
-    target_type: 'user',
-    target_id: 'u-admin',
-    request_id: 'req-init-001',
-    ip_address: '10.24.8.14',
-    outcome: 'success',
-    details: { mfa_method: 'totp' },
-    created_at: '2026-12-13T08:12:00Z',
-  },
-  {
-    id: 'aud-102',
-    organization_id: PREVIEW_ORG_ID,
-    actor_user_id: 'u-admin',
-    actor_email: 'admin@acme.sec',
-    action: 'user.role.changed',
-    target_type: 'user',
-    target_id: 'u-analyst',
-    request_id: 'req-init-002',
-    ip_address: '10.24.8.14',
-    outcome: 'success',
-    details: { target_email: 'analyst@acme.sec', previous_role: 'remediator', new_role: 'analyst' },
-    created_at: '2026-12-13T07:50:00Z',
-  },
-  {
-    id: 'aud-103',
-    organization_id: PREVIEW_ORG_ID,
-    actor_user_id: 'u-rem-platform',
-    actor_email: 'remediator@acme.sec',
-    action: 'permission.denied',
-    target_type: 'team',
-    target_id: TEAM_PAYMENTS_ID,
-    request_id: 'req-init-003',
-    ip_address: '10.24.12.9',
-    outcome: 'denied',
-    details: { reason: 'cross_team_idor', caller_role: 'remediator' },
-    created_at: '2026-12-13T07:15:00Z',
-  },
-];
-
-const INITIAL_ASSETS: AssetRecord[] = [
-  {
-    id: '33333333-3333-4333-8333-333333333301',
-    organization_id: PREVIEW_ORG_ID,
-    owner_team_id: TEAM_PLATFORM_ID,
-    name: 'edge-api-gateway-01',
-    type: 'host',
-    hostname: 'gw-01.acme.sec',
-    ip: '203.0.113.10',
-    environment: 'prod',
-    criticality: 5,
-    internet_exposed: true,
-    tags: { tier: 'edge', region: 'ap-south-1', compliance: 'pci-dss' },
-    created_at: '2026-11-20T09:15:00Z',
-    updated_at: '2026-12-12T14:30:00Z',
-    deleted_at: null,
-  },
-  {
-    id: '33333333-3333-4333-8333-333333333302',
-    organization_id: PREVIEW_ORG_ID,
-    owner_team_id: TEAM_PLATFORM_ID,
-    name: 'sso-identity-portal',
-    type: 'application',
-    hostname: 'id.acme.sec',
-    ip: '203.0.113.14',
-    environment: 'prod',
-    criticality: 5,
-    internet_exposed: true,
-    tags: { service: 'iam', auth: 'oidc', owner: 'secops' },
-    created_at: '2026-11-21T11:00:00Z',
-    updated_at: '2026-12-11T16:45:00Z',
-    deleted_at: null,
-  },
-  {
-    id: '33333333-3333-4333-8333-333333333303',
-    organization_id: PREVIEW_ORG_ID,
-    owner_team_id: TEAM_PAYMENTS_ID,
-    name: 'card-settlement-api',
-    type: 'application',
-    hostname: 'settlement.payments.internal',
-    ip: '10.24.40.12',
-    environment: 'prod',
-    criticality: 5,
-    internet_exposed: false,
-    tags: { pci_scope: 'cde', runtime: 'python', tier: 'core' },
-    created_at: '2026-11-22T08:40:00Z',
-    updated_at: '2026-12-12T09:10:00Z',
-    deleted_at: null,
-  },
-  {
-    id: '33333333-3333-4333-8333-333333333304',
-    organization_id: PREVIEW_ORG_ID,
-    owner_team_id: TEAM_PAYMENTS_ID,
-    name: 'ledger-reconciler-job',
-    type: 'container',
-    hostname: 'reconciler.staging.internal',
-    ip: '10.24.42.88',
-    environment: 'staging',
-    criticality: 3,
-    internet_exposed: false,
-    tags: { orchestrator: 'eks', namespace: 'payments-stg' },
-    created_at: '2026-11-25T13:20:00Z',
-    updated_at: '2026-12-10T18:05:00Z',
-    deleted_at: null,
-  },
-  {
-    id: '33333333-3333-4333-8333-333333333305',
-    organization_id: PREVIEW_ORG_ID,
-    owner_team_id: TEAM_CLOUD_ID,
-    name: 'prod-eks-control-plane',
-    type: 'cloud_resource',
-    hostname: 'eks-prod.ap-south-1.acme.internal',
-    ip: '10.24.1.5',
-    environment: 'prod',
-    criticality: 4,
-    internet_exposed: false,
-    tags: { cloud: 'aws', account: 'prod-core', compliance: 'soc2' },
-    created_at: '2026-11-27T10:00:00Z',
-    updated_at: '2026-12-13T06:20:00Z',
-    deleted_at: null,
-  },
-  {
-    id: '33333333-3333-4333-8333-333333333306',
-    organization_id: PREVIEW_ORG_ID,
-    owner_team_id: TEAM_CLOUD_ID,
-    name: 'dev-artifact-registry',
-    type: 'cloud_resource',
-    hostname: 'registry.dev.internal',
-    ip: '10.24.99.20',
-    environment: 'dev',
-    criticality: 2,
-    internet_exposed: false,
-    tags: { cloud: 'aws', lifecycle: 'ephemeral' },
-    created_at: '2026-12-01T15:30:00Z',
-    updated_at: '2026-12-09T11:50:00Z',
-    deleted_at: null,
-  },
-];
-
-const INITIAL_SCANS: ScanRecord[] = [
-  {
-    id: '44444444-4444-4444-8444-444444444401',
-    organization_id: PREVIEW_ORG_ID,
-    owner_team_id: TEAM_PLATFORM_ID,
-    uploaded_by_user_id: 'u-admin',
-    scanner: 'nessus',
-    scan_type: 'full',
-    default_environment: 'prod',
-    status: 'completed',
-    original_filename: 'weekly-perimeter-baseline.nessus',
-    file_sha256: 'a94a8fe5ccb19ba61c4c0873d391e987982fbbd3f4e0c8a1b5f9d7e3a2c1b001',
-    file_size_bytes: 48240,
-    total_records: 2,
-    new_count: 2,
-    updated_count: 0,
-    reopened_count: 0,
-    possibly_fixed_count: 0,
-    failed_count: 0,
-    assets_created_count: 0,
-    error_log: [],
-    celery_task_id: 'celery-44444401',
-    started_at: '2026-12-10T04:00:05Z',
-    completed_at: '2026-12-10T04:00:19Z',
-    created_at: '2026-12-10T04:00:00Z',
-    updated_at: '2026-12-10T04:00:19Z',
-  },
-  {
-    id: '44444444-4444-4444-8444-444444444402',
-    organization_id: PREVIEW_ORG_ID,
-    owner_team_id: TEAM_PAYMENTS_ID,
-    uploaded_by_user_id: 'u-admin',
-    scanner: 'sarif',
-    scan_type: 'full',
-    default_environment: 'prod',
-    status: 'completed',
-    original_filename: 'semgrep-settlement-baseline.sarif',
-    file_sha256: 'c2e6f1907a1488d21b9a0245e78c1d4a7b3290e5c8f2b713d4a96c1f2e40b002',
-    file_size_bytes: 19412,
-    total_records: 1,
-    new_count: 1,
-    updated_count: 0,
-    reopened_count: 0,
-    possibly_fixed_count: 0,
-    failed_count: 0,
-    assets_created_count: 0,
-    error_log: [],
-    celery_task_id: 'celery-44444402',
-    started_at: '2026-12-11T11:15:02Z',
-    completed_at: '2026-12-11T11:15:09Z',
-    created_at: '2026-12-11T11:15:00Z',
-    updated_at: '2026-12-11T11:15:09Z',
-  },
-  {
-    id: '44444444-4444-4444-8444-444444444403',
-    organization_id: PREVIEW_ORG_ID,
-    owner_team_id: TEAM_CLOUD_ID,
-    uploaded_by_user_id: 'u-analyst',
-    scanner: 'trivy',
-    scan_type: 'incremental',
-    default_environment: 'prod',
-    status: 'completed_with_errors',
-    original_filename: 'eks-runtime-trivy.json',
-    file_sha256: 'e7d8b41c2390af654e98c1032b4f78d1c2e390a45b6f7812c9d0e1f2a3b4c003',
-    file_size_bytes: 31820,
-    total_records: 2,
-    new_count: 1,
-    updated_count: 0,
-    reopened_count: 0,
-    possibly_fixed_count: 0,
-    failed_count: 1,
-    assets_created_count: 0,
-    error_log: [
-      {
-        record_index: 2,
-        message: 'Trivy vulnerability missing VulnerabilityID.',
-        context: 'prod-eks-control-plane (kube-proxy)',
-      },
-    ],
-    celery_task_id: 'celery-44444403',
-    started_at: '2026-12-12T17:40:04Z',
-    completed_at: '2026-12-12T17:40:14Z',
-    created_at: '2026-12-12T17:40:00Z',
-    updated_at: '2026-12-12T17:40:14Z',
-  },
-];
-
-const INITIAL_FINDINGS: IngestedFindingSummary[] = [
-  {
-    id: '55555555-5555-4555-8555-555555555501',
-    organization_id: PREVIEW_ORG_ID,
-    asset_id: '33333333-3333-4333-8333-333333333301',
-    asset_name: 'edge-api-gateway-01',
-    vulnerability_external_id: 'CVE-2023-4863',
-    title: 'TLS 1.0 / 1.1 Deprecated Protocol Enabled',
-    scanner: 'nessus',
-    status: 'fixed',
-    severity: 'high',
-    port: 443,
-    protocol: 'tcp',
-    location: 'https:443/tcp',
-    evidence: 'Remediated in change ticket CHG-4418',
-    first_seen_at: '2026-12-01T04:00:00Z',
-    last_seen_at: '2026-12-10T04:00:19Z',
-    last_scan_id: '44444444-4444-4444-8444-444444444401',
-    reopened_count: 0,
-  },
-  {
-    id: '55555555-5555-4555-8555-555555555502',
-    organization_id: PREVIEW_ORG_ID,
-    asset_id: '33333333-3333-4333-8333-333333333301',
-    asset_name: 'edge-api-gateway-01',
-    vulnerability_external_id: 'NESSUS-70658',
-    title: 'SSH Server CBC Mode Ciphers Enabled',
-    scanner: 'nessus',
-    status: 'open',
-    severity: 'medium',
-    port: 22,
-    protocol: 'tcp',
-    location: 'ssh:22/tcp',
-    evidence: 'aes128-cbc accepted during key exchange',
-    first_seen_at: '2026-12-10T04:00:19Z',
-    last_seen_at: '2026-12-10T04:00:19Z',
-    last_scan_id: '44444444-4444-4444-8444-444444444401',
-    reopened_count: 0,
-  },
-  {
-    id: '55555555-5555-4555-8555-555555555503',
-    organization_id: PREVIEW_ORG_ID,
-    asset_id: '33333333-3333-4333-8333-333333333303',
-    asset_name: 'card-settlement-api',
-    vulnerability_external_id: 'SARIF-python.sqlalchemy.security.raw-sql-format',
-    title: 'Potential SQL Injection via formatted SQL query',
-    scanner: 'sarif',
-    status: 'open',
-    severity: 'high',
-    port: null,
-    protocol: null,
-    location: 'app/repositories/ledger.py:74',
-    evidence: 'Formatted SQL query detected in ledger lookup endpoint.',
-    first_seen_at: '2026-12-11T11:15:09Z',
-    last_seen_at: '2026-12-11T11:15:09Z',
-    last_scan_id: '44444444-4444-4444-8444-444444444402',
-    reopened_count: 0,
-  },
-  {
-    id: '55555555-5555-4555-8555-555555555504',
-    organization_id: PREVIEW_ORG_ID,
-    asset_id: '33333333-3333-4333-8333-333333333305',
-    asset_name: 'prod-eks-control-plane',
-    vulnerability_external_id: 'CVE-2024-21626',
-    title: 'runc container breakout via leaked file descriptor',
-    scanner: 'trivy',
-    status: 'in_progress',
-    severity: 'critical',
-    port: null,
-    protocol: null,
-    location: 'prod-eks-control-plane (runc@1.1.9)',
-    evidence: 'Installed: 1.1.9; Fixed: 1.1.12',
-    first_seen_at: '2026-12-12T17:40:14Z',
-    last_seen_at: '2026-12-12T17:40:14Z',
-    last_scan_id: '44444444-4444-4444-8444-444444444403',
-    reopened_count: 0,
-  },
-];
-
-export const PREVIEW_ACCOUNTS: readonly PreviewAccountSeed[] = [
-  {
-    email: 'admin@acme.sec',
-    fullName: 'Ananya Rao',
-    role: 'admin',
-    mfaEnabled: true,
-    teamNames: ['Platform Security'],
-  },
-  {
-    email: 'analyst@acme.sec',
-    fullName: 'Karan Verma',
-    role: 'analyst',
-    mfaEnabled: false,
-    teamNames: ['Platform Security', 'Cloud Infrastructure'],
-  },
-  {
-    email: 'remediator@acme.sec',
-    fullName: 'Dev Patel',
-    role: 'remediator',
-    mfaEnabled: false,
-    teamNames: ['Platform Security'],
-  },
-  {
-    email: 'auditor@acme.sec',
-    fullName: 'Neha Singh',
-    role: 'auditor',
-    mfaEnabled: true,
-    teamNames: ['Org-wide Read-Only'],
-  },
-  {
-    email: 'executive@acme.sec',
-    fullName: 'Rohan Mehta',
-    role: 'executive',
-    mfaEnabled: false,
-    teamNames: ['Dashboards Only'],
-  },
-];
-
-const PREVIEW_TOTP_CODE = '482910';
-const INITIAL_RECOVERY_CODES = [
-  'K7M2-P9Q4',
-  'R4T8-W2X6',
-  'N5V3-Z8B2',
-  'H6J9-C4D7',
-  'F3G8-L5M9',
-  'Q2W6-Y8K3',
-  'T9X4-V7N2',
-  'B8C5-P3R6',
-];
-
 function nextRequestId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -572,32 +112,64 @@ function nextRequestId(): string {
   return `req-${Date.now().toString(36)}`;
 }
 
-function shouldAutostartAdmin(): boolean {
-  if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).get('autostart') === '1';
+async function safeFetch(input: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch {
+    throw new Error(
+      'Unable to reach the authentication server. Check your network connection and API configuration.',
+    );
+  }
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const apiBase = getConfiguredApiBaseUrl();
-  const authMode: 'live' | 'preview' = apiBase ? 'live' : 'preview';
+  // Demo mode is ONLY enabled when VITE_DEMO_MODE === "true" (development only; never set in production).
+  const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true';
+  const authMode: 'live' | 'demo' = isDemoMode ? 'demo' : 'live';
 
   // Access token is stored strictly in React memory (never localStorage or sessionStorage).
-  const [accessToken, setAccessToken] = useState<string | null>(() =>
-    shouldAutostartAdmin() ? 'preview.jwt.autostart' : null,
-  );
-  const [user, setUser] = useState<UserSummary | null>(() =>
-    shouldAutostartAdmin() ? INITIAL_USERS[0]! : null,
-  );
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [user, setUser] = useState<UserSummary | null>(null);
   const [pendingMfa, setPendingMfa] = useState<PendingMfaChallenge | null>(null);
 
-  const [users, setUsers] = useState<UserSummary[]>(INITIAL_USERS);
-  const [teams] = useState<TeamRecord[]>(INITIAL_TEAMS);
-  const [assets, setAssets] = useState<AssetRecord[]>(INITIAL_ASSETS);
-  const [scans, setScans] = useState<ScanRecord[]>(INITIAL_SCANS);
-  const [findings, setFindings] = useState<IngestedFindingSummary[]>(INITIAL_FINDINGS);
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
+  const [users, setUsers] = useState<UserSummary[]>([]);
+  const [teams, setTeams] = useState<TeamRecord[]>([]);
+  const [assets, setAssets] = useState<AssetRecord[]>([]);
+  const [scans, setScans] = useState<ScanRecord[]>([]);
+  const [findings, setFindings] = useState<IngestedFindingSummary[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [demoAccounts, setDemoAccounts] = useState<readonly DemoAccountSeed[]>([]);
   const [failedAttempts, setFailedAttempts] = useState<Record<string, number>>({});
   const [usedRecoveryCodes, setUsedRecoveryCodes] = useState<string[]>([]);
+  const demoConfigRef = useRef<DemoRuntimeConfig | null>(null);
+
+  // Dynamically load dev-only demo fixtures ONLY when VITE_DEMO_MODE === "true".
+  // Vite statically folds this branch to false in production builds, excluding demoFixtures.ts entirely.
+  useEffect(() => {
+    if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+      return;
+    }
+    let cancelled = false;
+    void import('../lib/demoFixtures').then((mod) => {
+      if (cancelled) return;
+      demoConfigRef.current = {
+        orgId: mod.DEMO_ORG_ID,
+        totpCode: mod.DEMO_TOTP_CODE,
+        recoveryCodes: mod.DEMO_RECOVERY_CODES,
+      };
+      setTeams(mod.DEMO_TEAMS);
+      setUsers(mod.DEMO_USERS);
+      setAssets(mod.DEMO_ASSETS);
+      setScans(mod.DEMO_SCANS);
+      setFindings(mod.DEMO_FINDINGS);
+      setAuditLogs(mod.DEMO_AUDIT_LOGS);
+      setDemoAccounts(mod.DEMO_ACCOUNTS);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const appendAudit = useCallback(
     (entry: Omit<AuditLogEntry, 'id' | 'created_at' | 'request_id'>) => {
@@ -616,20 +188,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (email: string, password: string): Promise<{ mfaRequired: boolean }> => {
       const normalized = email.trim().toLowerCase();
 
-      if (authMode === 'live') {
-        const resp = await fetch(`${apiBase}/api/v1/auth/login`, {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const resp = await safeFetch(`${apiBase}/api/v1/auth/login`, {
           method: 'POST',
           credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
+            Accept: 'application/json',
             'X-Request-ID': nextRequestId(),
           },
           body: JSON.stringify({ email: normalized, password }),
         });
         const data: unknown = await resp.json().catch(() => null);
         if (!resp.ok) {
-          const envelope = parseErrorEnvelope(data, resp.headers.get('X-Request-ID'));
-          throw new Error(envelope.error.message);
+          const message = extractApiErrorMessage(
+            data,
+            resp.headers.get('X-Request-ID'),
+            resp.status,
+            '/api/v1/auth/login',
+          );
+          throw new Error(message);
         }
         const parsed = data as LoginResponse;
         if (parsed.mfa_required && parsed.mfa_challenge_token) {
@@ -646,13 +224,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { mfaRequired: false };
       }
 
-      // Deterministic preview mode with lockout, MFA challenge, and audit logging
+      // Development-only demo mode (never included in production bundles)
+      const demoCfg = demoConfigRef.current;
+      const orgId = demoCfg?.orgId ?? 'demo-org';
       const target = users.find((u) => u.email === normalized);
       const currentFails = failedAttempts[normalized] ?? 0;
 
       if (currentFails >= 5) {
         appendAudit({
-          organization_id: target?.organization_id ?? PREVIEW_ORG_ID,
+          organization_id: target?.organization_id ?? orgId,
           actor_user_id: target?.id ?? null,
           actor_email: normalized,
           action: 'auth.login.locked',
@@ -669,7 +249,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const nextFails = currentFails + 1;
         setFailedAttempts((prev) => ({ ...prev, [normalized]: nextFails }));
         appendAudit({
-          organization_id: target?.organization_id ?? PREVIEW_ORG_ID,
+          organization_id: target?.organization_id ?? orgId,
           actor_user_id: target?.id ?? null,
           actor_email: normalized,
           action: nextFails >= 5 ? 'auth.login.locked' : 'auth.login.failed',
@@ -703,7 +283,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           email: target.email,
           challengeToken: `mfa.challenge.${target.id}`,
           expiresIn: 300,
-          previewHintCode: PREVIEW_TOTP_CODE,
+          demoHintCode: demoCfg?.totpCode,
         });
         return { mfaRequired: true };
       }
@@ -711,7 +291,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const now = new Date().toISOString();
       const updatedUser: UserSummary = { ...target, last_login_at: now };
       setUsers((prev) => prev.map((u) => (u.id === target.id ? updatedUser : u)));
-      setAccessToken(`preview.jwt.${target.role}.${Date.now()}`);
+      setAccessToken(`demo.jwt.${target.role}.${Date.now()}`);
       setUser(updatedUser);
       setPendingMfa(null);
       appendAudit({
@@ -727,7 +307,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       return { mfaRequired: false };
     },
-    [apiBase, appendAudit, authMode, failedAttempts, users],
+    [apiBase, appendAudit, failedAttempts, users],
   );
 
   const verifyMfa = useCallback(
@@ -737,12 +317,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       const cleaned = code.trim().toUpperCase();
 
-      if (authMode === 'live') {
-        const resp = await fetch(`${apiBase}/api/v1/auth/mfa/verify`, {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const resp = await safeFetch(`${apiBase}/api/v1/auth/mfa/verify`, {
           method: 'POST',
           credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
+            Accept: 'application/json',
             'X-Request-ID': nextRequestId(),
           },
           body: JSON.stringify({
@@ -752,8 +333,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         const data: unknown = await resp.json().catch(() => null);
         if (!resp.ok) {
-          const envelope = parseErrorEnvelope(data, resp.headers.get('X-Request-ID'));
-          throw new Error(envelope.error.message);
+          throw new Error(
+            extractApiErrorMessage(
+              data,
+              resp.headers.get('X-Request-ID'),
+              resp.status,
+              '/api/v1/auth/mfa/verify',
+            ),
+          );
         }
         const parsed = data as LoginResponse;
         setAccessToken(parsed.access_token);
@@ -763,13 +350,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       const target = users.find((u) => u.email === pendingMfa.email);
-      if (!target) {
+      const demoCfg = demoConfigRef.current;
+      if (!target || !demoCfg) {
         throw new Error('MFA verification could not be completed.');
       }
 
-      const isTotp = cleaned === PREVIEW_TOTP_CODE;
+      const isTotp = cleaned === demoCfg.totpCode;
       const isRecovery =
-        INITIAL_RECOVERY_CODES.includes(cleaned) && !usedRecoveryCodes.includes(cleaned);
+        demoCfg.recoveryCodes.includes(cleaned) && !usedRecoveryCodes.includes(cleaned);
 
       if (!isTotp && !isRecovery) {
         appendAudit({
@@ -792,7 +380,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const updatedUser: UserSummary = { ...target, last_login_at: new Date().toISOString() };
       setUsers((prev) => prev.map((u) => (u.id === target.id ? updatedUser : u)));
-      setAccessToken(`preview.jwt.mfa.${target.role}.${Date.now()}`);
+      setAccessToken(`demo.jwt.mfa.${target.role}.${Date.now()}`);
       setUser(updatedUser);
       setPendingMfa(null);
       appendAudit({
@@ -807,7 +395,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         details: { mfa_method: isRecovery ? 'recovery_code' : 'totp' },
       });
     },
-    [apiBase, appendAudit, authMode, pendingMfa, usedRecoveryCodes, users],
+    [apiBase, appendAudit, pendingMfa, usedRecoveryCodes, users],
   );
 
   const cancelMfa = useCallback(() => {
@@ -816,7 +404,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     const current = user;
-    if (authMode === 'live') {
+    if (import.meta.env.VITE_DEMO_MODE !== 'true') {
       await fetch(`${apiBase}/api/v1/auth/logout`, {
         method: 'POST',
         credentials: 'include',
@@ -841,11 +429,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(null);
     setUser(null);
     setPendingMfa(null);
-  }, [apiBase, appendAudit, authMode, user]);
+  }, [apiBase, appendAudit, user]);
 
   const refreshAccessToken = useCallback(async () => {
-    if (authMode === 'live') {
-      const resp = await fetch(`${apiBase}/api/v1/auth/refresh`, {
+    if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+      const resp = await safeFetch(`${apiBase}/api/v1/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
         headers: {
@@ -857,8 +445,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!resp.ok) {
         setAccessToken(null);
         setUser(null);
-        const envelope = parseErrorEnvelope(data, resp.headers.get('X-Request-ID'));
-        throw new Error(envelope.error.message);
+        throw new Error(
+          extractApiErrorMessage(
+            data,
+            resp.headers.get('X-Request-ID'),
+            resp.status,
+            '/api/v1/auth/refresh',
+          ),
+        );
       }
       const parsed = data as { access_token: string; user: UserSummary };
       setAccessToken(parsed.access_token);
@@ -867,25 +461,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     if (user) {
-      setAccessToken(`preview.jwt.rotated.${user.role}.${Date.now()}`);
+      setAccessToken(`demo.jwt.rotated.${user.role}.${Date.now()}`);
     }
-  }, [apiBase, authMode, user]);
+  }, [apiBase, user]);
 
   const enrollMfa = useCallback(async (): Promise<MfaEnrollResponse> => {
     if (!user) throw new Error('Authentication required.');
 
-    if (authMode === 'live' && accessToken) {
-      const resp = await fetch(`${apiBase}/api/v1/auth/mfa/enroll`, {
+    if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+      const resp = await safeFetch(`${apiBase}/api/v1/auth/mfa/enroll`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${accessToken}`,
+          Authorization: `Bearer ${accessToken ?? ''}`,
           'X-Request-ID': nextRequestId(),
         },
       });
       const data: unknown = await resp.json().catch(() => null);
       if (!resp.ok) {
-        const envelope = parseErrorEnvelope(data, resp.headers.get('X-Request-ID'));
-        throw new Error(envelope.error.message);
+        throw new Error(
+          extractApiErrorMessage(
+            data,
+            resp.headers.get('X-Request-ID'),
+            resp.status,
+            '/api/v1/auth/mfa/enroll',
+          ),
+        );
       }
       return data as MfaEnrollResponse;
     }
@@ -905,19 +505,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return {
       secret,
       provisioning_uri: `otpauth://totp/Kavach:${encodeURIComponent(user.email)}?secret=${secret}&issuer=Kavach`,
-      recovery_codes: [...INITIAL_RECOVERY_CODES],
+      recovery_codes: [...(demoConfigRef.current?.recoveryCodes ?? [])],
     };
-  }, [accessToken, apiBase, appendAudit, authMode, user]);
+  }, [accessToken, apiBase, appendAudit, user]);
 
   const confirmMfaEnrollment = useCallback(
     async (code: string): Promise<void> => {
       if (!user) throw new Error('Authentication required.');
 
-      if (authMode === 'live' && accessToken) {
-        const resp = await fetch(`${apiBase}/api/v1/auth/mfa/confirm`, {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const resp = await safeFetch(`${apiBase}/api/v1/auth/mfa/confirm`, {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${accessToken}`,
+            Authorization: `Bearer ${accessToken ?? ''}`,
             'Content-Type': 'application/json',
             'X-Request-ID': nextRequestId(),
           },
@@ -925,15 +525,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         const data: unknown = await resp.json().catch(() => null);
         if (!resp.ok) {
-          const envelope = parseErrorEnvelope(data, resp.headers.get('X-Request-ID'));
-          throw new Error(envelope.error.message);
+          throw new Error(
+            extractApiErrorMessage(
+              data,
+              resp.headers.get('X-Request-ID'),
+              resp.status,
+              '/api/v1/auth/mfa/confirm',
+            ),
+          );
         }
         setUser({ ...user, mfa_enabled: true });
         return;
       }
 
-      if (code.trim() !== PREVIEW_TOTP_CODE) {
-        throw new Error('Invalid 6-digit TOTP code. Use 482910 in preview mode.');
+      const expectedCode = demoConfigRef.current?.totpCode;
+      if (!expectedCode || code.trim() !== expectedCode) {
+        throw new Error('Invalid 6-digit TOTP verification code.');
       }
       const updated: UserSummary = { ...user, mfa_enabled: true };
       setUser(updated);
@@ -950,7 +557,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         details: {},
       });
     },
-    [accessToken, apiBase, appendAudit, authMode, user],
+    [accessToken, apiBase, appendAudit, user],
   );
 
   const createUser = useCallback(
@@ -965,6 +572,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('Only administrators can create users.');
       }
       const normalized = input.email.trim().toLowerCase();
+
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const resp = await safeFetch(`${apiBase}/api/v1/users`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken ?? ''}`,
+            'Content-Type': 'application/json',
+            'X-Request-ID': nextRequestId(),
+          },
+          body: JSON.stringify({
+            email: normalized,
+            full_name: input.fullName.trim(),
+            password: input.password,
+            role: input.role,
+            team_ids: input.teamIds,
+          }),
+        });
+        const data: unknown = await resp.json().catch(() => null);
+        if (!resp.ok) {
+          throw new Error(
+            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status, '/api/v1/users'),
+          );
+        }
+        const created = data as UserSummary;
+        setUsers((prev) => [created, ...prev]);
+        return created;
+      }
+
       if (users.some((u) => u.email === normalized)) {
         throw new Error('A user with this email already exists in the organization.');
       }
@@ -994,7 +629,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       return created;
     },
-    [appendAudit, user, users],
+    [accessToken, apiBase, appendAudit, user, users],
   );
 
   const updateUserRole = useCallback(
@@ -1002,6 +637,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!user || user.role !== 'admin') {
         throw new Error('Only administrators can modify roles.');
       }
+
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const resp = await safeFetch(`${apiBase}/api/v1/users/${userId}/role`, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${accessToken ?? ''}`,
+            'Content-Type': 'application/json',
+            'X-Request-ID': nextRequestId(),
+          },
+          body: JSON.stringify({ role: newRole }),
+        });
+        const data: unknown = await resp.json().catch(() => null);
+        if (!resp.ok) {
+          throw new Error(
+            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
+          );
+        }
+        setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)));
+        return;
+      }
+
       const target = users.find((u) => u.id === userId);
       if (!target) throw new Error('User not found.');
       const previousRole = target.role;
@@ -1020,7 +676,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         details: { target_email: target.email, previous_role: previousRole, new_role: newRole },
       });
     },
-    [appendAudit, user, users],
+    [accessToken, apiBase, appendAudit, user, users],
   );
 
   const updateUserStatus = useCallback(
@@ -1031,6 +687,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (userId === user.id && !isActive) {
         throw new Error('Administrators cannot deactivate their own account.');
       }
+
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const resp = await safeFetch(`${apiBase}/api/v1/users/${userId}/status`, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${accessToken ?? ''}`,
+            'Content-Type': 'application/json',
+            'X-Request-ID': nextRequestId(),
+          },
+          body: JSON.stringify({ is_active: isActive }),
+        });
+        const data: unknown = await resp.json().catch(() => null);
+        if (!resp.ok) {
+          throw new Error(
+            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
+          );
+        }
+        setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, is_active: isActive } : u)));
+        return;
+      }
+
       const target = users.find((u) => u.id === userId);
       if (!target) throw new Error('User not found.');
       setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, is_active: isActive } : u)));
@@ -1046,7 +723,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         details: { target_email: target.email, is_active: isActive },
       });
     },
-    [appendAudit, user, users],
+    [accessToken, apiBase, appendAudit, user, users],
   );
 
   const createAsset = useCallback(
@@ -1079,11 +756,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         tags: values.tags,
       };
 
-      if (authMode === 'live' && accessToken) {
-        const resp = await fetch(`${apiBase}/api/v1/assets`, {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const resp = await safeFetch(`${apiBase}/api/v1/assets`, {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${accessToken}`,
+            Authorization: `Bearer ${accessToken ?? ''}`,
             'Content-Type': 'application/json',
             'X-Request-ID': nextRequestId(),
           },
@@ -1091,8 +768,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         const data: unknown = await resp.json().catch(() => null);
         if (!resp.ok) {
-          const envelope = parseErrorEnvelope(data, resp.headers.get('X-Request-ID'));
-          throw new Error(envelope.error.message);
+          throw new Error(
+            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status, '/api/v1/assets'),
+          );
         }
         const created = data as AssetRecord;
         setAssets((prev) => [created, ...prev]);
@@ -1145,7 +823,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       return created;
     },
-    [accessToken, apiBase, appendAudit, assets, authMode, user],
+    [accessToken, apiBase, appendAudit, assets, user],
   );
 
   const updateAsset = useCallback(
@@ -1185,11 +863,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         tags: values.tags,
       };
 
-      if (authMode === 'live' && accessToken) {
-        const resp = await fetch(`${apiBase}/api/v1/assets/${assetId}`, {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const resp = await safeFetch(`${apiBase}/api/v1/assets/${assetId}`, {
           method: 'PATCH',
           headers: {
-            Authorization: `Bearer ${accessToken}`,
+            Authorization: `Bearer ${accessToken ?? ''}`,
             'Content-Type': 'application/json',
             'X-Request-ID': nextRequestId(),
           },
@@ -1197,8 +875,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         const data: unknown = await resp.json().catch(() => null);
         if (!resp.ok) {
-          const envelope = parseErrorEnvelope(data, resp.headers.get('X-Request-ID'));
-          throw new Error(envelope.error.message);
+          throw new Error(
+            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
+          );
         }
         const updated = data as AssetRecord;
         setAssets((prev) => prev.map((a) => (a.id === assetId ? updated : a)));
@@ -1251,7 +930,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return updated;
     },
-    [accessToken, apiBase, appendAudit, assets, authMode, user],
+    [accessToken, apiBase, appendAudit, assets, user],
   );
 
   const softDeleteAsset = useCallback(
@@ -1275,18 +954,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('You are not authorized to delete this asset.');
       }
 
-      if (authMode === 'live' && accessToken) {
-        const resp = await fetch(`${apiBase}/api/v1/assets/${assetId}`, {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const resp = await safeFetch(`${apiBase}/api/v1/assets/${assetId}`, {
           method: 'DELETE',
           headers: {
-            Authorization: `Bearer ${accessToken}`,
+            Authorization: `Bearer ${accessToken ?? ''}`,
             'X-Request-ID': nextRequestId(),
           },
         });
         const data: unknown = await resp.json().catch(() => null);
         if (!resp.ok) {
-          const envelope = parseErrorEnvelope(data, resp.headers.get('X-Request-ID'));
-          throw new Error(envelope.error.message);
+          throw new Error(
+            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
+          );
         }
         setAssets((prev) =>
           prev.map((a) =>
@@ -1316,7 +996,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         },
       });
     },
-    [accessToken, apiBase, appendAudit, assets, authMode, user],
+    [accessToken, apiBase, appendAudit, assets, user],
   );
 
   const importAssetsCsv = useCallback(
@@ -1337,23 +1017,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('Only administrators and analysts can import assets.');
       }
 
-      if (authMode === 'live' && accessToken) {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
         const formData = new FormData();
         const upload =
           file ?? new File([csvText], 'assets-import.csv', { type: 'text/csv;charset=utf-8' });
         formData.append('file', upload);
-        const resp = await fetch(`${apiBase}/api/v1/assets/import`, {
+        const resp = await safeFetch(`${apiBase}/api/v1/assets/import`, {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${accessToken}`,
+            Authorization: `Bearer ${accessToken ?? ''}`,
             'X-Request-ID': nextRequestId(),
           },
           body: formData,
         });
         const data: unknown = await resp.json().catch(() => null);
         if (!resp.ok) {
-          const envelope = parseErrorEnvelope(data, resp.headers.get('X-Request-ID'));
-          throw new Error(envelope.error.message);
+          throw new Error(
+            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
+          );
         }
         return data as CsvImportResult;
       }
@@ -1413,7 +1094,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       return result;
     },
-    [accessToken, apiBase, appendAudit, assets, authMode, teams, user],
+    [accessToken, apiBase, appendAudit, assets, teams, user],
   );
 
   const uploadAndIngestScan = useCallback(
@@ -1455,7 +1136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error(validationError);
       }
 
-      if (authMode === 'live' && accessToken) {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
         onProgress?.({ percent: 20, stage: 'Uploading scan file to isolated storage' });
         const formData = new FormData();
         const upload =
@@ -1466,18 +1147,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         formData.append('scan_type', input.scanType);
         formData.append('default_environment', input.defaultEnvironment);
 
-        const uploadResp = await fetch(`${apiBase}/api/v1/scans/upload`, {
+        const uploadResp = await safeFetch(`${apiBase}/api/v1/scans/upload`, {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${accessToken}`,
+            Authorization: `Bearer ${accessToken ?? ''}`,
             'X-Request-ID': nextRequestId(),
           },
           body: formData,
         });
         const uploadData: unknown = await uploadResp.json().catch(() => null);
         if (!uploadResp.ok) {
-          const envelope = parseErrorEnvelope(uploadData, uploadResp.headers.get('X-Request-ID'));
-          throw new Error(envelope.error.message);
+          throw new Error(
+            extractApiErrorMessage(
+              uploadData,
+              uploadResp.headers.get('X-Request-ID'),
+              uploadResp.status,
+              '/api/v1/scans/upload',
+            ),
+          );
         }
         let currentScan = uploadData as ScanRecord;
         setScans((prev) => [currentScan, ...prev]);
@@ -1490,7 +1177,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await new Promise((resolve) => setTimeout(resolve, 600));
           const pollResp = await fetch(`${apiBase}/api/v1/scans/${currentScan.id}`, {
             headers: {
-              Authorization: `Bearer ${accessToken}`,
+              Authorization: `Bearer ${accessToken ?? ''}`,
               'X-Request-ID': nextRequestId(),
             },
           });
@@ -1589,7 +1276,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       onProgress?.({ percent: 100, stage: 'Scan ingestion complete' });
       return result.scan;
     },
-    [accessToken, apiBase, appendAudit, assets, authMode, findings, user],
+    [accessToken, apiBase, appendAudit, assets, findings, user],
   );
 
   const recordPermissionDenial = useCallback(
@@ -1623,7 +1310,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       scans,
       findings,
       auditLogs,
-      previewAccounts: PREVIEW_ACCOUNTS,
+      demoAccounts,
       login,
       verifyMfa,
       cancelMfa,
@@ -1650,6 +1337,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       confirmMfaEnrollment,
       createAsset,
       createUser,
+      demoAccounts,
       enrollMfa,
       findings,
       importAssetsCsv,

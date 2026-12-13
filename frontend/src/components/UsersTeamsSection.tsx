@@ -177,7 +177,7 @@ export function UsersTeamsSection() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="priya.nair@acme.sec"
+                  placeholder="Enter work email"
                   className="mt-1 block w-full min-h-10 rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none"
                 />
               </div>

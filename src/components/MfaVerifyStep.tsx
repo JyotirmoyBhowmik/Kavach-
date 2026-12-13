@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { validateMfaCodeInput } from '../lib/authDomain';
 
 export function MfaVerifyStep() {
-  const { pendingMfa, verifyMfa, cancelMfa, authMode } = useAuth();
+  const { pendingMfa, verifyMfa, cancelMfa } = useAuth();
   const [mode, setMode] = useState<'totp' | 'recovery'>('totp');
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +120,7 @@ export function MfaVerifyStep() {
                 onChange={(e) => setCode(e.target.value)}
                 aria-invalid={error ? 'true' : undefined}
                 aria-describedby={error ? 'mfa-error mfa-help' : 'mfa-help'}
-                placeholder={mode === 'totp' ? '482910' : 'K7M2-P9Q4'}
+                placeholder={mode === 'totp' ? '000000' : 'XXXX-XXXX'}
                 className="mt-1.5 block w-full min-h-11 rounded-md border border-slate-300 bg-white px-3.5 py-2 font-mono text-base tracking-widest text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none"
               />
               <p id="mfa-help" className="mt-1.5 text-xs text-slate-600">
@@ -130,21 +130,12 @@ export function MfaVerifyStep() {
               </p>
             </div>
 
-            {authMode === 'preview' && (
+            {import.meta.env.VITE_DEMO_MODE === 'true' && pendingMfa.demoHintCode && (
               <div className="rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
-                {mode === 'totp' ? (
-                  <>
-                    Preview TOTP code:{' '}
-                    <code className="font-mono font-semibold text-slate-900">
-                      {pendingMfa.previewHintCode ?? '482910'}
-                    </code>
-                  </>
-                ) : (
-                  <>
-                    Preview recovery code:{' '}
-                    <code className="font-mono font-semibold text-slate-900">K7M2-P9Q4</code>
-                  </>
-                )}
+                Demo TOTP code:{' '}
+                <code className="font-mono font-semibold text-slate-900">
+                  {pendingMfa.demoHintCode}
+                </code>
               </div>
             )}
 

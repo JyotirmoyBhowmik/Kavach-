@@ -1,0 +1,17 @@
+[
+  {
+    "email": "admin@jyotirmoyb.com",
+    "full_name": "JyotirmoyB Admin",
+    "role": "admin"
+  },
+  {
+    "email": "jyotu@jyotirmoyb.com",
+    "full_name": "Jyotu",
+    "role": "analyst"
+  },
+  {
+    "email": "me@jyotirmoyb.com",
+    "full_name": "JyotirmoyB Remediator",
+    "role": "remediator"
+  }
+]

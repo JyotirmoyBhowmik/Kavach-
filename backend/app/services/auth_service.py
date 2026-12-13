@@ -23,13 +23,14 @@ from app.core.crypto import (
     verify_password,
     verify_totp_code,
 )
-from app.core.errors import AccountLockedError, AuthenticationError, ConflictError
+from app.core.errors import AccountLockedError, AuthenticationError, ConflictError, KavachError
 from app.core.logging import request_id_ctx
 from app.core.security import Principal, Role
 from app.models.iam import User
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.auth_repository import AuthRepository
 from app.schemas.auth import (
+    ChangePasswordResponse,
     LoginResponse,
     MfaConfirmResponse,
     MfaEnrollResponse,
@@ -45,6 +46,9 @@ class IssuedSession:
 
 
 def user_to_summary(user: User) -> UserSummary:
+    mfa_enrollment_required = bool(
+        getattr(user, "mfa_enrollment_required", False) and not user.mfa_enabled
+    )
     return UserSummary(
         id=user.id,
         organization_id=user.organization_id,
@@ -53,6 +57,8 @@ def user_to_summary(user: User) -> UserSummary:
         role=Role(user.role_name),
         team_ids=list(user.team_ids),
         mfa_enabled=user.mfa_enabled,
+        mfa_enrollment_required=mfa_enrollment_required,
+        must_change_password=bool(getattr(user, "must_change_password", False)),
         is_active=user.is_active,
         auth_provider=user.auth_provider,
         last_login_at=user.last_login_at,
@@ -314,6 +320,7 @@ class AuthService:
             raise AuthenticationError("Invalid 6-digit TOTP code.")
 
         user.mfa_enabled = True
+        user.mfa_enrollment_required = False
         await self._auth_repo.save_user(user)
         await self._audit_repo.create_event(
             organization_id=user.organization_id,
@@ -327,6 +334,75 @@ class AuthService:
             outcome="success",
         )
         return MfaConfirmResponse(mfa_enabled=True)
+
+    async def change_password(
+        self,
+        *,
+        principal: Principal,
+        current_password: str,
+        new_password: str,
+        ip_address: str | None = None,
+    ) -> ChangePasswordResponse:
+        user = await self._auth_repo.get_user_by_id(principal.user_id)
+        if user is None or not user.is_active:
+            raise AuthenticationError("Authenticated user not found.")
+
+        if not verify_password(current_password, user.password_hash):
+            await self._audit_repo.create_event(
+                organization_id=user.organization_id,
+                actor_user_id=user.id,
+                actor_email=user.email,
+                action="auth.password.change_failed",
+                target_type="user",
+                target_id=str(user.id),
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                outcome="failure",
+                details={"reason": "invalid_current_password"},
+            )
+            raise AuthenticationError("Current password is incorrect.")
+
+        if current_password == new_password:
+            raise KavachError(
+                code="VALIDATION_ERROR",
+                message="New password must be different from your current password.",
+                status_code=422,
+            )
+
+        has_upper = any(c.isupper() for c in new_password)
+        has_lower = any(c.islower() for c in new_password)
+        has_digit = any(c.isdigit() for c in new_password)
+        has_symbol = any(not c.isalnum() for c in new_password)
+        if len(new_password) < 12 or not (has_upper and has_lower and has_digit and has_symbol):
+            raise KavachError(
+                code="VALIDATION_ERROR",
+                message=(
+                    "Password must be at least 12 characters and include uppercase, "
+                    "lowercase, numeric, and symbol characters."
+                ),
+                status_code=422,
+            )
+
+        user.password_hash = hash_password(new_password)
+        user.must_change_password = False
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        await self._auth_repo.save_user(user)
+        await self._auth_repo.revoke_all_user_tokens(user.id)
+
+        await self._audit_repo.create_event(
+            organization_id=user.organization_id,
+            actor_user_id=user.id,
+            actor_email=user.email,
+            action="auth.password.changed",
+            target_type="user",
+            target_id=str(user.id),
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            outcome="success",
+            details={"must_change_password": False},
+        )
+        return ChangePasswordResponse(must_change_password=False)
 
     async def refresh_session(
         self,
@@ -461,6 +537,16 @@ class AuthService:
             expires_at=now + timedelta(days=self._settings.refresh_token_expire_days),
         )
 
+        must_change_password = bool(getattr(user, "must_change_password", False))
+        mfa_enrollment_required = bool(
+            getattr(user, "mfa_enrollment_required", False) and not user.mfa_enabled
+        )
+        audit_details: dict[str, object] = {
+            **(extra_audit or {"mfa_verified": mfa_verified}),
+            "must_change_password": must_change_password,
+            "mfa_enrollment_required": mfa_enrollment_required,
+        }
+
         await self._audit_repo.create_event(
             organization_id=user.organization_id,
             actor_user_id=user.id,
@@ -471,12 +557,14 @@ class AuthService:
             request_id=request_id_ctx.get(),
             ip_address=ip_address,
             outcome="success",
-            details=extra_audit or {"mfa_verified": mfa_verified},
+            details=audit_details,
         )
 
         return IssuedSession(
             response=LoginResponse(
                 mfa_required=False,
+                mfa_enrollment_required=mfa_enrollment_required,
+                must_change_password=must_change_password,
                 access_token=access_token,
                 expires_in=expires_in,
                 user=user_to_summary(user),

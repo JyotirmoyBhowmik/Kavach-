@@ -11,6 +11,8 @@ from app.core.security import Principal, get_current_principal
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.auth_repository import AuthRepository
 from app.schemas.auth import (
+    ChangePasswordRequest,
+    ChangePasswordResponse,
     LoginRequest,
     LoginResponse,
     LogoutResponse,
@@ -241,6 +243,37 @@ async def logout(
     await session.commit()
     _clear_refresh_cookie(response, settings)
     return LogoutResponse(revoked=True)
+
+
+@auth_v1_router.post(
+    "/change-password",
+    response_model=ChangePasswordResponse,
+    responses={401: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
+    summary="Change authenticated user's password and clear must_change_password",
+)
+async def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    response: Response,
+    principal: Principal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+    service: AuthService = Depends(get_auth_service),
+) -> ChangePasswordResponse:
+    client_ip = request.client.host if request.client else None
+    try:
+        result = await service.change_password(
+            principal=principal,
+            current_password=payload.current_password,
+            new_password=payload.new_password,
+            ip_address=client_ip,
+        )
+        await session.commit()
+    except Exception:
+        await session.commit()
+        raise
+    _clear_refresh_cookie(response, settings)
+    return result
 
 
 @auth_v1_router.get(

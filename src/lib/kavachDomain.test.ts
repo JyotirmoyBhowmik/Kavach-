@@ -3,7 +3,9 @@ import test from 'node:test';
 
 import {
   evaluateObjectAccess,
+  extractApiErrorMessage,
   filterCapabilities,
+  normalizeApiBaseUrl,
   parseErrorEnvelope,
   summarizeReadiness,
   validateApiBaseUrl,
@@ -85,7 +87,16 @@ test('validateApiBaseUrl rejects unsafe schemes and normalizes valid origins', (
   assert.equal(ok.normalized, 'http://localhost:8000');
 });
 
-test('parseErrorEnvelope normalizes backend errors and falls back gracefully', () => {
+test('normalizeApiBaseUrl strips trailing slashes and trailing /api/v1 to avoid doubled paths', () => {
+  assert.equal(normalizeApiBaseUrl(''), '');
+  assert.equal(normalizeApiBaseUrl('  '), '');
+  assert.equal(normalizeApiBaseUrl('https://api.example.com/'), 'https://api.example.com');
+  assert.equal(normalizeApiBaseUrl('https://api.example.com/api/v1'), 'https://api.example.com');
+  assert.equal(normalizeApiBaseUrl('https://api.example.com/api/v1/'), 'https://api.example.com');
+  assert.equal(normalizeApiBaseUrl('http://localhost:8000/API/V1'), 'http://localhost:8000');
+});
+
+test('parseErrorEnvelope normalizes Kavach envelopes, FastAPI detail strings/arrays, and generic messages', () => {
   const parsed = parseErrorEnvelope(
     {
       error: {
@@ -98,11 +109,64 @@ test('parseErrorEnvelope normalizes backend errors and falls back gracefully', (
     'fallback-1',
   );
   assert.equal(parsed.error.code, 'FORBIDDEN');
+  assert.equal(parsed.error.message, 'Role not authorized.');
   assert.equal(parsed.error.request_id, 'req-123');
+
+  const fastApiDetail = parseErrorEnvelope({ detail: 'Invalid email or password' }, 'req-401');
+  assert.equal(fastApiDetail.error.message, 'Invalid email or password');
+  assert.equal(fastApiDetail.error.request_id, 'req-401');
+
+  const fastApiValidation = parseErrorEnvelope(
+    { detail: [{ loc: ['body', 'email'], msg: 'value is not a valid email address' }] },
+    'req-422',
+  );
+  assert.equal(fastApiValidation.error.code, 'VALIDATION_ERROR');
+  assert.equal(fastApiValidation.error.message, 'value is not a valid email address');
+
+  const genericMessage = parseErrorEnvelope({ message: 'Account locked' }, 'req-423');
+  assert.equal(genericMessage.error.message, 'Account locked');
 
   const fallback = parseErrorEnvelope(null, 'fallback-2');
   assert.equal(fallback.error.code, 'CLIENT_ERROR');
   assert.equal(fallback.error.request_id, 'fallback-2');
+});
+
+test('extractApiErrorMessage surfaces real server auth errors and avoids raw Not Found on 404', () => {
+  const kavachAuthError = extractApiErrorMessage(
+    {
+      error: {
+        code: 'AUTHENTICATION_REQUIRED',
+        message: 'Invalid email or password.',
+        request_id: 'req-auth-1',
+        details: [],
+      },
+    },
+    'req-auth-1',
+    401,
+    '/api/v1/auth/login',
+  );
+  assert.equal(kavachAuthError, 'Invalid email or password.');
+
+  const fastApiAuthError = extractApiErrorMessage(
+    { detail: 'Invalid email or password' },
+    'req-auth-2',
+    401,
+    '/api/v1/auth/login',
+  );
+  assert.equal(fastApiAuthError, 'Invalid email or password');
+
+  const raw404 = extractApiErrorMessage(
+    { detail: 'Not Found' },
+    'req-404',
+    404,
+    '/api/v1/auth/login',
+  );
+  assert.notEqual(raw404, 'Not Found');
+  assert.match(raw404, /unreachable/i);
+  assert.match(raw404, /VITE_API_BASE_URL/);
+
+  const unparseable401 = extractApiErrorMessage(null, null, 401, '/api/v1/auth/login');
+  assert.equal(unparseable401, 'Invalid email or password.');
 });
 
 test('summarizeReadiness counts passing checks accurately', () => {

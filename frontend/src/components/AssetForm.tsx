@@ -225,7 +225,7 @@ export function AssetForm({
               }}
               aria-invalid={Boolean(fieldErrors.hostname)}
               aria-describedby={fieldErrors.hostname ? 'asset-hostname-error' : undefined}
-              placeholder="e.g., waf-02.acme.sec"
+              placeholder="e.g., waf-02.example.internal"
               className={`mt-1.5 block w-full min-h-10 rounded-md border px-3 py-2 font-mono text-sm text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
                 fieldErrors.hostname
                   ? 'border-red-400 focus:border-red-500 focus:ring-red-200'

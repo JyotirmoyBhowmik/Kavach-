@@ -253,7 +253,7 @@ export function validateAssetForm(
     errors.criticality = 'Criticality must be an integer between 1 and 5.';
   }
   if (values.hostname.trim() && !isValidHostname(values.hostname)) {
-    errors.hostname = 'Enter a valid RFC-1123 hostname (e.g., api-01.acme.sec).';
+    errors.hostname = 'Enter a valid RFC-1123 hostname (e.g., api-01.example.internal).';
   }
   if (values.ip.trim() && !isValidIpAddress(values.ip)) {
     errors.ip = 'Enter a valid IPv4 or IPv6 address.';
@@ -531,14 +531,14 @@ export function parseAndValidateAssetCsv(
 
 export const CSV_TEMPLATE_CONTENT = [
   'name,type,hostname,ip,environment,criticality,internet_exposed,owner_team_slug,tags',
-  'edge-waf-02,host,waf-02.acme.sec,203.0.113.52,prod,5,true,platform-security,tier=edge;region=ap-south-1',
+  'edge-waf-02,host,waf-02.example.internal,203.0.113.52,prod,5,true,platform-security,tier=edge;region=ap-south-1',
   'billing-worker-01,container,billing-worker.internal,10.24.6.18,staging,3,false,platform-security,service=billing',
 ].join('\n');
 
 export const SAMPLE_MIXED_CSV = [
   'name,type,hostname,ip,environment,criticality,internet_exposed,owner_team_slug,tags',
-  'edge-waf-02,host,waf-02.acme.sec,203.0.113.52,prod,5,true,platform-security,tier=edge;region=ap-south-1',
+  'edge-waf-02,host,waf-02.example.internal,203.0.113.52,prod,5,true,platform-security,tier=edge;region=ap-south-1',
   'eks-vault-sidecar,container,vault-sidecar.internal,10.24.4.88,prod,4,false,cloud-infrastructure,"{""cluster"":""prod-eks"",""compliance"":""soc2""}"',
   'bad-ip-server,host,broken.internal,999.10.20.1,prod,3,false,platform-security,tier=app',
-  'bad-crit-service,application,svc.acme.sec,10.24.9.12,staging,7,true,platform-security,owner=sec',
+  'bad-crit-service,application,svc.example.internal,10.24.9.12,staging,7,true,platform-security,owner=sec',
 ].join('\n');

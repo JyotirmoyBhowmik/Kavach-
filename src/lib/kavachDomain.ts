@@ -249,6 +249,14 @@ export function evaluateObjectAccess(
   };
 }
 
+export function normalizeApiBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    return '';
+  }
+  return trimmed.replace(/\/api\/v1$/i, '');
+}
+
 export function validateApiBaseUrl(rawUrl: string): { valid: boolean; normalized: string; error: string | null } {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
@@ -290,19 +298,88 @@ export function parseErrorEnvelope(raw: unknown, fallbackRequestId: string | nul
     (raw as { error: unknown }).error !== null
   ) {
     const candidate = (raw as { error: Record<string, unknown> }).error;
+    const details = Array.isArray(candidate.details) ? candidate.details : [];
+    const baseMessage =
+      typeof candidate.message === 'string' && candidate.message.trim()
+        ? candidate.message.trim()
+        : 'Unexpected error response from API.';
+    const firstDetailMsg =
+      details.length > 0 &&
+      typeof details[0] === 'object' &&
+      details[0] !== null &&
+      typeof (details[0] as { message?: unknown }).message === 'string'
+        ? ((details[0] as { message: string }).message).trim()
+        : null;
+    const message =
+      candidate.code === 'VALIDATION_ERROR' && firstDetailMsg ? firstDetailMsg : baseMessage;
+
     return {
       error: {
         code: typeof candidate.code === 'string' ? candidate.code : 'UNKNOWN_ERROR',
-        message:
-          typeof candidate.message === 'string'
-            ? candidate.message
-            : 'Unexpected error response from API.',
+        message,
         request_id:
           typeof candidate.request_id === 'string' ? candidate.request_id : fallbackRequestId,
-        details: Array.isArray(candidate.details) ? candidate.details : [],
+        details,
       },
     };
   }
+
+  // FastAPI default HTTPException / RequestValidationError format: { detail: string | Array<{ msg }> }
+  if (typeof raw === 'object' && raw !== null && 'detail' in raw) {
+    const detail = (raw as { detail: unknown }).detail;
+    if (typeof detail === 'string' && detail.trim()) {
+      return {
+        error: {
+          code: 'SERVER_ERROR',
+          message: detail.trim(),
+          request_id: fallbackRequestId,
+          details: [],
+        },
+      };
+    }
+    if (Array.isArray(detail) && detail.length > 0) {
+      const messages = detail
+        .map((item) => {
+          if (typeof item === 'string') return item.trim();
+          if (typeof item === 'object' && item !== null) {
+            const rec = item as Record<string, unknown>;
+            if (typeof rec.msg === 'string') return rec.msg.trim();
+            if (typeof rec.message === 'string') return rec.message.trim();
+          }
+          return '';
+        })
+        .filter(Boolean);
+      if (messages.length > 0) {
+        return {
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: messages.join('; '),
+            request_id: fallbackRequestId,
+            details: [],
+          },
+        };
+      }
+    }
+  }
+
+  // Generic JSON { message: string }
+  if (
+    typeof raw === 'object' &&
+    raw !== null &&
+    'message' in raw &&
+    typeof (raw as { message: unknown }).message === 'string' &&
+    (raw as { message: string }).message.trim()
+  ) {
+    return {
+      error: {
+        code: 'SERVER_ERROR',
+        message: (raw as { message: string }).message.trim(),
+        request_id: fallbackRequestId,
+        details: [],
+      },
+    };
+  }
+
   return {
     error: {
       code: 'CLIENT_ERROR',
@@ -311,6 +388,39 @@ export function parseErrorEnvelope(raw: unknown, fallbackRequestId: string | nul
       details: [],
     },
   };
+}
+
+export function extractApiErrorMessage(
+  raw: unknown,
+  fallbackRequestId: string | null,
+  httpStatus?: number,
+  endpointPath?: string,
+): string {
+  const envelope = parseErrorEnvelope(raw, fallbackRequestId);
+  const parsedMessage = envelope.error.message;
+
+  const isGenericNotFound =
+    httpStatus === 404 &&
+    (envelope.error.code === 'CLIENT_ERROR' ||
+      parsedMessage.toLowerCase() === 'not found' ||
+      parsedMessage.toLowerCase() === '404 not found');
+
+  if (isGenericNotFound) {
+    const target = endpointPath ? ` (${endpointPath})` : '';
+    return `Authentication API endpoint${target} is unreachable. Verify the backend server and VITE_API_BASE_URL configuration.`;
+  }
+
+  if (envelope.error.code === 'CLIENT_ERROR' && httpStatus) {
+    if (httpStatus === 401) return 'Invalid email or password.';
+    if (httpStatus === 403) return 'You do not have permission to perform this action.';
+    if (httpStatus === 423) {
+      return 'Account is temporarily locked due to repeated failed login attempts.';
+    }
+    if (httpStatus === 429) return 'Too many requests. Please wait a moment and try again.';
+    if (httpStatus >= 500) return 'The server encountered an error. Please try again shortly.';
+  }
+
+  return parsedMessage;
 }
 
 export function summarizeReadiness(readiness: ReadinessResponse | null): {

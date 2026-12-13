@@ -19,6 +19,8 @@ class UserSummary(BaseModel):
     role: Role
     team_ids: list[UUID]
     mfa_enabled: bool
+    mfa_enrollment_required: bool = False
+    must_change_password: bool = False
     is_active: bool
     auth_provider: str = "local"
     last_login_at: datetime | None = None
@@ -35,11 +37,26 @@ class LoginResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mfa_required: bool
+    mfa_enrollment_required: bool = False
+    must_change_password: bool = False
     mfa_challenge_token: str | None = None
     access_token: str | None = None
     token_type: Literal["bearer"] = "bearer"
     expires_in: int
     user: UserSummary | None = None
+
+
+class ChangePasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=12, max_length=256)
+
+
+class ChangePasswordResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    must_change_password: bool = False
 
 
 class MfaVerifyLoginRequest(BaseModel):

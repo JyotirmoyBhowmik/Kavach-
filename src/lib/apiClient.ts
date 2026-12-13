@@ -1,9 +1,9 @@
 import type { HealthResponse, ProbeSnapshot, ReadinessResponse } from '../types/api';
-import { parseErrorEnvelope } from './kavachDomain';
+import { normalizeApiBaseUrl, parseErrorEnvelope } from './kavachDomain';
 
 export function getConfiguredApiBaseUrl(): string {
   const raw = import.meta.env.VITE_API_BASE_URL as string | undefined;
-  return raw ? raw.trim().replace(/\/+$/, '') : '';
+  return raw ? normalizeApiBaseUrl(raw) : '';
 }
 
 function generateRequestId(): string {

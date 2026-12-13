@@ -80,6 +80,9 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+      - name: Audit production bundle (no demo credentials or acme.sec)
+        run: npm run test:bundle
+
       - name: Run npm audit (high/critical gate)
         run: npm audit --audit-level=high
 

@@ -1089,8 +1089,8 @@ export const SCAN_SAMPLE_FIXTURES: Record<ScannerType, { filename: string; conte
     filename: 'perimeter-findings.csv',
     content: [
       'asset_name,hostname,ip,asset_type,environment,vulnerability_id,title,severity,cvss_score,port,protocol,location,remediation,evidence',
-      'edge-api-gateway-01,gw-01.acme.sec,203.0.113.10,host,prod,CVE-2024-21626,runc container breakout via leaked file descriptor,critical,8.6,443,tcp,/usr/bin/runc,Upgrade runc to 1.1.12+,runc 1.1.9 detected',
-      'edge-api-gateway-01,gw-01.acme.sec,203.0.113.10,host,prod,CVE-2024-6387,OpenSSH regreSSHion signal handler race condition,high,8.1,22,tcp,sshd,Upgrade OpenSSH to 9.8p1+,SSH-2.0-OpenSSH_9.3p1',
+      'edge-api-gateway-01,gw-01.example.internal,203.0.113.10,host,prod,CVE-2024-21626,runc container breakout via leaked file descriptor,critical,8.6,443,tcp,/usr/bin/runc,Upgrade runc to 1.1.12+,runc 1.1.9 detected',
+      'edge-api-gateway-01,gw-01.example.internal,203.0.113.10,host,prod,CVE-2024-6387,OpenSSH regreSSHion signal handler race condition,high,8.1,22,tcp,sshd,Upgrade OpenSSH to 9.8p1+,SSH-2.0-OpenSSH_9.3p1',
       'bad-ip-row,broken.internal,999.999.1.1,host,staging,CVE-2024-0001,Invalid IP row captured in error log,medium,5.3,80,tcp,/,Fix IP,n/a',
     ].join('\n'),
   },
@@ -1099,10 +1099,10 @@ export const SCAN_SAMPLE_FIXTURES: Record<ScannerType, { filename: string; conte
     content: `<?xml version="1.0" encoding="UTF-8"?>
 <NessusClientData_v2>
   <Report name="Weekly Perimeter Scan">
-    <ReportHost name="gw-01.acme.sec">
+    <ReportHost name="gw-01.example.internal">
       <HostProperties>
         <tag name="host-ip">203.0.113.10</tag>
-        <tag name="host-fqdn">gw-01.acme.sec</tag>
+        <tag name="host-fqdn">gw-01.example.internal</tag>
         <tag name="operating-system">Ubuntu Linux 22.04</tag>
       </HostProperties>
       <ReportItem port="443" svc_name="https" protocol="tcp" severity="3" pluginID="195060" pluginName="TLS 1.0 / 1.1 Deprecated Protocol Enabled">
@@ -1118,7 +1118,7 @@ export const SCAN_SAMPLE_FIXTURES: Record<ScannerType, { filename: string; conte
     <ReportHost name="10.24.80.15">
       <HostProperties>
         <tag name="host-ip">10.24.80.15</tag>
-        <tag name="host-fqdn">bastion-02.acme.internal</tag>
+        <tag name="host-fqdn">bastion-02.example.internal</tag>
       </HostProperties>
       <ReportItem port="22" svc_name="ssh" protocol="tcp" severity="3" pluginID="199201" pluginName="OpenSSH Pre-Auth Race Condition">
         <risk_factor>High</risk_factor>
@@ -1133,11 +1133,11 @@ export const SCAN_SAMPLE_FIXTURES: Record<ScannerType, { filename: string; conte
     content: JSON.stringify(
       {
         SchemaVersion: 2,
-        ArtifactName: 'ghcr.io/acme/ledger-reconciler:2.4.1',
+        ArtifactName: 'ghcr.io/example/ledger-reconciler:2.4.1',
         ArtifactType: 'container_image',
         Results: [
           {
-            Target: 'ghcr.io/acme/ledger-reconciler:2.4.1 (alpine 3.19.1)',
+            Target: 'ghcr.io/example/ledger-reconciler:2.4.1 (alpine 3.19.1)',
             Vulnerabilities: [
               {
                 VulnerabilityID: 'CVE-2024-4741',
@@ -1175,8 +1175,8 @@ export const SCAN_SAMPLE_FIXTURES: Record<ScannerType, { filename: string; conte
   nuclei: {
     filename: 'nuclei-edge.jsonl',
     content: [
-      '{"template-id":"http-missing-security-headers","info":{"name":"Missing Content-Security-Policy Header","severity":"low"},"host":"https://id.acme.sec","matched-at":"https://id.acme.sec/login","ip":"203.0.113.14","matcher-name":"content-security-policy"}',
-      '{"template-id":"cve-2024-27198","info":{"name":"JetBrains TeamCity Authentication Bypass","severity":"critical","classification":{"cve-id":["CVE-2024-27198"]}},"host":"https://ci.acme.sec:8443","matched-at":"https://ci.acme.sec:8443/hax","ip":"203.0.113.42"}',
+      '{"template-id":"http-missing-security-headers","info":{"name":"Missing Content-Security-Policy Header","severity":"low"},"host":"https://id.example.internal","matched-at":"https://id.example.internal/login","ip":"203.0.113.14","matcher-name":"content-security-policy"}',
+      '{"template-id":"cve-2024-27198","info":{"name":"JetBrains TeamCity Authentication Bypass","severity":"critical","classification":{"cve-id":["CVE-2024-27198"]}},"host":"https://ci.example.internal:8443","matched-at":"https://ci.example.internal:8443/hax","ip":"203.0.113.42"}',
       '{malformed-jsonl-line',
     ].join('\n'),
   },

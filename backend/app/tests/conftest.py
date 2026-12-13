@@ -109,7 +109,9 @@ class FakeUser:
     auth_provider: str = "local"
     external_subject: str | None = None
     mfa_enabled: bool = False
+    mfa_enrollment_required: bool = False
     mfa_secret_encrypted: str | None = None
+    must_change_password: bool = False
     is_active: bool = True
     failed_login_attempts: int = 0
     locked_until: datetime | None = None

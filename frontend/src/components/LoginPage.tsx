@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { AlertCircle, ArrowRight, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ArrowRight, KeyRound, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export function LoginPage() {
-  const { login, authMode, previewAccounts } = useAuth();
-  const [email, setEmail] = useState('admin@acme.sec');
-  const [password, setPassword] = useState('KavachAdmin!2026');
+  const { login, demoAccounts } = useAuth();
+  const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true';
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -33,38 +35,33 @@ export function LoginPage() {
     }
   };
 
-  const handleQuickFill = (accountEmail: string) => {
-    setEmail(accountEmail);
-    setPassword('KavachUser!2026');
-    setError(null);
-  };
-
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-center px-4 py-10 sm:px-6">
-      <div className="mx-auto w-full max-w-4xl">
-        <div className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2.5 text-slate-900">
-              <ShieldCheck className="h-6 w-6 text-slate-900 shrink-0" aria-hidden="true" />
-              <span className="text-xl font-bold tracking-tight">Kavach</span>
-            </div>
-            <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-              Sign in to Vulnerability Management
-            </h1>
-            <p className="mt-1.5 text-sm text-slate-600">
-              Role-scoped access with Argon2id verification, rotating refresh cookies, and TOTP MFA.
-            </p>
+      <div className={`mx-auto w-full ${isDemoMode ? 'max-w-4xl' : 'max-w-md'}`}>
+        <div className="mb-8">
+          <div className="flex items-center gap-2.5 text-slate-900">
+            <ShieldCheck className="h-6 w-6 text-slate-900 shrink-0" aria-hidden="true" />
+            <span className="text-xl font-bold tracking-tight">Kavach</span>
           </div>
-          <p className="text-xs font-mono text-slate-600 whitespace-nowrap">
-            {authMode === 'live' ? 'Mode: Live API (/api/v1/auth)' : 'Mode: Interactive Auth Preview'}
+          <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Sign in to Vulnerability Management
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-600">
+            Role-scoped access with Argon2id verification, rotating refresh cookies, and TOTP MFA.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+        <div
+          className={
+            isDemoMode
+              ? 'grid grid-cols-1 gap-6 lg:grid-cols-12 items-start'
+              : 'w-full'
+          }
+        >
           {/* Primary Sign-In Form */}
           <section
             aria-labelledby="signin-heading"
-            className="lg:col-span-7 rounded-lg border border-slate-200 bg-white p-6 sm:p-8"
+            className={`${isDemoMode ? 'lg:col-span-7' : ''} rounded-lg border border-slate-200 bg-white p-6 sm:p-8`}
           >
             <h2 id="signin-heading" className="text-base font-semibold text-slate-900">
               Account credentials
@@ -102,7 +99,7 @@ export function LoginPage() {
                   onChange={(e) => setEmail(e.target.value)}
                   aria-invalid={error ? 'true' : undefined}
                   aria-describedby={error ? 'login-error' : undefined}
-                  placeholder="name@organization.sec"
+                  placeholder="Enter your work email"
                   className="mt-1.5 block w-full min-h-11 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none"
                 />
               </div>
@@ -151,64 +148,33 @@ export function LoginPage() {
             </div>
           </section>
 
-          {/* Role Directory / Quick-Fill Panel */}
-          <aside
-            aria-labelledby="preview-accounts-heading"
-            className="lg:col-span-5 rounded-lg border border-slate-200 bg-white p-6"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="preview-accounts-heading" className="text-base font-semibold text-slate-900">
-                Role test accounts
+          {/* Development-Only Demo Helper (compiled out unless VITE_DEMO_MODE === "true") */}
+          {import.meta.env.VITE_DEMO_MODE === 'true' && (
+            <aside
+              aria-labelledby="dev-demo-heading"
+              className="lg:col-span-5 rounded-lg border border-amber-200 bg-amber-50/60 p-6"
+            >
+              <h2 id="dev-demo-heading" className="text-base font-semibold text-slate-900">
+                Development Demo Mode
               </h2>
-              <Lock className="h-4 w-4 text-slate-500 shrink-0" aria-hidden="true" />
-            </div>
-            <p className="mt-1 text-xs text-slate-600">
-              Select any seeded role to pre-fill credentials and inspect role-based navigation and
-              object-level team isolation.
-            </p>
-
-            <ul className="mt-4 divide-y divide-slate-200 border-t border-slate-200">
-              {previewAccounts.map((acct) => {
-                const isSelected = email.trim().toLowerCase() === acct.email;
-                return (
-                  <li key={acct.email} className="py-3 first:pt-3 last:pb-0">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-slate-900 truncate">
-                          {acct.fullName}
-                        </p>
-                        <p className="font-mono text-xs text-slate-600 truncate">{acct.email}</p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Role: <span className="font-medium text-slate-800">{acct.role}</span> ·{' '}
-                          {acct.mfaEnabled ? 'MFA required' : 'Password only'}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleQuickFill(acct.email)}
-                        aria-pressed={isSelected}
-                        className={`min-h-9 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                          isSelected
-                            ? 'border-slate-900 bg-slate-900 text-white'
-                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        {isSelected ? 'Selected' : 'Use'}
-                      </button>
+              <p className="mt-1 text-xs text-slate-600">
+                Enabled locally via <code className="font-mono">VITE_DEMO_MODE=true</code>. Never
+                enable this flag in production builds.
+              </p>
+              <ul className="mt-4 divide-y divide-slate-200 border-t border-slate-200">
+                {demoAccounts.map((acct) => (
+                  <li key={acct.email} className="py-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-slate-800 truncate">{acct.email}</span>
+                      <span className="font-medium text-slate-600 whitespace-nowrap">
+                        {acct.role}
+                      </span>
                     </div>
                   </li>
-                );
-              })}
-            </ul>
-
-            {authMode === 'preview' && (
-              <p className="mt-4 border-t border-slate-200 pt-3 text-xs text-slate-600">
-                Preview MFA TOTP code:{' '}
-                <code className="font-mono font-semibold text-slate-900">482910</code> or recovery
-                code <code className="font-mono font-semibold text-slate-900">K7M2-P9Q4</code>.
-              </p>
-            )}
-          </aside>
+                ))}
+              </ul>
+            </aside>
+          )}
         </div>
       </div>
     </div>

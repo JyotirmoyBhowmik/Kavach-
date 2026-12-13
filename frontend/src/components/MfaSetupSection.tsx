@@ -5,8 +5,7 @@ import { validateMfaCodeInput } from '../lib/authDomain';
 import type { MfaEnrollResponse } from '../types/api';
 
 export function MfaSetupSection() {
-  const { user, accessToken, authMode, enrollMfa, confirmMfaEnrollment, refreshAccessToken } =
-    useAuth();
+  const { user, accessToken, enrollMfa, confirmMfaEnrollment, refreshAccessToken } = useAuth();
 
   const [enrollment, setEnrollment] = useState<MfaEnrollResponse | null>(null);
   const [confirmCode, setConfirmCode] = useState('');
@@ -250,7 +249,7 @@ export function MfaSetupSection() {
                   autoComplete="one-time-code"
                   value={confirmCode}
                   onChange={(e) => setConfirmCode(e.target.value)}
-                  placeholder={authMode === 'preview' ? '482910' : '123456'}
+                  placeholder="000000"
                   className="mt-1.5 block w-full min-h-10 rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm tracking-widest text-slate-900 focus:border-blue-700 focus:outline-none"
                 />
               </div>

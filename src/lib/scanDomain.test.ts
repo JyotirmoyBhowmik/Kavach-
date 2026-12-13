@@ -21,7 +21,7 @@ const EXISTING_ASSETS: AssetRecord[] = [
     owner_team_id: TEAM_ID,
     name: 'edge-api-gateway-01',
     type: 'host',
-    hostname: 'gw-01.acme.sec',
+    hostname: 'gw-01.example.internal',
     ip: '203.0.113.10',
     environment: 'prod',
     criticality: 5,
