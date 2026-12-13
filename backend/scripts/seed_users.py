@@ -22,6 +22,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from sqlalchemy.exc import ProgrammingError  # noqa: E402
+
 from app.core.config import get_settings  # noqa: E402
 from app.core.database import dispose_engine, get_session_factory  # noqa: E402
 from app.repositories.audit_repository import AuditRepository  # noqa: E402
@@ -252,6 +254,14 @@ def run_cli(
     except SeedError as exc:
         err.write(f"Error: {exc}\n")
         return 1
+    except ProgrammingError as exc:
+        if "does not exist" in str(exc):
+            err.write(
+                "Error: Database schema is missing required tables or columns.\n"
+                "Run 'alembic upgrade head' from the backend/ directory first, then re-run this script.\n"
+            )
+            return 1
+        raise
 
 
 def main() -> None:
