@@ -2,9 +2,69 @@ from __future__ import annotations
 
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ASYNCPG_ALLOWED_QUERY_PARAMS: frozenset[str] = frozenset(
+    {
+        "ssl",
+        "timeout",
+        "command_timeout",
+        "statement_cache_size",
+        "prepared_statement_cache_size",
+        "max_cached_statement_lifetime",
+        "max_cacheable_statement_size",
+        "direct_tls",
+        "target_session_attrs",
+        "passfile",
+        "service",
+        "servicefile",
+    }
+)
+
+
+def normalize_database_url(url: str) -> str:
+    """Normalize PostgreSQL URLs for SQLAlchemy's asyncpg dialect.
+
+    - Rewrites ``postgresql://`` and ``postgres://`` schemes to ``postgresql+asyncpg://``.
+    - Converts ``sslmode=<value>`` (e.g. ``sslmode=require``) to ``ssl=<value>`` when ``ssl``
+      is not already explicitly set.
+    - Strips ``channel_binding`` and any other query parameters unsupported by ``asyncpg``.
+    """
+    cleaned = url.strip()
+    if not cleaned:
+        return cleaned
+
+    parsed = urlsplit(cleaned)
+    scheme = parsed.scheme.lower()
+    if scheme in ("postgres", "postgresql"):
+        scheme = "postgresql+asyncpg"
+    else:
+        scheme = parsed.scheme
+
+    if scheme.lower() != "postgresql+asyncpg":
+        return urlunsplit((scheme, parsed.netloc, parsed.path, parsed.query, parsed.fragment))
+
+    raw_params = parse_qsl(parsed.query, keep_blank_values=True)
+    has_explicit_ssl = any(key.lower() == "ssl" and value.strip() for key, value in raw_params)
+
+    normalized_params: list[tuple[str, str]] = []
+    for key, value in raw_params:
+        lower_key = key.lower()
+        if lower_key == "sslmode":
+            if not has_explicit_ssl and value.strip():
+                normalized_params.append(("ssl", value.strip()))
+                has_explicit_ssl = True
+            continue
+        if lower_key == "channel_binding":
+            continue
+        if lower_key in ASYNCPG_ALLOWED_QUERY_PARAMS:
+            normalized_params.append((lower_key, value))
+
+    new_query = urlencode(normalized_params)
+    return urlunsplit((scheme, parsed.netloc, parsed.path, new_query, parsed.fragment))
 
 
 class Settings(BaseSettings):
@@ -62,6 +122,13 @@ class Settings(BaseSettings):
         ge=1024,
         le=50 * 1024 * 1024,
     )
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_db_url(cls, value: object) -> object:
+        if isinstance(value, str):
+            return normalize_database_url(value)
+        return value
 
     @field_validator("cors_origins", mode="before")
     @classmethod

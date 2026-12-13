@@ -8,7 +8,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from app.core.config import get_settings
+from app.core.config import get_settings, normalize_database_url
 from app.models.base import Base
 
 config = context.config
@@ -21,7 +21,7 @@ target_metadata = Base.metadata
 
 def get_database_url() -> str:
     settings = get_settings()
-    return settings.database_url
+    return normalize_database_url(settings.database_url)
 
 
 def run_migrations_offline() -> None:
