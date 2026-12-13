@@ -217,7 +217,10 @@ def upgrade() -> None:
             RAISE EXCEPTION 'audit_logs is append-only; UPDATE and DELETE operations are forbidden';
         END;
         $$ LANGUAGE plpgsql;
-
+        """
+    )
+    op.execute(
+        """
         CREATE TRIGGER trg_audit_logs_append_only
         BEFORE UPDATE OR DELETE ON audit_logs
         FOR EACH ROW EXECUTE FUNCTION prevent_audit_logs_mutation();
