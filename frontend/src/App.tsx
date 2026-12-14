@@ -4,6 +4,7 @@ import {
   Activity,
   BarChart3,
   FileClock,
+  HardDrive,
   KeyRound,
   Layers,
   LogOut,
@@ -11,6 +12,7 @@ import {
   Plug,
   ScanSearch,
   Server,
+  ShieldAlert,
   ShieldCheck,
   Users,
   X,
@@ -20,6 +22,7 @@ import { AccessControlSection } from './components/AccessControlSection';
 import { ArchitectureSection } from './components/ArchitectureSection';
 import { AssetsSection } from './components/AssetsSection';
 import { AuditLogsSection } from './components/AuditLogsSection';
+import { CollectorsSection } from './components/CollectorsSection';
 import { ConnectorsSection } from './components/ConnectorsSection';
 import { ExecutiveDashboardSection } from './components/ExecutiveDashboardSection';
 import { LoginPage } from './components/LoginPage';
@@ -29,6 +32,7 @@ import { OverviewSection } from './components/OverviewSection';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { ScansSection } from './components/ScansSection';
 import { UsersTeamsSection } from './components/UsersTeamsSection';
+import { VulnerabilitiesSection } from './components/VulnerabilitiesSection';
 import { useAuth } from './context/AuthContext';
 import { getConfiguredApiBaseUrl, runSystemProbe } from './lib/apiClient';
 import {
@@ -43,7 +47,9 @@ const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
   overview: Activity,
   assets: Server,
   scans: ScanSearch,
+  vulnerabilities: ShieldAlert,
   connectors: Plug,
+  collectors: HardDrive,
   'users-teams': Users,
   'audit-logs': FileClock,
   'access-control': ShieldCheck,
@@ -312,7 +318,9 @@ export default function App() {
                 )}
                 {resolvedSection === 'assets' && <AssetsSection />}
                 {resolvedSection === 'scans' && <ScansSection />}
+                {resolvedSection === 'vulnerabilities' && <VulnerabilitiesSection />}
                 {resolvedSection === 'connectors' && <ConnectorsSection />}
+                {resolvedSection === 'collectors' && <CollectorsSection />}
                 {resolvedSection === 'users-teams' && <UsersTeamsSection />}
                 {resolvedSection === 'audit-logs' && <AuditLogsSection />}
                 {resolvedSection === 'access-control' && <AccessControlSection />}

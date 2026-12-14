@@ -13,6 +13,7 @@ from app.core.security import Principal, Role, require_role
 from app.models.asset import AssetType, Environment
 from app.repositories.asset_repository import AssetRepository
 from app.repositories.audit_repository import AuditRepository
+from app.repositories.enrichment_repository import EnrichmentRepository
 from app.repositories.iam_repository import IamRepository
 from app.schemas.asset import (
     AssetBulkDeleteRequest,
@@ -36,6 +37,7 @@ def get_asset_service(session: AsyncSession = Depends(get_tenant_db_session)) ->
         asset_repo=AssetRepository(session),
         iam_repo=IamRepository(session),
         audit_repo=AuditRepository(session),
+        enrichment_repo=EnrichmentRepository(session),
     )
 
 

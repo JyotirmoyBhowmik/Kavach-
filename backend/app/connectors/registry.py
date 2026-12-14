@@ -2,14 +2,18 @@ from __future__ import annotations
 
 from app.connectors.aws_inspector import AwsInspectorConnector
 from app.connectors.base import BaseConnector, ConnectorDescriptor
+from app.connectors.crowdstrike_falcon import CrowdStrikeFalconConnector
 from app.connectors.fake import FakeConnector
+from app.connectors.generic import GenericConnector
 from app.connectors.microsoft_defender import MicrosoftDefenderConnector
 from app.connectors.tenable import TenableConnector
 from app.core.errors import ConnectorError, ErrorCode
 
 _CONNECTOR_REGISTRY: dict[str, type[BaseConnector]] = {
     AwsInspectorConnector.connector_type: AwsInspectorConnector,
+    CrowdStrikeFalconConnector.connector_type: CrowdStrikeFalconConnector,
     FakeConnector.connector_type: FakeConnector,
+    GenericConnector.connector_type: GenericConnector,
     MicrosoftDefenderConnector.connector_type: MicrosoftDefenderConnector,
     TenableConnector.connector_type: TenableConnector,
 }

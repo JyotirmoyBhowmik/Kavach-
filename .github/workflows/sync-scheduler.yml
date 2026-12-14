@@ -1,0 +1,113 @@
+name: Kavach Serverless Sync Scheduler
+
+on:
+  schedule:
+    # Trigger one time-budgeted sync scheduler tick every 15 minutes
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      max_connectors:
+        description: 'Optional max connectors to process in this invocation (1-50)'
+        required: false
+        default: '5'
+      dry_run:
+        description: 'Inspect due connectors and stuck runs without executing syncs'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kavach-sync-scheduler
+  cancel-in-progress: false
+
+jobs:
+  trigger-sync-scheduler:
+    name: Trigger /internal/jobs/run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Call signed /internal/jobs/run endpoint
+        env:
+          KAVACH_API_BASE_URL: ${{ secrets.KAVACH_API_BASE_URL }}
+          INTERNAL_JOB_SECRET: ${{ secrets.INTERNAL_JOB_SECRET }}
+          INPUT_MAX_CONNECTORS: ${{ inputs.max_connectors }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import hmac
+          import json
+          import os
+          import secrets
+          import sys
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          base_url = (os.environ.get("KAVACH_API_BASE_URL") or "").strip().rstrip("/")
+          secret = (os.environ.get("INTERNAL_JOB_SECRET") or "").strip()
+
+          if not base_url:
+              print("::error::KAVACH_API_BASE_URL repository secret is not set.", file=sys.stderr)
+              sys.exit(1)
+
+          parsed = urllib.parse.urlparse(base_url)
+          if parsed.scheme != "https" or not parsed.netloc:
+              print("::error::KAVACH_API_BASE_URL must be an https:// URL.", file=sys.stderr)
+              sys.exit(1)
+
+          if len(secret) < 32:
+              print(
+                  "::error::INTERNAL_JOB_SECRET repository secret must be at least 32 characters.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          payload = {}
+          raw_max = (os.environ.get("INPUT_MAX_CONNECTORS") or "").strip()
+          if raw_max:
+              payload["max_connectors"] = int(raw_max)
+          if (os.environ.get("INPUT_DRY_RUN") or "").strip().lower() == "true":
+              payload["dry_run"] = True
+
+          raw_body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+          timestamp = str(int(time.time()))
+          nonce = secrets.token_urlsafe(24)
+          signed_bytes = f"{timestamp}.{nonce}.".encode("utf-8") + raw_body
+          signature = "sha256=" + hmac.new(
+              secret.encode("utf-8"), signed_bytes, hashlib.sha256
+          ).hexdigest()
+
+          url = f"{base_url}/internal/jobs/run"
+          req = urllib.request.Request(
+              url=url,
+              data=raw_body,
+              method="POST",
+              headers={
+                  "Content-Type": "application/json",
+                  "Accept": "application/json",
+                  "X-Kavach-Timestamp": timestamp,
+                  "X-Kavach-Nonce": nonce,
+                  "X-Kavach-Signature": signature,
+                  "User-Agent": "kavach-sync-scheduler-gha/1.0",
+              },
+          )
+
+          try:
+              with urllib.request.urlopen(req, timeout=65) as resp:
+                  body_text = resp.read().decode("utf-8", errors="replace")
+                  print(f"Scheduler HTTP {resp.status}")
+                  print(body_text)
+          except urllib.error.HTTPError as exc:
+              err_body = exc.read().decode("utf-8", errors="replace")
+              print(f"::error::Scheduler HTTP {exc.code}: {err_body}", file=sys.stderr)
+              sys.exit(1)
+          except Exception as exc:
+              print(f"::error::Scheduler request failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+              sys.exit(1)
+          PY

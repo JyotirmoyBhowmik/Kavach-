@@ -22,6 +22,10 @@ from app.schemas.scan import (
     ScanListResponse,
     ScanResponse,
 )
+from app.services.identity_engine import (
+    canonical_vulnerability_external_id,
+    format_seen_by_label,
+)
 from app.services.jobs import (
     InlineScanTaskDispatcher,
     ScanTaskDispatcher,
@@ -227,6 +231,29 @@ class ScanService:
             if cache_key in asset_cache:
                 return asset_cache[cache_key]
 
+            env_val = (
+                asset_ref.environment.value
+                if asset_ref.environment is not None
+                else scan.default_environment
+            )
+            if hasattr(self._scan_repo, "resolve_or_create_upload_asset"):
+                resolved_asset, was_created = await self._scan_repo.resolve_or_create_upload_asset(
+                    tenant_id=scan.tenant_id,
+                    owner_group_id=scan.owner_group_id,
+                    source=scan.scanner,
+                    name=asset_ref.name,
+                    asset_type=asset_ref.asset_type.value,
+                    hostname=asset_ref.hostname,
+                    ip=asset_ref.ip,
+                    environment=env_val,
+                    tags=dict(asset_ref.tags),
+                )
+                if was_created:
+                    assets_created_count += 1
+                asset_cache[cache_key] = resolved_asset.id
+                scanned_asset_ids.add(resolved_asset.id)
+                return resolved_asset.id
+
             existing_asset = await self._scan_repo.find_matching_asset(
                 tenant_id=scan.tenant_id,
                 name=asset_ref.name,
@@ -245,11 +272,7 @@ class ScanService:
                 asset_type=asset_ref.asset_type.value,
                 hostname=asset_ref.hostname,
                 ip=asset_ref.ip,
-                environment=(
-                    asset_ref.environment.value
-                    if asset_ref.environment is not None
-                    else scan.default_environment
-                ),
+                environment=env_val,
                 criticality=3,
                 internet_exposed=False,
                 tags=dict(asset_ref.tags),
@@ -266,25 +289,39 @@ class ScanService:
         updated_count = 0
         reopened_count = 0
         seen_finding_ids: set[UUID] = set()
-        seen_dedup_keys: set[tuple[UUID, UUID, str]] = set()
+        seen_dedup_keys: set[tuple[UUID, UUID]] = set()
         ingest_timestamp = datetime.now(UTC)
 
         for record in parsed.findings:
             try:
                 asset_id = await resolve_or_create_asset(record.asset)
+                canonical_ext_id = canonical_vulnerability_external_id(
+                    source=scan.scanner,
+                    source_finding_id=record.vulnerability_external_id,
+                    cve_list=list(record.references),
+                    external_id_hint=record.vulnerability_external_id,
+                )
+                refs = list(record.references)
+                if (
+                    record.vulnerability_external_id
+                    and record.vulnerability_external_id != canonical_ext_id
+                    and record.vulnerability_external_id not in refs
+                ):
+                    refs.append(record.vulnerability_external_id)
+
                 vuln = await self._scan_repo.upsert_vulnerability(
                     tenant_id=scan.tenant_id,
-                    external_id=record.vulnerability_external_id,
+                    external_id=canonical_ext_id,
                     title=record.title,
                     severity=record.severity.value,
                     description=record.description,
                     cvss_score=record.cvss_score,
                     cwe_id=record.cwe_id,
                     remediation=record.remediation,
-                    references=list(record.references),
+                    references=refs,
                 )
 
-                dedup_key = (asset_id, vuln.id, scan.scanner)
+                dedup_key = (asset_id, vuln.id)
                 if dedup_key in seen_dedup_keys:
                     continue
                 seen_dedup_keys.add(dedup_key)
@@ -295,6 +332,7 @@ class ScanService:
                     vulnerability_id=vuln.id,
                     scanner=scan.scanner,
                 )
+                source_finding_id = f"{asset_id}:{record.vulnerability_external_id}"
                 if existing_finding is None:
                     created_finding = await self._scan_repo.create_finding(
                         tenant_id=scan.tenant_id,
@@ -309,12 +347,21 @@ class ScanService:
                         seen_at=ingest_timestamp,
                         scan_id=scan.id,
                     )
+                    if hasattr(self._scan_repo, "upsert_upload_finding_source_and_reconcile"):
+                        await self._scan_repo.upsert_upload_finding_source_and_reconcile(
+                            tenant_id=scan.tenant_id,
+                            finding=created_finding,
+                            source=scan.scanner,
+                            source_finding_id=source_finding_id,
+                            severity=record.severity.value,
+                            seen_at=ingest_timestamp,
+                        )
                     seen_finding_ids.add(created_finding.id)
                     new_count += 1
                 else:
+                    prev_status = existing_finding.status
                     existing_finding.last_seen_at = ingest_timestamp
                     existing_finding.last_scan_id = scan.id
-                    existing_finding.severity = record.severity.value
                     if record.port is not None:
                         existing_finding.port = record.port
                     if record.protocol is not None:
@@ -324,16 +371,33 @@ class ScanService:
                     if record.evidence is not None:
                         existing_finding.evidence = record.evidence
 
-                    if existing_finding.status == FindingStatus.FIXED.value:
-                        existing_finding.status = FindingStatus.REOPENED.value
-                        existing_finding.reopened_count += 1
-                        reopened_count += 1
+                    if hasattr(self._scan_repo, "upsert_upload_finding_source_and_reconcile"):
+                        await self._scan_repo.upsert_upload_finding_source_and_reconcile(
+                            tenant_id=scan.tenant_id,
+                            finding=existing_finding,
+                            source=scan.scanner,
+                            source_finding_id=source_finding_id,
+                            severity=record.severity.value,
+                            seen_at=ingest_timestamp,
+                        )
+                        if (
+                            prev_status == FindingStatus.FIXED.value
+                            and existing_finding.status == FindingStatus.REOPENED.value
+                        ):
+                            reopened_count += 1
+                        else:
+                            updated_count += 1
                     else:
-                        if existing_finding.status == FindingStatus.POSSIBLY_FIXED.value:
-                            existing_finding.status = FindingStatus.OPEN.value
-                        updated_count += 1
-
-                    await self._scan_repo.save_finding(existing_finding)
+                        existing_finding.severity = record.severity.value
+                        if existing_finding.status == FindingStatus.FIXED.value:
+                            existing_finding.status = FindingStatus.REOPENED.value
+                            existing_finding.reopened_count += 1
+                            reopened_count += 1
+                        else:
+                            if existing_finding.status == FindingStatus.POSSIBLY_FIXED.value:
+                                existing_finding.status = FindingStatus.OPEN.value
+                            updated_count += 1
+                        await self._scan_repo.save_finding(existing_finding)
                     seen_finding_ids.add(existing_finding.id)
             except Exception as exc:
                 error_log.append(
@@ -478,26 +542,33 @@ class ScanService:
             tenant_id=principal.tenant_id,
             scan_id=scan.id,
         )
-        items = [
-            IngestedFindingSummary(
-                id=finding.id,
-                asset_id=asset.id,
-                asset_name=asset.name,
-                vulnerability_id=vuln.id,
-                vulnerability_external_id=vuln.external_id,
-                title=vuln.title,
-                scanner=ScannerType(finding.scanner),
-                status=FindingStatus(finding.status),
-                severity=Severity(finding.severity),
-                port=finding.port,
-                protocol=finding.protocol,
-                location=finding.location,
-                first_seen_at=finding.first_seen_at,
-                last_seen_at=finding.last_seen_at,
-                reopened_count=finding.reopened_count,
+        items = []
+        for finding, asset, vuln in rows:
+            seen_sources = list(getattr(finding, "seen_sources", None) or [finding.scanner])
+            items.append(
+                IngestedFindingSummary(
+                    id=finding.id,
+                    asset_id=asset.id,
+                    asset_name=asset.name,
+                    vulnerability_id=vuln.id,
+                    vulnerability_external_id=vuln.external_id,
+                    title=vuln.title,
+                    scanner=finding.scanner,
+                    winning_source=getattr(finding, "winning_source", None) or finding.scanner,
+                    seen_sources=seen_sources,
+                    seen_by_label=format_seen_by_label(seen_sources),
+                    has_source_conflict=bool(getattr(finding, "has_source_conflict", False)),
+                    conflict_summary=getattr(finding, "conflict_summary", None),
+                    status=FindingStatus(finding.status),
+                    severity=Severity(finding.severity),
+                    port=finding.port,
+                    protocol=finding.protocol,
+                    location=finding.location,
+                    first_seen_at=finding.first_seen_at,
+                    last_seen_at=finding.last_seen_at,
+                    reopened_count=finding.reopened_count,
+                )
             )
-            for finding, asset, vuln in rows
-        ]
         return ScanFindingsResponse(scan_id=scan.id, items=items, total=len(items))
 
     async def _record_scan_processed_audit(self, scan: Scan, *, outcome: str) -> None:

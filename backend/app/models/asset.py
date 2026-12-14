@@ -88,6 +88,9 @@ class Asset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     criticality: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=3)
     internet_exposed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     tags: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    merged_into_asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     @property

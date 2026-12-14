@@ -8,14 +8,22 @@ import {
   buildAwsInspectorTrustPolicyJson,
   buildAwsInspectorWebhookUrl,
   buildConnectorMutationPayload,
+  buildCrowdStrikeFalconSetupGuide,
+  buildGenericWebhookUrl,
   buildMicrosoftDefenderPermissionsGuide,
   canManageConnectors,
+  CROWDSTRIKE_FALCON_CLOUDS,
   defaultConfigJsonForType,
   formatScheduleLabel,
   formatSyncStatusLabel,
   generateSecureExternalId,
+  GENERIC_SAMPLE_CSV_PAYLOAD,
+  GENERIC_SAMPLE_JSON_PAYLOAD,
   parseConnectorConfigJson,
+  runLocalDemoGenericPreview,
   validateConnectorForm,
+  validateGenericAllowedHostClient,
+  validateSafeJsonPathClient,
 } from '../src/lib/connectorDomain';
 import type { ConnectorFormValues, ConnectorRecord } from '../src/types/api';
 
@@ -32,6 +40,16 @@ const BASE_FORM: ConnectorFormValues = {
   entra_tenant_id: '',
   entra_client_id: '',
   entra_client_secret: '',
+  falcon_cloud: 'us-1',
+  falcon_client_id: '',
+  falcon_client_secret: '',
+  generic_api_key: '',
+  generic_bearer_token: '',
+  generic_basic_username: '',
+  generic_basic_password: '',
+  generic_oauth_client_id: '',
+  generic_oauth_client_secret: '',
+  generic_webhook_secret: '',
   configJson: '{}',
 };
 
@@ -498,4 +516,325 @@ test('Microsoft Defender permissions guide and mutation payload map minimum read
   assert.equal('credentials' in editPayload, false);
   assert.deepEqual(editPayload.config, { sources: ['defender_endpoint'] });
 });
+
+test('validateConnectorForm enforces CrowdStrike Falcon OAuth2 credentials, atomic rotation, and strict 4-cloud allowlist', () => {
+  const missingCreds = validateConnectorForm(
+    {
+      ...BASE_FORM,
+      type: 'crowdstrike_falcon',
+      name: 'Falcon US-1',
+      configJson: defaultConfigJsonForType('crowdstrike_falcon'),
+    },
+    EXISTING,
+    null,
+  );
+  assert.ok(missingCreds.falcon_client_id);
+  assert.ok(missingCreds.falcon_client_secret);
+
+  const validCreate = validateConnectorForm(
+    {
+      ...BASE_FORM,
+      type: 'crowdstrike_falcon',
+      name: 'Falcon EU-1',
+      falcon_cloud: 'eu-1',
+      falcon_client_id: 'cs-ro-client-id',
+      falcon_client_secret: 'cs-ro-client-secret',
+      configJson: JSON.stringify({
+        cloud: 'eu-1',
+        base_url: 'https://api.eu-1.crowdstrike.com',
+        page_size: 400,
+      }),
+    },
+    EXISTING,
+    null,
+  );
+  assert.deepEqual(validCreate, {});
+
+  // Blank credentials on edit preserve stored encrypted OAuth2 client
+  const blankEdit = validateConnectorForm(
+    {
+      ...BASE_FORM,
+      type: 'crowdstrike_falcon',
+      name: 'Falcon US-Gov',
+      falcon_cloud: 'us-gov-1',
+      configJson: JSON.stringify({
+        cloud: 'us-gov-1',
+        base_url: 'https://api.laggar.gcw.crowdstrike.com',
+      }),
+    },
+    EXISTING,
+    'conn-falcon-1',
+  );
+  assert.deepEqual(blankEdit, {});
+
+  // Partial rotation on edit is rejected
+  const partialRotation = validateConnectorForm(
+    {
+      ...BASE_FORM,
+      type: 'crowdstrike_falcon',
+      name: 'Falcon US-1',
+      falcon_client_id: 'rotated-id-only',
+      configJson: defaultConfigJsonForType('crowdstrike_falcon'),
+    },
+    EXISTING,
+    'conn-falcon-1',
+  );
+  assert.ok(partialRotation.falcon_client_secret?.includes('together'));
+
+  // Non-allowlisted base_url is rejected
+  const ssrfHost = validateConnectorForm(
+    {
+      ...BASE_FORM,
+      type: 'crowdstrike_falcon',
+      name: 'Falcon Evil Host',
+      falcon_client_id: 'cs-ro-client-id',
+      falcon_client_secret: 'cs-ro-client-secret',
+      configJson: JSON.stringify({
+        base_url: 'https://evil.crowdstrike.com',
+      }),
+    },
+    EXISTING,
+    null,
+  );
+  assert.ok(ssrfHost.configJson?.includes('allowlisted Falcon cloud'));
+
+  // Invalid page_size is rejected
+  const badPageSize = validateConnectorForm(
+    {
+      ...BASE_FORM,
+      type: 'crowdstrike_falcon',
+      name: 'Falcon Bad Page Size',
+      falcon_client_id: 'cs-ro-client-id',
+      falcon_client_secret: 'cs-ro-client-secret',
+      configJson: JSON.stringify({
+        cloud: 'us-2',
+        page_size: 9000,
+      }),
+    },
+    EXISTING,
+    null,
+  );
+  assert.ok(badPageSize.configJson?.includes('5000'));
+});
+
+test('CrowdStrike Falcon setup guide and mutation payload map read-only scopes, sensor note, and cloud base_url', () => {
+  const guide = buildCrowdStrikeFalconSetupGuide();
+  assert.equal(CROWDSTRIKE_FALCON_CLOUDS.length, 4);
+  assert.deepEqual(
+    guide.clouds.map((c) => c.baseUrl),
+    [
+      'https://api.crowdstrike.com',
+      'https://api.us-2.crowdstrike.com',
+      'https://api.eu-1.crowdstrike.com',
+      'https://api.laggar.gcw.crowdstrike.com',
+    ],
+  );
+  assert.ok(guide.scopes.every((s) => s.writeAllowed === false));
+  assert.ok(guide.scopes.some((s) => s.scope.includes('Spotlight') && s.required));
+  assert.ok(guide.architectureNote.toLowerCase().includes('sensor'));
+  assert.ok(guide.architectureNote.toLowerCase().includes('only reads'));
+  assert.ok(guide.statusSemanticsNote.toLowerCase().includes('stale'));
+  assert.ok(guide.statusSemanticsNote.toLowerCase().includes('never treated as fixed'));
+
+  const createPayload = buildConnectorMutationPayload(
+    {
+      ...BASE_FORM,
+      type: 'crowdstrike_falcon',
+      name: 'Falcon US-2 Prod',
+      schedule: 'hourly',
+      falcon_cloud: 'us-2',
+      falcon_client_id: 'cs-us2-id',
+      falcon_client_secret: 'cs-us2-secret',
+      configJson: '{"page_size":500}',
+    },
+    false,
+  );
+  assert.equal(createPayload.type, 'crowdstrike_falcon');
+  assert.deepEqual(createPayload.credentials, {
+    client_id: 'cs-us2-id',
+    client_secret: 'cs-us2-secret',
+  });
+  assert.deepEqual(createPayload.config, {
+    page_size: 500,
+    cloud: 'us-2',
+    base_url: 'https://api.us-2.crowdstrike.com',
+  });
+
+  const editPayload = buildConnectorMutationPayload(
+    {
+      ...BASE_FORM,
+      type: 'crowdstrike_falcon',
+      name: 'Falcon US-2 Prod',
+      schedule: 'every_6h',
+      falcon_cloud: 'us-gov-1',
+      configJson: '{"page_size":400}',
+    },
+    true,
+  );
+  assert.equal('credentials' in editPayload, false);
+  assert.deepEqual(editPayload.config, {
+    page_size: 400,
+    cloud: 'us-gov-1',
+    base_url: 'https://api.laggar.gcw.crowdstrike.com',
+  });
+});
+
+test('generic connector blocks hostile JSONPath expressions and internal/wildcard SSRF hosts', () => {
+  assert.equal(validateSafeJsonPathClient('$.items[*].asset.hostname'), null);
+  assert.equal(validateSafeJsonPathClient("$['data'][0]['cve-id']"), null);
+
+  for (const hostile of [
+    "$.items[?(@.severity=='high')]",
+    '$.__class__.__mro__',
+    '$.constructor.prototype',
+    '$.items..secret',
+    '$.a;eval(1)',
+    '{{7*7}}',
+  ]) {
+    assert.ok(validateSafeJsonPathClient(hostile), `Expected hostile path to be blocked: ${hostile}`);
+  }
+
+  assert.equal(validateGenericAllowedHostClient('api.scanner.example.com'), null);
+  for (const badHost of [
+    '127.0.0.1',
+    'localhost',
+    '169.254.169.254',
+    '*.example.com',
+    'metadata.google.internal',
+  ]) {
+    assert.ok(validateGenericAllowedHostClient(badHost), `Expected hostile host to be blocked: ${badHost}`);
+  }
+});
+
+test('generic connector validates all modes, auth types, webhook URL, demo preview, and mutation payload', () => {
+  // Missing API key on REST pull create
+  const missingKey = validateConnectorForm(
+    {
+      ...BASE_FORM,
+      type: 'generic',
+      name: 'Custom REST Feed',
+      configJson: defaultConfigJsonForType('generic'),
+    },
+    EXISTING,
+    null,
+  );
+  assert.ok(missingKey.generic_api_key);
+
+  // Valid REST pull create with API key
+  const validRest = validateConnectorForm(
+    {
+      ...BASE_FORM,
+      type: 'generic',
+      name: 'Custom REST Feed',
+      generic_api_key: 'ro_key_abc',
+      configJson: defaultConfigJsonForType('generic'),
+    },
+    EXISTING,
+    null,
+  );
+  assert.deepEqual(validRest, {});
+
+  // Signed webhook mode requires >= 24 char secret
+  const webhookCfg = JSON.stringify({
+    mode: 'webhook',
+    auth: { type: 'none' },
+    mapping: {
+      records_path: '$.items[*]',
+      field_mapping: {
+        source_finding_id: '$.id',
+        title: '$.title',
+        asset_name: '$.asset.name',
+      },
+    },
+  });
+  const shortWh = validateConnectorForm(
+    {
+      ...BASE_FORM,
+      type: 'generic',
+      name: 'Custom Webhook',
+      generic_webhook_secret: 'too-short',
+      configJson: webhookCfg,
+    },
+    EXISTING,
+    null,
+  );
+  assert.ok(shortWh.generic_webhook_secret);
+
+  const whPayload = buildConnectorMutationPayload(
+    {
+      ...BASE_FORM,
+      type: 'generic',
+      name: 'Custom Webhook',
+      generic_webhook_secret: 'whsec_0123456789abcdef0123456789',
+      configJson: webhookCfg,
+    },
+    false,
+  );
+  assert.deepEqual(whPayload.credentials, { webhook_secret: 'whsec_0123456789abcdef0123456789' });
+
+  // File fetch with auth=none emits non-empty placeholder credential on create
+  const publicFilePayload = buildConnectorMutationPayload(
+    {
+      ...BASE_FORM,
+      type: 'generic',
+      name: 'Public CSV Feed',
+      configJson: JSON.stringify({
+        mode: 'file_fetch',
+        allowed_hosts: ['exports.scanner.example.com'],
+        file_url: 'https://exports.scanner.example.com/latest.csv',
+        file_format: 'csv',
+        auth: { type: 'none' },
+        mapping: {
+          records_path: '$',
+          field_mapping: {
+            source_finding_id: '$.finding_id',
+            title: '$.title',
+            asset_name: '$.host',
+          },
+        },
+      }),
+    },
+    false,
+  );
+  assert.deepEqual(publicFilePayload.credentials, { auth_mode: 'none' });
+
+  assert.equal(
+    buildGenericWebhookUrl('https://api.kavach.jyotirmoyb.com', 'tenant-1', 'conn-2'),
+    'https://api.kavach.jyotirmoyb.com/api/v1/webhooks/generic/tenant-1/conn-2',
+  );
+
+  // Demo preview works for both JSON and CSV sample payloads
+  const jsonPreview = runLocalDemoGenericPreview({
+    mapping: JSON.parse(defaultConfigJsonForType('generic')).mapping,
+    sample_payload: JSON.parse(GENERIC_SAMPLE_JSON_PAYLOAD),
+    payload_format: 'json',
+  });
+  assert.equal(jsonPreview.total_extracted, 2);
+  assert.equal(jsonPreview.preview_count, 2);
+  assert.equal(jsonPreview.findings[0]?.source_finding_id, 'GEN-1001');
+
+  const csvPreview = runLocalDemoGenericPreview({
+    mapping: {
+      records_path: '$',
+      field_mapping: {
+        source_finding_id: '$.finding_id',
+        title: '$.title',
+        severity: '$.severity',
+        status: '$.status',
+        cve_id: '$.cve',
+        cvss_score: '$.cvss',
+        asset_name: '$.host',
+        ip_address: '$.ip',
+        remediation: '$.fix',
+      },
+    },
+    sample_payload: GENERIC_SAMPLE_CSV_PAYLOAD,
+    payload_format: 'csv',
+    csv_delimiter: ',',
+  });
+  assert.equal(csvPreview.total_extracted, 2);
+  assert.equal(csvPreview.findings[1]?.state, 'fixed');
+});
+
+
 

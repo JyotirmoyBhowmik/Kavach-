@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.asset import Environment
 from app.models.scan import FindingStatus, ScannerType, ScanStatus, ScanType, Severity
@@ -71,7 +71,12 @@ class IngestedFindingSummary(BaseModel):
     vulnerability_id: UUID
     vulnerability_external_id: str
     title: str
-    scanner: ScannerType
+    scanner: str
+    winning_source: str | None = None
+    seen_sources: list[str] = Field(default_factory=list)
+    seen_by_label: str | None = None
+    has_source_conflict: bool = False
+    conflict_summary: str | None = None
     status: FindingStatus
     severity: Severity
     port: int | None

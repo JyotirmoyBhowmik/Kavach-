@@ -26,21 +26,56 @@ import {
   buildConnectorMutationPayload,
   canManageConnectors,
   DEFAULT_CONNECTOR_DESCRIPTORS,
+  runLocalDemoGenericPreview,
   validateConnectorForm,
+  validateGenericConnectorConfigClient,
 } from '../lib/connectorDomain';
-import type { DemoAccountSeed } from '../lib/demoFixtures';
+import {
+  computeOfflineCollectorAlerts,
+  DEFAULT_COLLECTOR_CONFIG,
+  normalizeMtlsFingerprint,
+  validateCollectorForm,
+} from '../lib/collectorDomain';
+import {
+  DEFAULT_SOURCE_PRIORITY,
+  reconcileFindingSourcesClient,
+} from '../lib/identityDomain';
+import {
+  computeRiskScoreClient,
+  computeSlaDueClient,
+  createDefaultScoringConfig,
+  riskTierForScore,
+  validateRiskScoringConfig,
+} from '../lib/riskScoringDomain';
+import type { DemoAccountSeed, DemoVulnerabilitySeed } from '../lib/demoFixtures';
 import type {
   AssetEnvironment,
   AssetFormValues,
+  AssetIdentifierItem,
+  AssetMatchCandidateRecord,
+  AssetMergeEventRecord,
   AssetRecord,
   AuditLogEntry,
+  CollectorCreateResponse,
+  CollectorFormValues,
+  CollectorOfflineAlert,
+  CollectorRecord,
+  ConnectorAlertRecord,
   ConnectorDescriptor,
   ConnectorFormValues,
   ConnectorRecord,
   ConnectorTestResult,
   CsvImportResult,
+  DeduplicatedFindingRecord,
+  EnrichmentFeed,
+  EnrichmentFeedState,
+  EnrichmentSyncStepResult,
+  GenericConnectorMode,
+  GenericMappingPreviewResponse,
   IngestedFindingSummary,
   LoginResponse,
+  MappingTemplateExportPayload,
+  MappingTemplateRecord,
   MfaEnrollResponse,
   Role,
   ScannerType,
@@ -49,7 +84,13 @@ import type {
   SessionTenantSummary,
   SyncRunRecord,
   TeamRecord,
+  TenantRiskScoringConfig,
+  TenantRiskScoringConfigUpdate,
+  TenantSourcePriorityRecord,
   UserSummary,
+  VulnerabilityAffectedFinding,
+  VulnerabilityCatalogItem,
+  VulnerabilityDetail,
 } from '../types/api';
 
 interface PendingMfaChallenge {
@@ -81,8 +122,20 @@ interface AuthContextValue {
   scans: ScanRecord[];
   findings: IngestedFindingSummary[];
   connectors: ConnectorRecord[];
+  connectorAlerts: ConnectorAlertRecord[];
   connectorDescriptors: readonly ConnectorDescriptor[];
+  mappingTemplates: MappingTemplateRecord[];
   syncRuns: SyncRunRecord[];
+  collectors: CollectorRecord[];
+  collectorAlerts: CollectorOfflineAlert[];
+  assetIdentifiers: AssetIdentifierItem[];
+  matchCandidates: AssetMatchCandidateRecord[];
+  mergeEvents: AssetMergeEventRecord[];
+  deduplicatedFindings: DeduplicatedFindingRecord[];
+  sourcePriority: TenantSourcePriorityRecord;
+  vulnerabilities: VulnerabilityCatalogItem[];
+  riskScoringConfig: TenantRiskScoringConfig;
+  enrichmentStatuses: EnrichmentFeedState[];
   auditLogs: AuditLogEntry[];
   demoAccounts: readonly DemoAccountSeed[];
   login: (email: string, password: string) => Promise<{ mfaRequired: boolean }>;
@@ -118,6 +171,25 @@ interface AuthContextValue {
     onProgress?: (progress: { percent: number; stage: string }) => void,
   ) => Promise<ScanRecord>;
   refreshConnectors: () => Promise<void>;
+  refreshConnectorAlerts: () => Promise<void>;
+  acknowledgeConnectorAlert: (alertId: string) => Promise<void>;
+  refreshMappingTemplates: () => Promise<void>;
+  previewGenericMapping: (input: {
+    mapping: Record<string, unknown>;
+    sample_payload: unknown;
+    payload_format: 'json' | 'csv';
+    csv_delimiter?: string;
+  }) => Promise<GenericMappingPreviewResponse>;
+  createMappingTemplate: (input: {
+    name: string;
+    description?: string | null;
+    mode: GenericConnectorMode;
+    vendor_hint?: string | null;
+    definition: Record<string, unknown>;
+  }) => Promise<MappingTemplateRecord>;
+  exportMappingTemplate: (templateId: string) => Promise<MappingTemplateExportPayload>;
+  importMappingTemplate: (payload: Record<string, unknown>) => Promise<MappingTemplateRecord>;
+  deleteMappingTemplate: (templateId: string) => Promise<void>;
   loadConnectorRuns: (connectorId: string) => Promise<SyncRunRecord[]>;
   createConnector: (values: ConnectorFormValues) => Promise<ConnectorRecord>;
   updateConnector: (connectorId: string, values: ConnectorFormValues) => Promise<ConnectorRecord>;
@@ -127,6 +199,38 @@ interface AuthContextValue {
     connectorId: string,
     options?: { resumeRunId?: string; sources?: string[] },
   ) => Promise<SyncRunRecord>;
+  refreshCollectors: () => Promise<void>;
+  createCollector: (values: CollectorFormValues) => Promise<CollectorCreateResponse>;
+  updateCollector: (collectorId: string, values: CollectorFormValues) => Promise<CollectorRecord>;
+  revokeCollector: (collectorId: string) => Promise<CollectorRecord>;
+  refreshIdentityData: () => Promise<void>;
+  loadAssetIdentifiers: (assetId: string) => Promise<AssetIdentifierItem[]>;
+  resolveMatchCandidate: (
+    candidateId: string,
+    action: 'merge' | 'dismiss',
+    note?: string,
+  ) => Promise<AssetMatchCandidateRecord>;
+  mergeAssets: (input: {
+    source_asset_ids: string[];
+    target_asset_id: string;
+    reason?: string;
+  }) => Promise<{ findings_merged: number; identifiers_moved: number }>;
+  splitAsset: (
+    assetId: string,
+    input: {
+      new_asset_name: string;
+      identifier_ids: string[];
+      sources_to_move: string[];
+      reason?: string;
+    },
+  ) => Promise<{ new_asset_id: string; identifiers_moved: number }>;
+  updateSourcePriority: (sourceOrder: string[]) => Promise<TenantSourcePriorityRecord>;
+  refreshVulnerabilities: () => Promise<void>;
+  loadVulnerabilityDetail: (vulnerabilityId: string) => Promise<VulnerabilityDetail>;
+  updateRiskScoringConfig: (
+    payload: TenantRiskScoringConfigUpdate,
+  ) => Promise<TenantRiskScoringConfig>;
+  triggerEnrichmentSync: (feeds?: EnrichmentFeed[]) => Promise<EnrichmentSyncStepResult[]>;
   recordPermissionDenial: (routeId: string, requiredRoles: readonly Role[]) => void;
 }
 
@@ -160,10 +264,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [scans, setScans] = useState<ScanRecord[]>([]);
   const [findings, setFindings] = useState<IngestedFindingSummary[]>([]);
   const [connectors, setConnectors] = useState<ConnectorRecord[]>([]);
+  const [connectorAlerts, setConnectorAlerts] = useState<ConnectorAlertRecord[]>([]);
   const [connectorDescriptors, setConnectorDescriptors] = useState<readonly ConnectorDescriptor[]>(
     DEFAULT_CONNECTOR_DESCRIPTORS,
   );
+  const [mappingTemplates, setMappingTemplates] = useState<MappingTemplateRecord[]>([]);
   const [syncRuns, setSyncRuns] = useState<SyncRunRecord[]>([]);
+  const [collectors, setCollectors] = useState<CollectorRecord[]>([]);
+  const [collectorAlerts, setCollectorAlerts] = useState<CollectorOfflineAlert[]>([]);
+  const [assetIdentifiers, setAssetIdentifiers] = useState<AssetIdentifierItem[]>([]);
+  const [matchCandidates, setMatchCandidates] = useState<AssetMatchCandidateRecord[]>([]);
+  const [mergeEvents, setMergeEvents] = useState<AssetMergeEventRecord[]>([]);
+  const [deduplicatedFindings, setDeduplicatedFindings] = useState<DeduplicatedFindingRecord[]>([]);
+  const [sourcePriority, setSourcePriority] = useState<TenantSourcePriorityRecord>({
+    tenant_id: '',
+    source_order: [...DEFAULT_SOURCE_PRIORITY],
+    updated_by_user_id: null,
+    updated_at: null,
+  });
+  const [liveVulnerabilities, setLiveVulnerabilities] = useState<VulnerabilityCatalogItem[]>([]);
+  const [demoVulnerabilitySeeds, setDemoVulnerabilitySeeds] = useState<DemoVulnerabilitySeed[]>([]);
+  const [riskScoringConfig, setRiskScoringConfig] = useState<TenantRiskScoringConfig>(() =>
+    createDefaultScoringConfig(''),
+  );
+  const [enrichmentStatuses, setEnrichmentStatuses] = useState<EnrichmentFeedState[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [demoAccounts, setDemoAccounts] = useState<readonly DemoAccountSeed[]>([]);
   const [failedAttempts, setFailedAttempts] = useState<Record<string, number>>({});
@@ -239,7 +363,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setScans(mod.DEMO_SCANS);
       setFindings(mod.DEMO_FINDINGS);
       setConnectors(mod.DEMO_CONNECTORS);
+      setMappingTemplates(mod.DEMO_MAPPING_TEMPLATES);
       setSyncRuns(mod.DEMO_SYNC_RUNS);
+      setCollectors(mod.DEMO_COLLECTORS);
+      setCollectorAlerts(computeOfflineCollectorAlerts(mod.DEMO_COLLECTORS));
+      setAssetIdentifiers(mod.DEMO_ASSET_IDENTIFIERS);
+      setMatchCandidates(mod.DEMO_MATCH_CANDIDATES);
+      setMergeEvents(mod.DEMO_MERGE_EVENTS);
+      setDeduplicatedFindings(mod.DEMO_DEDUPLICATED_FINDINGS);
+      setSourcePriority(mod.DEMO_SOURCE_PRIORITY);
+      setDemoVulnerabilitySeeds(mod.DEMO_VULNERABILITY_SEEDS);
+      setRiskScoringConfig(mod.DEMO_RISK_SCORING_CONFIG);
+      setEnrichmentStatuses(mod.DEMO_ENRICHMENT_STATES);
       setAuditLogs(mod.DEMO_AUDIT_LOGS);
       setDemoAccounts(mod.DEMO_ACCOUNTS);
     });
@@ -1235,13 +1370,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
       return;
     }
-    const [listResp, typesResp] = await Promise.all([
+    const [listResp, typesResp, alertsResp] = await Promise.all([
       apiClient.requestJson<{ items: ConnectorRecord[] }>('/api/v1/connectors?limit=100'),
       apiClient
         .requestJson<ConnectorDescriptor[]>('/api/v1/connectors/types')
         .catch(() => [...DEFAULT_CONNECTOR_DESCRIPTORS]),
+      apiClient
+        .requestJson<{ items: ConnectorAlertRecord[] }>('/api/v1/connectors/alerts?status=open&limit=50')
+        .catch(() => ({ items: [] as ConnectorAlertRecord[] })),
     ]);
     setConnectors(listResp.items);
+    setConnectorAlerts(alertsResp.items);
     if (typesResp.length > 0) {
       setConnectorDescriptors(typesResp);
     }
@@ -1257,6 +1396,203 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .catch(() => undefined);
     }
   }, [apiBase, apiClient, teams.length]);
+
+  const refreshConnectorAlerts = useCallback(async (): Promise<void> => {
+    if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
+      return;
+    }
+    const resp = await apiClient.requestJson<{ items: ConnectorAlertRecord[] }>(
+      '/api/v1/connectors/alerts?status=open&limit=50',
+    );
+    setConnectorAlerts(resp.items);
+  }, [apiBase, apiClient]);
+
+  const acknowledgeConnectorAlert = useCallback(
+    async (alertId: string): Promise<void> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true' && apiBase) {
+        const updated = await apiClient.requestJson<ConnectorAlertRecord>(
+          `/api/v1/connectors/alerts/${alertId}/acknowledge`,
+          { method: 'POST' },
+        );
+        setConnectorAlerts((prev) => prev.filter((item) => item.id !== updated.id));
+        return;
+      }
+      setConnectorAlerts((prev) => prev.filter((item) => item.id !== alertId));
+    },
+    [apiBase, apiClient],
+  );
+
+  const refreshMappingTemplates = useCallback(async (): Promise<void> => {
+    if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
+      return;
+    }
+    const resp = await apiClient.requestJson<{ items: MappingTemplateRecord[] }>(
+      '/api/v1/connectors/mapping-templates?limit=100',
+    );
+    setMappingTemplates(resp.items);
+  }, [apiBase, apiClient]);
+
+  const previewGenericMapping = useCallback(
+    async (input: {
+      mapping: Record<string, unknown>;
+      sample_payload: unknown;
+      payload_format: 'json' | 'csv';
+      csv_delimiter?: string;
+    }): Promise<GenericMappingPreviewResponse> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        return apiClient.requestJson<GenericMappingPreviewResponse>(
+          '/api/v1/connectors/generic/preview',
+          {
+            method: 'POST',
+            json: {
+              mapping: input.mapping,
+              sample_payload: input.sample_payload,
+              payload_format: input.payload_format,
+              csv_delimiter: input.csv_delimiter ?? ',',
+            },
+          },
+        );
+      }
+      return runLocalDemoGenericPreview(input);
+    },
+    [apiClient],
+  );
+
+  const createMappingTemplate = useCallback(
+    async (input: {
+      name: string;
+      description?: string | null;
+      mode: GenericConnectorMode;
+      vendor_hint?: string | null;
+      definition: Record<string, unknown>;
+    }): Promise<MappingTemplateRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const created = await apiClient.requestJson<MappingTemplateRecord>(
+          '/api/v1/connectors/mapping-templates',
+          {
+            method: 'POST',
+            json: input,
+          },
+        );
+        setMappingTemplates((prev) => [created, ...prev]);
+        return created;
+      }
+      if (!user || !canManageConnectors(user.role)) {
+        throw new Error('Only administrators can save mapping templates.');
+      }
+      if ('credentials' in input.definition) {
+        throw new Error('Mapping templates must never contain credentials.');
+      }
+      const validationErr = validateGenericConnectorConfigClient({
+        ...input.definition,
+        mode: input.mode,
+      });
+      if (validationErr) {
+        throw new Error(validationErr);
+      }
+      const now = new Date().toISOString();
+      const created: MappingTemplateRecord = {
+        id:
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `tpl-${Date.now().toString(36)}`,
+        tenant_id: user.organization_id,
+        name: input.name.trim(),
+        description: input.description?.trim() || null,
+        mode: input.mode,
+        vendor_hint: input.vendor_hint?.trim() || null,
+        schema_version: '1.0',
+        definition: input.definition,
+        created_by_user_id: user.id,
+        created_at: now,
+        updated_at: now,
+      };
+      setMappingTemplates((prev) => [created, ...prev]);
+      return created;
+    },
+    [apiClient, user],
+  );
+
+  const exportMappingTemplate = useCallback(
+    async (templateId: string): Promise<MappingTemplateExportPayload> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        return apiClient.requestJson<MappingTemplateExportPayload>(
+          `/api/v1/connectors/mapping-templates/${templateId}/export`,
+        );
+      }
+      const found = mappingTemplates.find((item) => item.id === templateId);
+      if (!found) {
+        throw new Error('Mapping template not found.');
+      }
+      return {
+        schema_version: found.schema_version,
+        exported_at: new Date().toISOString(),
+        name: found.name,
+        description: found.description,
+        mode: found.mode,
+        vendor_hint: found.vendor_hint,
+        definition: found.definition,
+      };
+    },
+    [apiClient, mappingTemplates],
+  );
+
+  const importMappingTemplate = useCallback(
+    async (payload: Record<string, unknown>): Promise<MappingTemplateRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const imported = await apiClient.requestJson<MappingTemplateRecord>(
+          '/api/v1/connectors/mapping-templates/import',
+          {
+            method: 'POST',
+            json: payload,
+          },
+        );
+        setMappingTemplates((prev) => [imported, ...prev]);
+        return imported;
+      }
+      if (!user || !canManageConnectors(user.role)) {
+        throw new Error('Only administrators can import mapping templates.');
+      }
+      const name = String(payload.name ?? '').trim();
+      const mode = String(payload.mode ?? 'rest_pull').trim() as GenericConnectorMode;
+      const definition =
+        payload.definition && typeof payload.definition === 'object' && !Array.isArray(payload.definition)
+          ? (payload.definition as Record<string, unknown>)
+          : null;
+      if (!name || !definition) {
+        throw new Error('Imported template JSON must include "name" and "definition".');
+      }
+      return createMappingTemplate({
+        name,
+        description: typeof payload.description === 'string' ? payload.description : null,
+        mode,
+        vendor_hint: typeof payload.vendor_hint === 'string' ? payload.vendor_hint : null,
+        definition,
+      });
+    },
+    [apiClient, createMappingTemplate, user],
+  );
+
+  const deleteMappingTemplate = useCallback(
+    async (templateId: string): Promise<void> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const resp = await apiClient.request(
+          `/api/v1/connectors/mapping-templates/${templateId}`,
+          { method: 'DELETE' },
+        );
+        if (!resp.ok && resp.status !== 204) {
+          const data: unknown = await resp.json().catch(() => null);
+          throw new Error(
+            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
+          );
+        }
+        setMappingTemplates((prev) => prev.filter((item) => item.id !== templateId));
+        return;
+      }
+      setMappingTemplates((prev) => prev.filter((item) => item.id !== templateId));
+    },
+    [apiClient],
+  );
 
   const loadConnectorRuns = useCallback(
     async (connectorId: string): Promise<SyncRunRecord[]> => {
@@ -1428,10 +1764,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const savedCreds = demoConnectorCredsRef.current[connectorId];
       const isTenable = existing.type === 'tenable';
       const isMicrosoftDefender = existing.type === 'microsoft_defender';
+      const isCrowdStrike = existing.type === 'crowdstrike_falcon';
+      const isGeneric = existing.type === 'generic';
       let ok = true;
       let checkedHost = 'fake.connector.invalid';
       let message = 'Read-only credentials validated successfully.';
-      if (isMicrosoftDefender) {
+      if (isGeneric) {
+        const mode = String(existing.config?.mode ?? 'rest_pull');
+        const hosts = Array.isArray(existing.config?.allowed_hosts)
+          ? (existing.config.allowed_hosts as string[])
+          : [];
+        checkedHost = mode === 'webhook' ? 'webhook-receiver' : (hosts[0] ?? 'api.scanner.example.com');
+        ok = true;
+        message =
+          mode === 'webhook'
+            ? 'Signed webhook secret and JSONPath mapping configuration validated.'
+            : `Generic ${mode} endpoint and auth credentials verified against allowlisted host ${checkedHost}.`;
+      } else if (isCrowdStrike) {
+        const rawBase = String(existing.config?.base_url ?? 'https://api.crowdstrike.com');
+        try {
+          checkedHost = new URL(rawBase).hostname;
+        } catch {
+          checkedHost = 'api.crowdstrike.com';
+        }
+        const secret = savedCreds?.client_secret ?? 'demo_falcon_secret';
+        ok = Boolean(secret) && !secret.toLowerCase().startsWith('invalid');
+        message = ok
+          ? `CrowdStrike Falcon OAuth2 credentials and Spotlight Read scope verified against ${checkedHost}.`
+          : 'CrowdStrike Falcon OAuth2 token acquisition failed (HTTP 403: access denied).';
+      } else if (isMicrosoftDefender) {
         checkedHost = 'management.azure.com, api.security.microsoft.com';
         const secret = savedCreds?.client_secret ?? 'demo_entra_secret';
         ok = Boolean(secret) && !secret.toLowerCase().startsWith('invalid');
@@ -1687,6 +2048,1121 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [apiClient, appendAudit, connectors, refreshConnectors, syncRuns, user],
   );
 
+  const refreshCollectors = useCallback(async () => {
+    if (!user) return;
+    if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+      const [listData, alertData] = await Promise.all([
+        apiClient.requestJson<{ items: CollectorRecord[] }>('/api/v1/collectors?limit=100'),
+        apiClient.requestJson<{ items: CollectorOfflineAlert[] }>('/api/v1/collectors/alerts'),
+      ]);
+      setCollectors(listData.items);
+      setCollectorAlerts(alertData.items);
+      return;
+    }
+    setCollectorAlerts(computeOfflineCollectorAlerts(collectors));
+  }, [apiClient, collectors, user]);
+
+  const createCollector = useCallback(
+    async (values: CollectorFormValues): Promise<CollectorCreateResponse> => {
+      if (!user) throw new Error('You must be signed in.');
+      if (user.role !== 'admin') {
+        throw new Error('Only administrators may register private-network collectors.');
+      }
+      const validationError = validateCollectorForm(values);
+      if (validationError) throw new Error(validationError);
+
+      const parsedLocalConnectors = values.local_connectors_json.trim()
+        ? (JSON.parse(values.local_connectors_json) as CollectorRecord['config']['local_connectors'])
+        : [];
+      const mtlsPin = normalizeMtlsFingerprint(values.mtls_cert_sha256) || null;
+      const configPayload = {
+        ...DEFAULT_COLLECTOR_CONFIG,
+        watch_folder: {
+          ...DEFAULT_COLLECTOR_CONFIG.watch_folder,
+          enabled: values.watch_enabled,
+          poll_interval_seconds: values.watch_poll_interval_seconds,
+          allowed_scanners: values.allowed_scanners,
+        },
+        local_connectors: parsedLocalConnectors,
+      };
+
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const created = await apiClient.requestJson<CollectorCreateResponse>('/api/v1/collectors', {
+          method: 'POST',
+          json: {
+            name: values.name.trim(),
+            owner_group_id: values.owner_group_id,
+            rate_limit_per_minute: values.rate_limit_per_minute,
+            mtls_cert_sha256: mtlsPin,
+            config: configPayload,
+          },
+        });
+        await refreshCollectors();
+        return created;
+      }
+
+      const now = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + 24 * 3_600_000).toISOString();
+      const tokenBytes = new Uint8Array(24);
+      if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        crypto.getRandomValues(tokenBytes);
+      }
+      const enrollmentToken = `kvc_enroll_${Array.from(tokenBytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+      const record: CollectorRecord = {
+        id: nextRequestId(),
+        tenant_id: user.organization_id,
+        owner_group_id: values.owner_group_id,
+        name: values.name.trim(),
+        status: 'pending_enrollment',
+        version: null,
+        last_heartbeat: null,
+        host_info: {},
+        queue_depth: 0,
+        config: configPayload,
+        config_version: 1,
+        credential_id: null,
+        credential_expires_at: null,
+        enrollment_token_expires_at: expiresAt,
+        mtls_required: Boolean(mtlsPin),
+        mtls_cert_sha256: mtlsPin,
+        rate_limit_per_minute: values.rate_limit_per_minute,
+        is_offline: false,
+        offline_since: null,
+        offline_alerted_at: null,
+        revoked_at: null,
+        created_by_user_id: user.id,
+        created_at: now,
+        updated_at: now,
+      };
+      setCollectors((prev) => [record, ...prev]);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'collector.created',
+        target_type: 'collector',
+        target_id: record.id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          name: record.name,
+          rate_limit_per_minute: record.rate_limit_per_minute,
+          mtls_required: record.mtls_required,
+        },
+      });
+      return {
+        collector: record,
+        enrollment_token: enrollmentToken,
+        enrollment_token_expires_at: expiresAt,
+        notice:
+          'Store this one-time enrollment token securely and pass it to the Kavach Collector container. It cannot be retrieved again.',
+      };
+    },
+    [apiClient, appendAudit, refreshCollectors, user],
+  );
+
+  const updateCollector = useCallback(
+    async (collectorId: string, values: CollectorFormValues): Promise<CollectorRecord> => {
+      if (!user) throw new Error('You must be signed in.');
+      if (user.role !== 'admin') {
+        throw new Error('Only administrators may update collectors.');
+      }
+      const validationError = validateCollectorForm(values);
+      if (validationError) throw new Error(validationError);
+
+      const parsedLocalConnectors = values.local_connectors_json.trim()
+        ? (JSON.parse(values.local_connectors_json) as CollectorRecord['config']['local_connectors'])
+        : [];
+      const mtlsPin = normalizeMtlsFingerprint(values.mtls_cert_sha256) || null;
+      const configPayload = {
+        ...DEFAULT_COLLECTOR_CONFIG,
+        watch_folder: {
+          ...DEFAULT_COLLECTOR_CONFIG.watch_folder,
+          enabled: values.watch_enabled,
+          poll_interval_seconds: values.watch_poll_interval_seconds,
+          allowed_scanners: values.allowed_scanners,
+        },
+        local_connectors: parsedLocalConnectors,
+      };
+
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<CollectorRecord>(
+          `/api/v1/collectors/${collectorId}`,
+          {
+            method: 'PATCH',
+            json: {
+              name: values.name.trim(),
+              rate_limit_per_minute: values.rate_limit_per_minute,
+              mtls_cert_sha256: mtlsPin,
+              clear_mtls_pin: mtlsPin === null,
+              config: configPayload,
+            },
+          },
+        );
+        await refreshCollectors();
+        return updated;
+      }
+
+      const now = new Date().toISOString();
+      let updatedRecord: CollectorRecord | null = null;
+      setCollectors((prev) =>
+        prev.map((item) => {
+          if (item.id !== collectorId) return item;
+          updatedRecord = {
+            ...item,
+            name: values.name.trim(),
+            rate_limit_per_minute: values.rate_limit_per_minute,
+            mtls_required: Boolean(mtlsPin),
+            mtls_cert_sha256: mtlsPin,
+            config: configPayload,
+            config_version: item.config_version + 1,
+            updated_at: now,
+          };
+          return updatedRecord;
+        }),
+      );
+      if (!updatedRecord) throw new Error('Collector not found.');
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'collector.updated',
+        target_type: 'collector',
+        target_id: collectorId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { config_version: (updatedRecord as CollectorRecord).config_version },
+      });
+      return updatedRecord;
+    },
+    [apiClient, appendAudit, refreshCollectors, user],
+  );
+
+  const revokeCollector = useCallback(
+    async (collectorId: string): Promise<CollectorRecord> => {
+      if (!user) throw new Error('You must be signed in.');
+      if (user.role !== 'admin') {
+        throw new Error('Only administrators may revoke collectors.');
+      }
+
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const revoked = await apiClient.requestJson<CollectorRecord>(
+          `/api/v1/collectors/${collectorId}/revoke`,
+          { method: 'POST' },
+        );
+        await refreshCollectors();
+        return revoked;
+      }
+
+      const now = new Date().toISOString();
+      let revokedRecord: CollectorRecord | null = null;
+      const nextCollectors = collectors.map((item) => {
+        if (item.id !== collectorId) return item;
+        revokedRecord = {
+          ...item,
+          status: 'revoked',
+          is_offline: false,
+          offline_since: null,
+          offline_alerted_at: null,
+          revoked_at: now,
+          credential_id: null,
+          credential_expires_at: null,
+          enrollment_token_expires_at: null,
+          updated_at: now,
+        };
+        return revokedRecord;
+      });
+      if (!revokedRecord) throw new Error('Collector not found.');
+      setCollectors(nextCollectors);
+      setCollectorAlerts(computeOfflineCollectorAlerts(nextCollectors));
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'collector.revoked',
+        target_type: 'collector',
+        target_id: collectorId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { name: (revokedRecord as CollectorRecord).name },
+      });
+      return revokedRecord;
+    },
+    [apiClient, appendAudit, collectors, refreshCollectors, user],
+  );
+
+  const refreshIdentityData = useCallback(async () => {
+    if (isDemoMode || !apiBase || !user) return;
+    const [candRes, findRes, eventRes, prioRes] = await Promise.allSettled([
+      apiClient.requestJson<{
+        items: Array<{
+          id: string;
+          tenant_id: string;
+          source_asset_id: string;
+          target_asset_id: string;
+          source_asset: {
+            id: string;
+            name: string;
+            hostname: string | null;
+            ip: string | null;
+            environment: string;
+            owner_group_id: string;
+            identifiers: AssetIdentifierItem[];
+          } | null;
+          target_asset: {
+            id: string;
+            name: string;
+            hostname: string | null;
+            ip: string | null;
+            environment: string;
+            owner_group_id: string;
+            identifiers: AssetIdentifierItem[];
+          } | null;
+          match_kind: string;
+          match_value: string;
+          confidence_tier: AssetMatchCandidateRecord['confidence_tier'];
+          confidence_score: number;
+          status: AssetMatchCandidateRecord['status'];
+          reason: string;
+          detected_source: string;
+          resolved_by_user_id: string | null;
+          resolved_at: string | null;
+          created_at: string;
+          updated_at: string;
+        }>;
+      }>('/api/v1/identity/match-candidates?limit=100', { method: 'GET' }),
+      apiClient.requestJson<{ items: DeduplicatedFindingRecord[] }>(
+        '/api/v1/identity/findings?limit=200',
+        { method: 'GET' },
+      ),
+      apiClient.requestJson<
+        Array<{
+          id: string;
+          tenant_id: string;
+          action: 'merge' | 'split';
+          primary_asset_id: string;
+          secondary_asset_id: string;
+          actor_user_id: string | null;
+          reason: string | null;
+          created_at: string;
+        }>
+      >('/api/v1/identity/merge-events?limit=100', { method: 'GET' }),
+      apiClient.requestJson<TenantSourcePriorityRecord>('/api/v1/identity/source-priority', {
+        method: 'GET',
+      }),
+    ]);
+
+    if (candRes.status === 'fulfilled') {
+      setMatchCandidates(
+        candRes.value.items
+          .filter((c) => c.source_asset && c.target_asset)
+          .map((c) => ({
+            id: c.id,
+            tenant_id: c.tenant_id,
+            source_asset: { ...c.source_asset!, type: 'host' },
+            target_asset: { ...c.target_asset!, type: 'host' },
+            confidence_tier: c.confidence_tier,
+            confidence_score: c.confidence_score,
+            match_reason: c.reason,
+            matched_identifiers: [
+              { kind: c.match_kind, value: c.match_value, source: c.detected_source },
+            ],
+            status: c.status,
+            resolution_note: null,
+            resolved_by_user_id: c.resolved_by_user_id,
+            resolved_at: c.resolved_at,
+            created_at: c.created_at,
+            updated_at: c.updated_at,
+          })),
+      );
+    }
+    if (findRes.status === 'fulfilled') {
+      setDeduplicatedFindings(findRes.value.items);
+    }
+    if (eventRes.status === 'fulfilled') {
+      setMergeEvents(
+        eventRes.value.map((ev) => ({
+          id: ev.id,
+          tenant_id: ev.tenant_id,
+          action: ev.action,
+          source_asset_id: ev.secondary_asset_id,
+          target_asset_id: ev.primary_asset_id,
+          performed_by_user_id: ev.actor_user_id,
+          performed_by_email: null,
+          reason: ev.reason,
+          details: {},
+          created_at: ev.created_at,
+        })),
+      );
+    }
+    if (prioRes.status === 'fulfilled') {
+      setSourcePriority(prioRes.value);
+    }
+  }, [apiBase, apiClient, isDemoMode, user]);
+
+  const loadAssetIdentifiers = useCallback(
+    async (assetId: string): Promise<AssetIdentifierItem[]> => {
+      if (!isDemoMode && apiBase) {
+        const items = await apiClient.requestJson<AssetIdentifierItem[]>(
+          `/api/v1/identity/assets/${encodeURIComponent(assetId)}/identifiers`,
+          { method: 'GET' },
+        );
+        setAssetIdentifiers((prev) => [
+          ...prev.filter((i) => i.asset_id !== assetId),
+          ...items,
+        ]);
+        return items;
+      }
+      return assetIdentifiers.filter((i) => i.asset_id === assetId);
+    },
+    [apiBase, apiClient, assetIdentifiers, isDemoMode],
+  );
+
+  const mergeAssets = useCallback(
+    async (input: {
+      source_asset_ids: string[];
+      target_asset_id: string;
+      reason?: string;
+    }): Promise<{ findings_merged: number; identifiers_moved: number }> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canMutateAssets(user.role)) {
+        throw new Error('Only administrators and security analysts can merge assets.');
+      }
+
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<{
+          findings_consolidated: number;
+          identifiers_moved: number;
+        }>('/api/v1/identity/assets/merge', {
+          method: 'POST',
+          body: JSON.stringify(input),
+        });
+        await refreshIdentityData();
+        return {
+          findings_merged: res.findings_consolidated,
+          identifiers_moved: res.identifiers_moved,
+        };
+      }
+
+      const target = assets.find((a) => a.id === input.target_asset_id && !a.deleted_at);
+      if (!target) throw new Error('Target asset was not found.');
+      const sourceIds = new Set(input.source_asset_ids.filter((id) => id !== target.id));
+      if (sourceIds.size === 0) throw new Error('Select at least one source asset to merge.');
+
+      const now = new Date().toISOString();
+      let identifiersMoved = 0;
+      setAssetIdentifiers((prev) =>
+        prev.map((ident) => {
+          if (sourceIds.has(ident.asset_id)) {
+            identifiersMoved += 1;
+            return { ...ident, asset_id: target.id, updated_at: now };
+          }
+          return ident;
+        }),
+      );
+
+      let findingsMerged = 0;
+      setDeduplicatedFindings((prev) => {
+        const byVuln = new Map<string, DeduplicatedFindingRecord>();
+        const untouched: DeduplicatedFindingRecord[] = [];
+        for (const f of prev) {
+          if (f.asset_id === target.id || sourceIds.has(f.asset_id)) {
+            const existing = byVuln.get(f.vulnerability_id);
+            if (!existing) {
+              byVuln.set(f.vulnerability_id, {
+                ...f,
+                asset_id: target.id,
+                asset_name: target.name,
+              });
+            } else {
+              findingsMerged += 1;
+              const mergedSources = [...existing.sources];
+              for (const s of f.sources) {
+                if (
+                  !mergedSources.some(
+                    (e) => e.source === s.source && e.source_finding_id === s.source_finding_id,
+                  )
+                ) {
+                  mergedSources.push({ ...s, finding_id: existing.id });
+                }
+              }
+              const rec = reconcileFindingSourcesClient(mergedSources, sourcePriority.source_order);
+              byVuln.set(f.vulnerability_id, {
+                ...existing,
+                asset_id: target.id,
+                asset_name: target.name,
+                sources: mergedSources,
+                status: rec.status,
+                severity: rec.severity,
+                winning_source: rec.winning_source,
+                seen_sources: rec.seen_sources,
+                seen_by_label: rec.seen_by_label,
+                has_source_conflict: rec.has_source_conflict,
+                conflict_summary: rec.conflict_summary,
+              });
+            }
+          } else {
+            untouched.push(f);
+          }
+        }
+        return [...byVuln.values(), ...untouched];
+      });
+
+      setAssets((prev) =>
+        prev.map((a) => (sourceIds.has(a.id) ? { ...a, deleted_at: now, updated_at: now } : a)),
+      );
+      setMatchCandidates((prev) =>
+        prev.map((mc) =>
+          mc.status === 'pending' &&
+          (sourceIds.has(mc.source_asset.id) || sourceIds.has(mc.target_asset.id))
+            ? {
+                ...mc,
+                status: 'merged',
+                resolution_note: input.reason ?? 'Merged manually',
+                resolved_by_user_id: user.id,
+                resolved_at: now,
+                updated_at: now,
+              }
+            : mc,
+        ),
+      );
+
+      const newEvents: AssetMergeEventRecord[] = Array.from(sourceIds).map((srcId) => {
+        const srcAsset = assets.find((a) => a.id === srcId);
+        return {
+          id: `me-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          tenant_id: user.organization_id,
+          action: 'merge',
+          source_asset_id: srcId,
+          target_asset_id: target.id,
+          performed_by_user_id: user.id,
+          performed_by_email: user.email,
+          reason: input.reason ?? null,
+          details: {
+            source_asset_name: srcAsset?.name ?? srcId,
+            target_asset_name: target.name,
+            identifiers_moved: identifiersMoved,
+            findings_merged: findingsMerged,
+          },
+          created_at: now,
+        };
+      });
+      setMergeEvents((prev) => [...newEvents, ...prev]);
+
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'asset.merged',
+        target_type: 'asset',
+        target_id: target.id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          source_asset_ids: Array.from(sourceIds),
+          target_asset_id: target.id,
+          reason: input.reason ?? null,
+        },
+      });
+      return { findings_merged: findingsMerged, identifiers_moved: identifiersMoved };
+    },
+    [apiBase, apiClient, appendAudit, assets, isDemoMode, refreshIdentityData, sourcePriority.source_order, user],
+  );
+
+  const resolveMatchCandidate = useCallback(
+    async (
+      candidateId: string,
+      action: 'merge' | 'dismiss',
+      note?: string,
+    ): Promise<AssetMatchCandidateRecord> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canMutateAssets(user.role)) {
+        throw new Error('Only administrators and security analysts can resolve match candidates.');
+      }
+
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<AssetMatchCandidateRecord>(
+          `/api/v1/identity/match-candidates/${encodeURIComponent(candidateId)}/resolve`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              action: action === 'merge' ? 'approve_merge' : 'dismiss',
+              reason: note || null,
+            }),
+          },
+        );
+        await refreshIdentityData();
+        return res;
+      }
+
+      const candidate = matchCandidates.find((c) => c.id === candidateId);
+      if (!candidate) throw new Error('Match candidate not found.');
+
+      if (action === 'merge') {
+        await mergeAssets({
+          source_asset_ids: [candidate.source_asset.id],
+          target_asset_id: candidate.target_asset.id,
+          reason: note || `Approved match candidate (${candidate.confidence_tier})`,
+        });
+      }
+
+      const now = new Date().toISOString();
+      const updated: AssetMatchCandidateRecord = {
+        ...candidate,
+        status: action === 'merge' ? 'merged' : 'dismissed',
+        resolution_note: note ?? null,
+        resolved_by_user_id: user.id,
+        resolved_at: now,
+        updated_at: now,
+      };
+      setMatchCandidates((prev) => prev.map((c) => (c.id === candidateId ? updated : c)));
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'asset.match_candidate_resolved',
+        target_type: 'asset_match_candidate',
+        target_id: candidateId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { action, note: note ?? null },
+      });
+      return updated;
+    },
+    [apiBase, apiClient, appendAudit, isDemoMode, matchCandidates, mergeAssets, refreshIdentityData, user],
+  );
+
+  const splitAsset = useCallback(
+    async (
+      assetId: string,
+      input: {
+        new_asset_name: string;
+        identifier_ids: string[];
+        sources_to_move: string[];
+        reason?: string;
+      },
+    ): Promise<{ new_asset_id: string; identifiers_moved: number }> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canMutateAssets(user.role)) {
+        throw new Error('Only administrators and security analysts can split assets.');
+      }
+
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<{
+          new_asset_id: string;
+          identifiers_moved: number;
+        }>(`/api/v1/identity/assets/${encodeURIComponent(assetId)}/split`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        });
+        await refreshIdentityData();
+        return {
+          new_asset_id: res.new_asset_id,
+          identifiers_moved: res.identifiers_moved,
+        };
+      }
+
+      const sourceAsset = assets.find((a) => a.id === assetId && !a.deleted_at);
+      if (!sourceAsset) throw new Error('Source asset was not found.');
+      const trimmedName = input.new_asset_name.trim();
+      if (!trimmedName) throw new Error('New asset name is required.');
+
+      const now = new Date().toISOString();
+      const newAssetId = `33333333-3333-4333-8333-${Date.now().toString(16).slice(-12).padStart(12, '0')}`;
+      const movedIdSet = new Set(input.identifier_ids);
+      const movedSourceSet = new Set(input.sources_to_move.map((s) => s.toLowerCase()));
+
+      let movedCount = 0;
+      let newHostname: string | null = null;
+      let newIp: string | null = null;
+      setAssetIdentifiers((prev) =>
+        prev.map((ident) => {
+          if (ident.asset_id === assetId && movedIdSet.has(ident.id)) {
+            movedCount += 1;
+            if ((ident.kind === 'fqdn' || ident.kind === 'hostname') && !newHostname) {
+              newHostname = ident.value;
+            }
+            if (ident.kind === 'ip' && !newIp) {
+              newIp = ident.value;
+            }
+            return { ...ident, asset_id: newAssetId, updated_at: now };
+          }
+          return ident;
+        }),
+      );
+
+      const newAsset: AssetRecord = {
+        ...sourceAsset,
+        id: newAssetId,
+        name: trimmedName,
+        hostname: newHostname,
+        ip: newIp,
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      };
+      setAssets((prev) => [newAsset, ...prev]);
+
+      if (movedSourceSet.size > 0) {
+        setDeduplicatedFindings((prev) => {
+          const nextList: DeduplicatedFindingRecord[] = [];
+          for (const finding of prev) {
+            if (finding.asset_id !== assetId) {
+              nextList.push(finding);
+              continue;
+            }
+            const moved = finding.sources.filter((s) => movedSourceSet.has(s.source.toLowerCase()));
+            const remaining = finding.sources.filter(
+              (s) => !movedSourceSet.has(s.source.toLowerCase()),
+            );
+            if (moved.length === 0) {
+              nextList.push(finding);
+              continue;
+            }
+            if (remaining.length > 0) {
+              const recRem = reconcileFindingSourcesClient(remaining, sourcePriority.source_order);
+              nextList.push({
+                ...finding,
+                sources: remaining,
+                status: recRem.status,
+                severity: recRem.severity,
+                winning_source: recRem.winning_source,
+                seen_sources: recRem.seen_sources,
+                seen_by_label: recRem.seen_by_label,
+                has_source_conflict: recRem.has_source_conflict,
+                conflict_summary: recRem.conflict_summary,
+              });
+            }
+            const newFindingId = `f-split-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+            const recMoved = reconcileFindingSourcesClient(moved, sourcePriority.source_order);
+            nextList.push({
+              ...finding,
+              id: newFindingId,
+              asset_id: newAssetId,
+              asset_name: trimmedName,
+              sources: moved.map((s) => ({ ...s, finding_id: newFindingId })),
+              status: recMoved.status,
+              severity: recMoved.severity,
+              winning_source: recMoved.winning_source,
+              seen_sources: recMoved.seen_sources,
+              seen_by_label: recMoved.seen_by_label,
+              has_source_conflict: recMoved.has_source_conflict,
+              conflict_summary: recMoved.conflict_summary,
+            });
+          }
+          return nextList;
+        });
+      }
+
+      const event: AssetMergeEventRecord = {
+        id: `me-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        tenant_id: user.organization_id,
+        action: 'split',
+        source_asset_id: assetId,
+        target_asset_id: newAssetId,
+        performed_by_user_id: user.id,
+        performed_by_email: user.email,
+        reason: input.reason ?? null,
+        details: {
+          source_asset_name: sourceAsset.name,
+          new_asset_name: trimmedName,
+          identifiers_moved: movedCount,
+          sources_moved: Array.from(movedSourceSet),
+        },
+        created_at: now,
+      };
+      setMergeEvents((prev) => [event, ...prev]);
+
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'asset.split',
+        target_type: 'asset',
+        target_id: assetId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          new_asset_id: newAssetId,
+          new_asset_name: trimmedName,
+          identifiers_moved: movedCount,
+          sources_moved: Array.from(movedSourceSet),
+        },
+      });
+      return { new_asset_id: newAssetId, identifiers_moved: movedCount };
+    },
+    [apiBase, apiClient, appendAudit, assets, isDemoMode, refreshIdentityData, sourcePriority.source_order, user],
+  );
+
+  const updateSourcePriority = useCallback(
+    async (sourceOrder: string[]): Promise<TenantSourcePriorityRecord> => {
+      if (!user) throw new Error('Authentication required.');
+      if (user.role !== 'admin') {
+        throw new Error('Only tenant administrators can update source priority.');
+      }
+
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<TenantSourcePriorityRecord>(
+          '/api/v1/identity/source-priority',
+          {
+            method: 'PUT',
+            body: JSON.stringify({ source_order: sourceOrder }),
+          },
+        );
+        setSourcePriority(res);
+        await refreshIdentityData();
+        return res;
+      }
+
+      const now = new Date().toISOString();
+      const updated: TenantSourcePriorityRecord = {
+        tenant_id: user.organization_id,
+        source_order: [...sourceOrder],
+        updated_by_user_id: user.id,
+        updated_at: now,
+      };
+      setSourcePriority(updated);
+      setDeduplicatedFindings((prev) =>
+        prev.map((f) => {
+          const rec = reconcileFindingSourcesClient(f.sources, sourceOrder);
+          return {
+            ...f,
+            status: rec.status,
+            severity: rec.severity,
+            winning_source: rec.winning_source,
+            seen_sources: rec.seen_sources,
+            seen_by_label: rec.seen_by_label,
+            has_source_conflict: rec.has_source_conflict,
+            conflict_summary: rec.conflict_summary,
+          };
+        }),
+      );
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'tenant.source_priority_updated',
+        target_type: 'tenant_source_priority',
+        target_id: user.organization_id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { source_order: sourceOrder },
+      });
+      return updated;
+    },
+    [apiBase, apiClient, appendAudit, isDemoMode, refreshIdentityData, user],
+  );
+
+  const buildDemoVulnerabilityDetail = useCallback(
+    (seed: DemoVulnerabilitySeed): VulnerabilityDetail => {
+      const assetsById = new Map(assets.map((a) => [a.id, a]));
+      const nowMs = Date.now();
+      const canSeeAll = !user || user.role === 'admin' || user.role === 'auditor';
+      const userTeams = new Set(user?.team_ids ?? []);
+
+      const affectedFindings: VulnerabilityAffectedFinding[] = [];
+      for (const f of seed.findings) {
+        const asset = assetsById.get(f.asset_id);
+        if (!asset || asset.deleted_at) continue;
+        if (!canSeeAll && !userTeams.has(asset.owner_team_id)) continue;
+
+        const breakdown = computeRiskScoreClient(
+          {
+            cvss_score: seed.cvss_score,
+            epss_score: seed.epss_score,
+            epss_percentile: seed.epss_percentile,
+            is_kev: seed.is_kev,
+            kev_due_date: seed.kev_due_date,
+            vendor_scores: f.vendor_scores,
+            asset_criticality: asset.criticality,
+            internet_exposed: asset.internet_exposed,
+          },
+          riskScoringConfig,
+        );
+        const slaDue = computeSlaDueClient({
+          risk_score: breakdown.score,
+          first_seen_at: f.first_seen_at,
+          status: f.status,
+          is_kev: seed.is_kev,
+          kev_due_date: seed.kev_due_date,
+          policy: riskScoringConfig,
+        });
+        const slaOverdue = Boolean(slaDue && Date.parse(slaDue) < nowMs);
+        affectedFindings.push({
+          finding_id: f.finding_id,
+          asset_id: asset.id,
+          asset_name: asset.name,
+          asset_environment: asset.environment,
+          asset_criticality: asset.criticality,
+          internet_exposed: asset.internet_exposed,
+          owner_group_id: asset.owner_team_id,
+          status: f.status,
+          severity: f.severity,
+          risk_score: breakdown.score,
+          risk_tier: breakdown.tier,
+          risk_breakdown: breakdown,
+          sla_due: slaDue,
+          sla_overdue: slaOverdue,
+          seen_sources: f.seen_sources,
+          seen_by_label: f.seen_by_label,
+          has_source_conflict: f.has_source_conflict,
+          conflict_summary: f.conflict_summary,
+          first_seen_at: f.first_seen_at,
+          last_seen_at: f.last_seen_at,
+        });
+      }
+
+      affectedFindings.sort((a, b) => b.risk_score - a.risk_score);
+      const maxScore = affectedFindings.length > 0 ? affectedFindings[0].risk_score : 0;
+
+      return {
+        id: seed.id,
+        tenant_id: seed.tenant_id,
+        external_id: seed.external_id,
+        cve_id: seed.cve_id,
+        title: seed.title,
+        description: seed.description,
+        severity: seed.severity,
+        cvss_score: seed.cvss_score,
+        cvss_vector: seed.cvss_vector,
+        cwe: seed.cwe,
+        epss_score: seed.epss_score,
+        epss_percentile: seed.epss_percentile,
+        is_kev: seed.is_kev,
+        kev_due_date: seed.kev_due_date,
+        kev_date_added: seed.kev_date_added,
+        kev_ransomware_use: seed.kev_ransomware_use,
+        nvd_published_at: seed.nvd_published_at,
+        nvd_last_modified_at: seed.nvd_last_modified_at,
+        enriched_at: seed.enriched_at,
+        remediation: seed.remediation,
+        references: seed.references,
+        max_risk_score: maxScore,
+        max_risk_tier: riskTierForScore(maxScore),
+        affected_findings: affectedFindings,
+        scoring_config: riskScoringConfig,
+      };
+    },
+    [assets, riskScoringConfig, user],
+  );
+
+  const demoVulnerabilities = useMemo<VulnerabilityCatalogItem[]>(() => {
+    if (!isDemoMode) return [];
+    const items: VulnerabilityCatalogItem[] = [];
+    for (const seed of demoVulnerabilitySeeds) {
+      const detail = buildDemoVulnerabilityDetail(seed);
+      const openFindings = detail.affected_findings.filter(
+        (f) => f.status !== 'fixed' && f.status !== 'false_positive' && f.status !== 'accepted_risk',
+      );
+      const slaDates = openFindings
+        .map((f) => f.sla_due)
+        .filter((d): d is string => Boolean(d))
+        .sort();
+      items.push({
+        id: seed.id,
+        tenant_id: seed.tenant_id,
+        external_id: seed.external_id,
+        cve_id: seed.cve_id,
+        title: seed.title,
+        severity: seed.severity,
+        cvss_score: seed.cvss_score,
+        cvss_vector: seed.cvss_vector,
+        cwe: seed.cwe,
+        epss_score: seed.epss_score,
+        epss_percentile: seed.epss_percentile,
+        is_kev: seed.is_kev,
+        kev_due_date: seed.kev_due_date,
+        affected_findings_count: detail.affected_findings.length,
+        open_findings_count: openFindings.length,
+        max_risk_score: detail.max_risk_score,
+        max_risk_tier: detail.max_risk_tier,
+        earliest_sla_due: slaDates[0] ?? null,
+        enriched_at: seed.enriched_at,
+        updated_at: seed.updated_at,
+      });
+    }
+    items.sort((a, b) => b.max_risk_score - a.max_risk_score);
+    return items;
+  }, [buildDemoVulnerabilityDetail, demoVulnerabilitySeeds, isDemoMode]);
+
+  const vulnerabilities = isDemoMode ? demoVulnerabilities : liveVulnerabilities;
+
+  const refreshVulnerabilities = useCallback(async () => {
+    if (isDemoMode || !apiBase || !user) return;
+    const [catalogRes, cfgRes, feedRes] = await Promise.allSettled([
+      apiClient.requestJson<{ items: VulnerabilityCatalogItem[] }>(
+        '/api/v1/vulnerabilities?limit=100',
+        { method: 'GET' },
+      ),
+      apiClient.requestJson<TenantRiskScoringConfig>(
+        '/api/v1/vulnerabilities/risk-scoring/config',
+        { method: 'GET' },
+      ),
+      apiClient.requestJson<EnrichmentFeedState[]>(
+        '/api/v1/vulnerabilities/enrichment/status',
+        { method: 'GET' },
+      ),
+    ]);
+    if (catalogRes.status === 'fulfilled') {
+      setLiveVulnerabilities(catalogRes.value.items);
+    }
+    if (cfgRes.status === 'fulfilled') {
+      setRiskScoringConfig(cfgRes.value);
+    }
+    if (feedRes.status === 'fulfilled') {
+      setEnrichmentStatuses(feedRes.value);
+    }
+  }, [apiBase, apiClient, isDemoMode, user]);
+
+  const loadVulnerabilityDetail = useCallback(
+    async (vulnerabilityId: string): Promise<VulnerabilityDetail> => {
+      if (!isDemoMode && apiBase) {
+        return apiClient.requestJson<VulnerabilityDetail>(
+          `/api/v1/vulnerabilities/${encodeURIComponent(vulnerabilityId)}`,
+          { method: 'GET' },
+        );
+      }
+      const seed = demoVulnerabilitySeeds.find((item) => item.id === vulnerabilityId);
+      if (!seed) {
+        throw new Error('Vulnerability record was not found.');
+      }
+      return buildDemoVulnerabilityDetail(seed);
+    },
+    [apiBase, apiClient, buildDemoVulnerabilityDetail, demoVulnerabilitySeeds, isDemoMode],
+  );
+
+  const updateRiskScoringConfig = useCallback(
+    async (payload: TenantRiskScoringConfigUpdate): Promise<TenantRiskScoringConfig> => {
+      if (!user) throw new Error('Authentication required.');
+      if (user.role !== 'admin') {
+        throw new Error('Only tenant administrators may modify risk scoring weights.');
+      }
+      const validationErr = validateRiskScoringConfig(payload);
+      if (validationErr) {
+        throw new Error(validationErr);
+      }
+
+      if (!isDemoMode && apiBase) {
+        const updated = await apiClient.requestJson<TenantRiskScoringConfig>(
+          '/api/v1/vulnerabilities/risk-scoring/config',
+          {
+            method: 'PUT',
+            json: payload,
+          },
+        );
+        setRiskScoringConfig(updated);
+        await refreshVulnerabilities().catch(() => undefined);
+        return updated;
+      }
+
+      const now = new Date().toISOString();
+      const totalFindings = demoVulnerabilitySeeds.reduce(
+        (acc, seed) => acc + seed.findings.length,
+        0,
+      );
+      const updated: TenantRiskScoringConfig = {
+        tenant_id: user.organization_id,
+        ...payload,
+        is_custom: true,
+        updated_at: now,
+        recomputed_findings_count: totalFindings,
+      };
+      setRiskScoringConfig(updated);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'risk_scoring.config_updated',
+        target_type: 'tenant_risk_scoring_config',
+        target_id: user.organization_id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          cvss_weight: payload.cvss_weight,
+          epss_weight: payload.epss_weight,
+          kev_weight: payload.kev_weight,
+          vendor_score_weight: payload.vendor_score_weight,
+          asset_criticality_weight: payload.asset_criticality_weight,
+          internet_exposure_weight: payload.internet_exposure_weight,
+          recomputed_findings_count: totalFindings,
+        },
+      });
+      return updated;
+    },
+    [apiBase, apiClient, appendAudit, demoVulnerabilitySeeds, isDemoMode, refreshVulnerabilities, user],
+  );
+
+  const triggerEnrichmentSync = useCallback(
+    async (feeds?: EnrichmentFeed[]): Promise<EnrichmentSyncStepResult[]> => {
+      if (!user) throw new Error('Authentication required.');
+      if (user.role !== 'admin') {
+        throw new Error('Only tenant administrators may trigger threat-intelligence enrichment.');
+      }
+
+      if (!isDemoMode && apiBase) {
+        const results = await apiClient.requestJson<EnrichmentSyncStepResult[]>(
+          '/api/v1/vulnerabilities/enrichment/sync',
+          {
+            method: 'POST',
+            json: { feeds: feeds ?? null, force: true },
+          },
+        );
+        await refreshVulnerabilities().catch(() => undefined);
+        return results;
+      }
+
+      const now = new Date().toISOString();
+      const selectedFeeds: EnrichmentFeed[] = feeds && feeds.length > 0 ? feeds : ['cisa_kev', 'epss', 'nvd'];
+      const findingCount = demoVulnerabilitySeeds.reduce((acc, s) => acc + s.findings.length, 0);
+
+      setEnrichmentStatuses((prev) =>
+        prev.map((feed) =>
+          selectedFeeds.includes(feed.feed_name)
+            ? {
+                ...feed,
+                status: 'completed',
+                last_sync_at: now,
+                last_success_at: now,
+                consecutive_failures: 0,
+                last_error: null,
+                findings_recomputed: findingCount,
+              }
+            : feed,
+        ),
+      );
+
+      setDemoVulnerabilitySeeds((prev) =>
+        prev.map((seed) => ({ ...seed, enriched_at: now, updated_at: now })),
+      );
+
+      const results: EnrichmentSyncStepResult[] = selectedFeeds.map((feedName) => ({
+        feed_name: feedName,
+        status: 'completed',
+        skipped_locked: false,
+        not_modified: false,
+        cves_enriched: demoVulnerabilitySeeds.length,
+        vulnerabilities_updated: demoVulnerabilitySeeds.length,
+        findings_recomputed: findingCount,
+        error_summary: null,
+        last_sync_at: now,
+      }));
+
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'enrichment.sync_triggered',
+        target_type: 'enrichment_feed',
+        target_id: selectedFeeds.join(','),
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { feeds: selectedFeeds, findings_recomputed: findingCount },
+      });
+      return results;
+    },
+    [apiBase, apiClient, appendAudit, demoVulnerabilitySeeds, isDemoMode, refreshVulnerabilities, user],
+  );
+
   const recordPermissionDenial = useCallback(
     (routeId: string, requiredRoles: readonly Role[]) => {
       if (!user) return;
@@ -1720,8 +3196,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       scans,
       findings,
       connectors,
+      connectorAlerts,
       connectorDescriptors,
+      mappingTemplates,
       syncRuns,
+      collectors,
+      collectorAlerts,
+      assetIdentifiers,
+      matchCandidates,
+      mergeEvents,
+      deduplicatedFindings,
+      sourcePriority,
+      vulnerabilities,
+      riskScoringConfig,
+      enrichmentStatuses,
       auditLogs,
       demoAccounts,
       login,
@@ -1740,54 +3228,110 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       importAssetsCsv,
       uploadAndIngestScan,
       refreshConnectors,
+      refreshConnectorAlerts,
+      acknowledgeConnectorAlert,
+      refreshMappingTemplates,
+      previewGenericMapping,
+      createMappingTemplate,
+      exportMappingTemplate,
+      importMappingTemplate,
+      deleteMappingTemplate,
       loadConnectorRuns,
       createConnector,
       updateConnector,
       testConnector,
       toggleConnectorStatus,
       triggerConnectorSync,
+      refreshCollectors,
+      createCollector,
+      updateCollector,
+      revokeCollector,
+      refreshIdentityData,
+      loadAssetIdentifiers,
+      resolveMatchCandidate,
+      mergeAssets,
+      splitAsset,
+      updateSourcePriority,
+      refreshVulnerabilities,
+      loadVulnerabilityDetail,
+      updateRiskScoringConfig,
+      triggerEnrichmentSync,
       recordPermissionDenial,
     }),
     [
       accessToken,
+      acknowledgeConnectorAlert,
+      assetIdentifiers,
       assets,
       auditLogs,
       authMode,
       cancelMfa,
+      collectorAlerts,
+      collectors,
       confirmMfaEnrollment,
+      connectorAlerts,
       connectorDescriptors,
       connectors,
       createAsset,
+      createCollector,
       createConnector,
+      createMappingTemplate,
       createUser,
+      deduplicatedFindings,
+      deleteMappingTemplate,
       demoAccounts,
+      enrichmentStatuses,
       enrollMfa,
+      exportMappingTemplate,
       findings,
       importAssetsCsv,
+      importMappingTemplate,
       isBootstrapping,
+      loadAssetIdentifiers,
       loadConnectorRuns,
+      loadVulnerabilityDetail,
       login,
       logout,
+      mappingTemplates,
+      matchCandidates,
+      mergeAssets,
+      mergeEvents,
       pendingMfa,
+      previewGenericMapping,
       recordPermissionDenial,
       refreshAccessToken,
+      refreshCollectors,
+      refreshConnectorAlerts,
       refreshConnectors,
+      refreshIdentityData,
+      refreshMappingTemplates,
+      refreshVulnerabilities,
+      resolveMatchCandidate,
+      revokeCollector,
+      riskScoringConfig,
       scans,
       softDeleteAsset,
+      sourcePriority,
+      splitAsset,
       syncRuns,
       teams,
       tenant,
       testConnector,
       toggleConnectorStatus,
       triggerConnectorSync,
+      triggerEnrichmentSync,
       updateAsset,
+      updateCollector,
       updateConnector,
+      updateRiskScoringConfig,
+      updateSourcePriority,
       updateUserRole,
       updateUserStatus,
       uploadAndIngestScan,
       user,
       users,
       verifyMfa,
+      vulnerabilities,
     ],
   );
 

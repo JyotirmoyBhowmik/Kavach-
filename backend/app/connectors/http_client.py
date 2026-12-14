@@ -100,6 +100,22 @@ def _parse_hhmmss_seconds(header_value: str | None) -> float | None:
         return None
 
 
+def _parse_crowdstrike_retry_after(header_value: str | None) -> float | None:
+    """Parse CrowdStrike ``X-RateLimit-RetryAfter`` (Unix epoch seconds or delta seconds)."""
+    if not header_value:
+        return None
+    stripped = header_value.strip()
+    if not stripped:
+        return None
+    try:
+        numeric = float(stripped)
+    except ValueError:
+        return None
+    if numeric > 1_000_000_000:
+        return max(0.0, numeric - time.time())
+    return max(0.0, numeric)
+
+
 def validate_outbound_url(
     url: str,
     *,
@@ -261,6 +277,10 @@ class SafeVendorHttpClient:
 
                 if response.status_code in RETRYABLE_STATUS_CODES and attempt < self._max_retries:
                     retry_after = _parse_retry_after_seconds(response.headers.get("Retry-After"))
+                    if retry_after is None:
+                        retry_after = _parse_crowdstrike_retry_after(
+                            response.headers.get("X-RateLimit-RetryAfter")
+                        )
                     if retry_after is None:
                         retry_after = _parse_hhmmss_seconds(
                             response.headers.get("x-ms-user-quota-resets-after")

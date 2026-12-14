@@ -13,7 +13,9 @@ from app.core.pagination import decode_cursor
 from app.models.asset import Asset
 from app.models.connector import (
     AssetIdentifier,
+    AssetIdentifierKind,
     Connector,
+    ConnectorMappingTemplate,
     ConnectorStatus,
     FindingSource,
     FindingSourceState,
@@ -22,6 +24,16 @@ from app.models.connector import (
 )
 from app.models.scan import Finding, FindingStatus, Vulnerability
 from app.repositories.base import TenantScopedRepository
+from app.repositories.enrichment_repository import EnrichmentRepository
+from app.repositories.identity_repository import IdentityRepository
+from app.services.identity_engine import (
+    IncomingAssetProfile,
+    SourceObservation,
+    canonical_vulnerability_external_id,
+    evaluate_asset_match,
+    extract_canonical_cve,
+    reconcile_finding_sources,
+)
 
 
 class ConnectorRepository(TenantScopedRepository):
@@ -273,50 +285,54 @@ class ConnectorRepository(TenantScopedRepository):
     ) -> Asset:
         """Correlate an incoming asset by asset_identifiers first, then name/hostname/IP, else create."""
         tid = self._require_tenant_id(tenant_id)
-        matched: Asset | None = None
+        identity_repo = IdentityRepository(self._session)
 
-        if normalized_asset.identifiers:
-            id_pairs = [
+        # Build full identifier list including explicit hostname/ip/fqdn fields
+        enriched_identifiers: list[NormalizedAssetIdentifier] = list(normalized_asset.identifiers)
+        seen_id_pairs = {
+            (ident.kind.value, ident.value.strip().lower())
+            for ident in enriched_identifiers
+            if ident.value and ident.value.strip()
+        }
+        if normalized_asset.hostname and normalized_asset.hostname.strip():
+            hval = normalized_asset.hostname.strip()
+            if ("hostname", hval.lower()) not in seen_id_pairs:
+                enriched_identifiers.append(
+                    NormalizedAssetIdentifier(kind=AssetIdentifierKind.HOSTNAME, value=hval)
+                )
+                seen_id_pairs.add(("hostname", hval.lower()))
+            if "." in hval and ("fqdn", hval.lower()) not in seen_id_pairs:
+                enriched_identifiers.append(
+                    NormalizedAssetIdentifier(kind=AssetIdentifierKind.FQDN, value=hval)
+                )
+                seen_id_pairs.add(("fqdn", hval.lower()))
+        if normalized_asset.ip_address and normalized_asset.ip_address.strip():
+            ipval = normalized_asset.ip_address.strip()
+            if ("ip", ipval.lower()) not in seen_id_pairs:
+                enriched_identifiers.append(
+                    NormalizedAssetIdentifier(kind=AssetIdentifierKind.IP, value=ipval)
+                )
+                seen_id_pairs.add(("ip", ipval.lower()))
+
+        incoming_profile = IncomingAssetProfile(
+            name=normalized_asset.name.strip()[:160],
+            source=source,
+            hostname=normalized_asset.hostname.strip() if normalized_asset.hostname else None,
+            ip=normalized_asset.ip_address.strip() if normalized_asset.ip_address else None,
+            identifiers=tuple(
                 (ident.kind.value, ident.value.strip())
-                for ident in normalized_asset.identifiers
-                if ident.value.strip()
-            ]
-            if id_pairs:
-                ident_stmt = (
-                    self._scoped_select(AssetIdentifier, tid)
-                    .where(
-                        or_(
-                            *[
-                                and_(AssetIdentifier.kind == k, AssetIdentifier.value == v)
-                                for k, v in id_pairs
-                            ]
-                        )
-                    )
-                    .limit(1)
-                )
-                matched_ident = (await self._session.execute(ident_stmt)).scalar_one_or_none()
-                if matched_ident is not None:
-                    asset_stmt = self._scoped_select(Asset, tid).where(
-                        Asset.id == matched_ident.asset_id,
-                        Asset.deleted_at.is_(None),
-                    )
-                    matched = (await self._session.execute(asset_stmt)).scalar_one_or_none()
+                for ident in enriched_identifiers
+                if ident.value and ident.value.strip()
+            ),
+        )
+        existing_profiles = await identity_repo.list_active_asset_profiles(tenant_id=tid)
+        decision = evaluate_asset_match(incoming_profile, existing_profiles)
 
-        if matched is None:
-            predicates: list[Any] = [
-                func.lower(Asset.name) == normalized_asset.name.strip().lower()
-            ]
-            if normalized_asset.hostname:
-                predicates.append(
-                    func.lower(Asset.hostname) == normalized_asset.hostname.strip().lower()
-                )
-            if normalized_asset.ip_address:
-                predicates.append(Asset.ip == normalized_asset.ip_address.strip())
-
-            asset_stmt = (
-                self._scoped_select(Asset, tid)
-                .where(Asset.deleted_at.is_(None), or_(*predicates))
-                .limit(1)
+        matched: Asset | None = None
+        if decision.auto_merge and decision.matched_asset_id is not None:
+            asset_stmt = self._scoped_select(Asset, tid).where(
+                Asset.id == decision.matched_asset_id,
+                Asset.deleted_at.is_(None),
             )
             matched = (await self._session.execute(asset_stmt)).scalar_one_or_none()
 
@@ -333,10 +349,33 @@ class ConnectorRepository(TenantScopedRepository):
                 incoming_tags[cleaned_key] = cleaned_val
 
         if matched is None:
+            candidate_name = normalized_asset.name.strip()[:160] or "unnamed-asset"
+            name_clash_stmt = self._scoped_select(Asset, tid).where(
+                Asset.deleted_at.is_(None),
+                func.lower(Asset.name) == candidate_name.lower(),
+            )
+            name_clash = (await self._session.execute(name_clash_stmt)).scalar_one_or_none()
+            if name_clash is not None:
+                disambiguator = None
+                for ident in enriched_identifiers:
+                    if ident.kind in (
+                        AssetIdentifierKind.CLOUD_INSTANCE_ID,
+                        AssetIdentifierKind.AZURE_RESOURCE_ID,
+                        AssetIdentifierKind.TENABLE_ASSET_UUID,
+                        AssetIdentifierKind.CROWDSTRIKE_AID,
+                        AssetIdentifierKind.MDE_DEVICE_ID,
+                    ) and ident.value.strip():
+                        disambiguator = ident.value.strip().rsplit("/", 1)[-1][:24]
+                        break
+                if not disambiguator:
+                    disambiguator = f"{source}-{datetime.now(UTC).strftime('%H%M%S%f')[-6:]}"
+                suffix = f" ({disambiguator})"
+                candidate_name = f"{candidate_name[: 160 - len(suffix)]}{suffix}"
+
             matched = Asset(
                 tenant_id=tid,
                 owner_group_id=owner_group_id,
-                name=normalized_asset.name.strip()[:160],
+                name=candidate_name,
                 type=normalized_asset.asset_type.value,
                 environment=normalized_asset.environment.value,
                 ip=normalized_asset.ip_address.strip() if normalized_asset.ip_address else None,
@@ -346,6 +385,23 @@ class ConnectorRepository(TenantScopedRepository):
             )
             self._session.add(matched)
             await self._session.flush()
+
+            if (
+                decision.flagged_candidate_asset_id is not None
+                and decision.confidence_tier is not None
+            ):
+                await identity_repo.create_or_update_match_candidate(
+                    tenant_id=tid,
+                    source_asset_id=matched.id,
+                    target_asset_id=decision.flagged_candidate_asset_id,
+                    match_kind=decision.match_kind or "ip",
+                    match_value=decision.match_value or "",
+                    confidence_tier=decision.confidence_tier,
+                    confidence_score=decision.confidence_score,
+                    reason=decision.flagged_reason
+                    or f"Low-confidence {decision.confidence_tier.value} match requires manual review.",
+                    detected_source=source,
+                )
         else:
             changed = False
             if normalized_asset.hostname and not matched.hostname:
@@ -371,7 +427,7 @@ class ConnectorRepository(TenantScopedRepository):
             tenant_id=tid,
             asset_id=matched.id,
             source=source,
-            identifiers=normalized_asset.identifiers,
+            identifiers=enriched_identifiers,
         )
         return matched
 
@@ -419,7 +475,7 @@ class ConnectorRepository(TenantScopedRepository):
         self,
         *,
         tenant_id: UUID,
-        connector_id: UUID,
+        connector_id: UUID | None,
         source: str,
         asset: Asset,
         normalized: NormalizedFinding,
@@ -429,15 +485,16 @@ class ConnectorRepository(TenantScopedRepository):
         Returns one of: ``"new"``, ``"updated"``, ``"closed"``.
         """
         tid = self._require_tenant_id(tenant_id)
-        if normalized.plugin_id and normalized.plugin_id.strip():
-            external_vuln_id = f"{source}:plugin:{normalized.plugin_id.strip()}"[:160]
-        elif normalized.cve_id and normalized.cve_id.strip():
-            external_vuln_id = normalized.cve_id.strip().upper()[:160]
-        else:
-            external_vuln_id = f"{source}:{normalized.source_finding_id}"[:160]
+        external_vuln_id = canonical_vulnerability_external_id(
+            source=source,
+            source_finding_id=normalized.source_finding_id,
+            cve_id=normalized.cve_id,
+            cve_list=normalized.cve_list,
+            plugin_id=normalized.plugin_id,
+        )
 
         references: list[str] = []
-        for raw_cve in (*normalized.cve_list, *( (normalized.cve_id,) if normalized.cve_id else () )):
+        for raw_cve in (*normalized.cve_list, *((normalized.cve_id,) if normalized.cve_id else ())):
             cleaned_cve = raw_cve.strip().upper()
             if cleaned_cve and cleaned_cve not in references:
                 references.append(cleaned_cve)
@@ -457,11 +514,17 @@ class ConnectorRepository(TenantScopedRepository):
         vuln_stmt = self._scoped_select(Vulnerability, tid).where(
             Vulnerability.external_id == external_vuln_id
         )
+        canonical_cve = extract_canonical_cve(
+            cve_id=normalized.cve_id,
+            cve_list=normalized.cve_list,
+            external_id_hint=external_vuln_id,
+        )
         vuln = (await self._session.execute(vuln_stmt)).scalar_one_or_none()
         if vuln is None:
             vuln = Vulnerability(
                 tenant_id=tid,
                 external_id=external_vuln_id,
+                cve_id=canonical_cve,
                 title=normalized.title[:300],
                 severity=normalized.severity.value,
                 description=normalized.description,
@@ -472,13 +535,17 @@ class ConnectorRepository(TenantScopedRepository):
             self._session.add(vuln)
             await self._session.flush()
         else:
-            vuln.title = normalized.title[:300]
-            vuln.severity = normalized.severity.value
-            if normalized.description:
+            if canonical_cve and not vuln.cve_id:
+                vuln.cve_id = canonical_cve
+            if not vuln.title:
+                vuln.title = normalized.title[:300]
+            if normalized.description and not vuln.description:
                 vuln.description = normalized.description
-            if normalized.cvss_score is not None:
+            if normalized.cvss_score is not None and (
+                vuln.cvss_score is None or normalized.cvss_score > vuln.cvss_score
+            ):
                 vuln.cvss_score = normalized.cvss_score
-            if normalized.remediation:
+            if normalized.remediation and not vuln.remediation:
                 vuln.remediation = normalized.remediation
             if references:
                 merged_refs = list(dict.fromkeys([*(vuln.references or []), *references]))
@@ -493,30 +560,28 @@ class ConnectorRepository(TenantScopedRepository):
         )
         existing_source = (await self._session.execute(finding_source_stmt)).scalar_one_or_none()
 
+        # Canonical deduplication: strictly ONE Finding per (tenant_id, asset_id, vulnerability_id)
         finding_stmt = self._scoped_select(Finding, tid).where(
             Finding.asset_id == asset.id,
             Finding.vulnerability_id == vuln.id,
-            Finding.scanner == source[:32],
         )
         finding = (await self._session.execute(finding_stmt)).scalar_one_or_none()
 
-        if normalized.state in (FindingSourceState.FIXED, FindingSourceState.CLOSED):
-            target_status = FindingStatus.FIXED.value
-        elif normalized.state == FindingSourceState.SUPPRESSED:
-            target_status = FindingStatus.ACCEPTED_RISK.value
-        elif normalized.state == FindingSourceState.REOPENED:
-            target_status = FindingStatus.REOPENED.value
-        else:
-            target_status = FindingStatus.OPEN.value
+        finding_was_created = finding is None
+        prev_status = finding.status if finding is not None else None
+        prev_reopened = finding.reopened_count if finding is not None else 0
 
-        outcome: str
         if finding is None:
             finding = Finding(
                 tenant_id=tid,
                 asset_id=asset.id,
                 vulnerability_id=vuln.id,
-                scanner=source[:32],
-                status=target_status,
+                scanner=source[:64],
+                winning_source=source[:64],
+                seen_sources=[source[:64]],
+                has_source_conflict=False,
+                conflict_summary=None,
+                status=FindingStatus.OPEN.value,
                 severity=normalized.severity.value,
                 port=normalized.port,
                 protocol=normalized.protocol,
@@ -525,31 +590,11 @@ class ConnectorRepository(TenantScopedRepository):
                 first_seen_at=normalized.first_seen,
                 last_seen_at=normalized.last_seen,
                 last_scan_id=None,
-                reopened_count=1 if target_status == FindingStatus.REOPENED.value else 0,
+                reopened_count=0,
             )
             self._session.add(finding)
             await self._session.flush()
-            outcome = "closed" if target_status == FindingStatus.FIXED.value else "new"
         else:
-            if target_status == FindingStatus.FIXED.value:
-                finding.status = FindingStatus.FIXED.value
-                outcome = "closed"
-            elif target_status == FindingStatus.ACCEPTED_RISK.value:
-                finding.status = FindingStatus.ACCEPTED_RISK.value
-                outcome = "updated"
-            elif target_status == FindingStatus.REOPENED.value:
-                if finding.status != FindingStatus.REOPENED.value:
-                    finding.reopened_count += 1
-                finding.status = FindingStatus.REOPENED.value
-                outcome = "updated"
-            elif finding.status == FindingStatus.FIXED.value:
-                finding.status = FindingStatus.REOPENED.value
-                finding.reopened_count += 1
-                outcome = "updated"
-            else:
-                outcome = "updated"
-            finding.severity = normalized.severity.value
-            finding.last_seen_at = max(finding.last_seen_at, normalized.last_seen)
             finding.port = normalized.port if normalized.port is not None else finding.port
             finding.protocol = normalized.protocol or finding.protocol
             finding.location = normalized.location or finding.location
@@ -559,17 +604,24 @@ class ConnectorRepository(TenantScopedRepository):
             self._session.add(finding)
             await self._session.flush()
 
+        verified_fix_at = (
+            normalized.last_seen
+            if normalized.state in (FindingSourceState.FIXED, FindingSourceState.CLOSED)
+            else None
+        )
         if existing_source is None:
             source_row = FindingSource(
                 tenant_id=tid,
                 finding_id=finding.id,
                 connector_id=connector_id,
+                source_asset_id=asset.id,
                 source=source[:64],
                 source_finding_id=normalized.source_finding_id[:255],
                 source_severity=normalized.source_severity[:32],
                 source_score=normalized.source_score,
                 first_seen=normalized.first_seen,
                 last_seen=normalized.last_seen,
+                verified_fix_at=verified_fix_at,
                 state=normalized.state.value,
                 payload_sha256=normalized.payload_sha256,
             )
@@ -577,16 +629,69 @@ class ConnectorRepository(TenantScopedRepository):
         else:
             existing_source.finding_id = finding.id
             existing_source.connector_id = connector_id
+            existing_source.source_asset_id = asset.id
             existing_source.source_severity = normalized.source_severity[:32]
             existing_source.source_score = normalized.source_score
             existing_source.last_seen = max(existing_source.last_seen, normalized.last_seen)
+            existing_source.verified_fix_at = verified_fix_at
             existing_source.state = normalized.state.value
             existing_source.payload_sha256 = normalized.payload_sha256
             existing_source.updated_at = datetime.now(UTC)
             self._session.add(existing_source)
 
         await self._session.flush()
-        return outcome
+
+        # Reconcile canonical Finding across ALL its FindingSource rows using tenant source priority
+        identity_repo = IdentityRepository(self._session)
+        source_priority = await identity_repo.get_tenant_source_priority(tenant_id=tid)
+        all_sources_stmt = self._scoped_select(FindingSource, tid).where(
+            FindingSource.finding_id == finding.id
+        )
+        all_sources = list((await self._session.execute(all_sources_stmt)).scalars().all())
+        snapshots = [
+            SourceObservation(
+                source=row.source,
+                source_finding_id=row.source_finding_id,
+                state=row.state,
+                severity=row.source_severity,
+                first_seen=row.first_seen,
+                last_seen=row.last_seen,
+                verified_fix_at=row.verified_fix_at,
+                source_score=row.source_score,
+            )
+            for row in all_sources
+        ]
+        reconciled = reconcile_finding_sources(
+            snapshots,
+            source_priority=source_priority,
+            previous_status=prev_status,
+        )
+        finding.status = reconciled.status
+        finding.severity = reconciled.severity
+        finding.winning_source = reconciled.winning_source[:64]
+        finding.scanner = reconciled.winning_source[:64]
+        finding.seen_sources = list(reconciled.seen_sources)
+        finding.has_source_conflict = reconciled.has_source_conflict
+        finding.conflict_summary = reconciled.conflict_summary
+        finding.first_seen_at = reconciled.first_seen_at
+        finding.last_seen_at = reconciled.last_seen_at
+        finding.reopened_count = prev_reopened + reconciled.reopened_increment
+        finding.updated_at = datetime.now(UTC)
+        self._session.add(finding)
+        await self._session.flush()
+
+        await EnrichmentRepository(self._session).recompute_findings_risk(
+            tenant_id=tid,
+            finding_ids={finding.id},
+        )
+
+        if reconciled.status == FindingStatus.FIXED.value and (
+            finding_was_created or prev_status != FindingStatus.FIXED.value
+        ):
+            return "closed"
+        if finding_was_created:
+            return "new"
+        return "updated"
 
     async def close_finding_sources(
         self,
@@ -607,20 +712,168 @@ class ConnectorRepository(TenantScopedRepository):
         )
         rows = list((await self._session.execute(stmt)).scalars().all())
         now = datetime.now(UTC)
+        affected_finding_ids: set[UUID] = set()
         closed = 0
         for row in rows:
             row.state = FindingSourceState.CLOSED.value
             row.last_seen = now
+            row.verified_fix_at = now
             row.updated_at = now
             self._session.add(row)
-
-            finding_stmt = self._scoped_select(Finding, tid).where(Finding.id == row.finding_id)
-            finding = (await self._session.execute(finding_stmt)).scalar_one_or_none()
-            if finding is not None and finding.status != FindingStatus.FIXED.value:
-                finding.status = FindingStatus.FIXED.value
-                finding.updated_at = now
-                self._session.add(finding)
+            affected_finding_ids.add(row.finding_id)
             closed += 1
 
         await self._session.flush()
+
+        if affected_finding_ids:
+            identity_repo = IdentityRepository(self._session)
+            source_priority = await identity_repo.get_tenant_source_priority(tenant_id=tid)
+            for finding_id in affected_finding_ids:
+                finding_stmt = self._scoped_select(Finding, tid).where(Finding.id == finding_id)
+                finding = (await self._session.execute(finding_stmt)).scalar_one_or_none()
+                if finding is None:
+                    continue
+                all_sources_stmt = self._scoped_select(FindingSource, tid).where(
+                    FindingSource.finding_id == finding.id
+                )
+                all_sources = list((await self._session.execute(all_sources_stmt)).scalars().all())
+                snapshots = [
+                    SourceObservation(
+                        source=srow.source,
+                        source_finding_id=srow.source_finding_id,
+                        state=srow.state,
+                        severity=srow.source_severity,
+                        first_seen=srow.first_seen,
+                        last_seen=srow.last_seen,
+                        verified_fix_at=srow.verified_fix_at,
+                        source_score=srow.source_score,
+                    )
+                    for srow in all_sources
+                ]
+                reconciled = reconcile_finding_sources(
+                    snapshots,
+                    source_priority=source_priority,
+                    previous_status=finding.status,
+                )
+                finding.status = reconciled.status
+                finding.severity = reconciled.severity
+                finding.winning_source = reconciled.winning_source[:64]
+                finding.scanner = reconciled.winning_source[:64]
+                finding.seen_sources = list(reconciled.seen_sources)
+                finding.has_source_conflict = reconciled.has_source_conflict
+                finding.conflict_summary = reconciled.conflict_summary
+                finding.first_seen_at = reconciled.first_seen_at
+                finding.last_seen_at = reconciled.last_seen_at
+                finding.reopened_count += reconciled.reopened_increment
+                finding.updated_at = now
+                self._session.add(finding)
+            await self._session.flush()
+
         return closed
+
+    # --- Tenant-Scoped Generic Connector Mapping Templates ---
+
+    async def create_mapping_template(
+        self,
+        *,
+        tenant_id: UUID,
+        name: str,
+        description: str | None,
+        mode: str,
+        vendor_hint: str | None,
+        schema_version: str,
+        definition: dict[str, Any],
+        created_by_user_id: UUID | None,
+    ) -> ConnectorMappingTemplate:
+        tid = self._require_tenant_id(tenant_id)
+        row = ConnectorMappingTemplate(
+            tenant_id=tid,
+            name=name.strip(),
+            description=description.strip() if description else None,
+            mode=mode.strip().lower(),
+            vendor_hint=vendor_hint.strip() if vendor_hint else None,
+            schema_version=schema_version.strip() or "1.0",
+            definition=dict(definition),
+            created_by_user_id=created_by_user_id,
+        )
+        self._session.add(row)
+        await self._session.flush()
+        return row
+
+    async def get_mapping_template_by_id(
+        self,
+        *,
+        tenant_id: UUID,
+        template_id: UUID,
+    ) -> ConnectorMappingTemplate | None:
+        stmt = self._scoped_select(ConnectorMappingTemplate, tenant_id).where(
+            ConnectorMappingTemplate.id == template_id
+        )
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def get_mapping_template_by_name(
+        self,
+        *,
+        tenant_id: UUID,
+        name: str,
+    ) -> ConnectorMappingTemplate | None:
+        stmt = self._scoped_select(ConnectorMappingTemplate, tenant_id).where(
+            func.lower(ConnectorMappingTemplate.name) == name.strip().lower()
+        )
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def list_mapping_templates(
+        self,
+        *,
+        tenant_id: UUID,
+        mode_filter: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> tuple[list[ConnectorMappingTemplate], int, bool]:
+        tid = self._require_tenant_id(tenant_id)
+        filters: list[Any] = [ConnectorMappingTemplate.tenant_id == tid]
+        if mode_filter:
+            filters.append(ConnectorMappingTemplate.mode == mode_filter.strip().lower())
+
+        total_stmt = select(func.count()).select_from(ConnectorMappingTemplate).where(*filters)
+        total = int((await self._session.execute(total_stmt)).scalar_one())
+
+        stmt = select(ConnectorMappingTemplate).where(*filters)
+        if cursor:
+            decoded = decode_cursor(
+                cursor,
+                expected_sort_by="created_at",
+                expected_sort_dir="desc",
+                value_type=datetime,
+            )
+            stmt = stmt.where(
+                tuple_(ConnectorMappingTemplate.created_at, ConnectorMappingTemplate.id)
+                < (decoded.sort_value, decoded.item_id)
+            )
+
+        stmt = stmt.order_by(
+            desc(ConnectorMappingTemplate.created_at),
+            desc(ConnectorMappingTemplate.id),
+        ).limit(limit + 1)
+        rows = list((await self._session.execute(stmt)).scalars().all())
+        has_more = len(rows) > limit
+        return rows[:limit], total, has_more
+
+    async def delete_mapping_template(
+        self,
+        *,
+        tenant_id: UUID,
+        template_id: UUID,
+    ) -> bool:
+        row = await self.get_mapping_template_by_id(
+            tenant_id=tenant_id,
+            template_id=template_id,
+        )
+        if row is None:
+            return False
+        await self._session.delete(row)
+        await self._session.flush()
+        return True
+

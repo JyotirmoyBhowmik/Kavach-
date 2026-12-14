@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  GitMerge,
   Globe,
   Lock,
   Plus,
@@ -30,12 +31,22 @@ import type {
 import { AssetCsvImportWizard } from './AssetCsvImportWizard';
 import { AssetDetailView } from './AssetDetailView';
 import { AssetForm } from './AssetForm';
+import { IdentityResolutionPanel } from './IdentityResolutionPanel';
 
-type AssetSubView = 'list' | 'detail' | 'create' | 'edit' | 'import';
+type AssetSubView = 'list' | 'detail' | 'create' | 'edit' | 'import' | 'identity';
 
 export function AssetsSection() {
-  const { user, teams, assets, createAsset, updateAsset, softDeleteAsset, importAssetsCsv } =
-    useAuth();
+  const {
+    user,
+    teams,
+    assets,
+    matchCandidates,
+    deduplicatedFindings,
+    createAsset,
+    updateAsset,
+    softDeleteAsset,
+    importAssetsCsv,
+  } = useAuth();
 
   const [subView, setSubView] = useState<AssetSubView>('list');
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
@@ -256,6 +267,41 @@ export function AssetsSection() {
   const startIndex = queryResult.total === 0 ? 0 : (queryResult.page - 1) * queryResult.pageSize + 1;
   const endIndex = Math.min(queryResult.page * queryResult.pageSize, queryResult.total);
 
+  const pendingIdentityCount =
+    matchCandidates.filter((c) => c.status === 'pending').length +
+    deduplicatedFindings.filter((f) => f.has_source_conflict).length;
+
+  if (subView === 'identity') {
+    return (
+      <section aria-labelledby="identity-resolution-heading" className="space-y-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1
+              id="identity-resolution-heading"
+              className="text-2xl font-bold tracking-tight text-slate-900"
+            >
+              Identity Resolution &amp; Deduplication
+            </h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Review low-confidence asset matches, merge or split hosts with audit history,
+              inspect cross-source finding conflicts, and configure source priority.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSubView('list')}
+              className="inline-flex min-h-10 items-center rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Back to Inventory
+            </button>
+          </div>
+        </div>
+        <IdentityResolutionPanel />
+      </section>
+    );
+  }
+
   return (
     <section aria-labelledby="assets-heading" className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -265,19 +311,34 @@ export function AssetsSection() {
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             {user.role === 'admin'
-              ? 'Organization-wide inventory with full CRUD, soft-delete, and bulk CSV import.'
+              ? 'Organization-wide inventory with full CRUD, soft-delete, identity resolution, and bulk CSV import.'
               : user.role === 'auditor'
-                ? 'Organization-wide read-only inventory view for compliance inspection.'
+                ? 'Organization-wide read-only inventory and deduplication view for compliance inspection.'
                 : user.role === 'analyst'
-                  ? 'Scoped to your assigned teams. Create, update, soft-delete, or bulk import team assets.'
+                  ? 'Scoped to your assigned teams. Create, update, merge/split, or bulk import team assets.'
                   : 'Scoped read-only inventory for your assigned remediation teams.'}
           </p>
         </div>
 
-        {allowMutate && (
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <button
-              type="button"
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => setSubView('identity')}
+            className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-50 whitespace-nowrap"
+          >
+            <GitMerge className="h-4 w-4 shrink-0 text-slate-600" aria-hidden="true" />
+            Identity &amp; Dedup
+            {pendingIdentityCount > 0 && (
+              <span className="font-mono text-xs tabular-nums text-amber-700">
+                ({pendingIdentityCount})
+              </span>
+            )}
+          </button>
+
+          {allowMutate && (
+            <>
+              <button
+                type="button"
               onClick={() => {
                 setStatusBanner(null);
                 setSubView('import');
@@ -298,8 +359,9 @@ export function AssetsSection() {
               <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Add Asset</span>
             </button>
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </div>
 
       {statusBanner && (

@@ -67,6 +67,7 @@ class FindingSourceState(StrEnum):
     REOPENED = "reopened"
     SUPPRESSED = "suppressed"
     CLOSED = "closed"
+    STALE = "stale"
 
 
 class Connector(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -116,6 +117,11 @@ class Connector(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     schedule: Mapped[str] = mapped_column(String(64), nullable=False, default="manual")
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    failure_alerted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), nullable=True
     )
@@ -236,7 +242,7 @@ class FindingSource(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             ondelete="SET NULL",
         ),
         CheckConstraint(
-            "state IN ('open', 'fixed', 'reopened', 'suppressed', 'closed')",
+            "state IN ('open', 'fixed', 'reopened', 'suppressed', 'closed', 'stale')",
             name="ck_finding_sources_state_valid",
         ),
         Index("ix_finding_sources_tenant_id", "tenant_id"),
@@ -263,4 +269,288 @@ class FindingSource(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
         default=FindingSourceState.OPEN.value,
     )
+    verified_fix_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    source_asset_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class ConnectorMappingTemplate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Tenant-scoped reusable generic connector mapping template (save/export/import per tenant)."""
+
+    __tablename__ = "connector_mapping_templates"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_connector_mapping_templates_tenant_id"),
+        UniqueConstraint("tenant_id", "name", name="uq_connector_mapping_templates_tenant_name"),
+        ForeignKeyConstraint(
+            ["tenant_id", "created_by_user_id"],
+            ["users.tenant_id", "users.id"],
+            name="fk_connector_mapping_templates_tenant_created_by",
+        ),
+        CheckConstraint(
+            "mode IN ('rest_pull', 'webhook', 'file_fetch')",
+            name="ck_connector_mapping_templates_mode_valid",
+        ),
+        Index("ix_connector_mapping_templates_tenant_id", "tenant_id"),
+        Index("ix_connector_mapping_templates_tenant_mode", "tenant_id", "mode"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mode: Mapped[str] = mapped_column(String(24), nullable=False, default="rest_pull")
+    vendor_hint: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    schema_version: Mapped[str] = mapped_column(String(16), nullable=False, default="1.0")
+    definition: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+
+
+class ConnectorAlertType(StrEnum):
+    """Alert categories raised by the serverless sync scheduler for tenant administrators."""
+
+    REPEATED_FAILURE = "repeated_failure"
+    STUCK_RUN = "stuck_run"
+
+
+class ConnectorAlertStatus(StrEnum):
+    """Lifecycle status of a tenant-scoped connector failure alert."""
+
+    OPEN = "open"
+    ACKNOWLEDGED = "acknowledged"
+    RESOLVED = "resolved"
+
+
+class ConnectorAlert(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Tenant-scoped repeated-failure / stuck-run alert surfaced to tenant administrators."""
+
+    __tablename__ = "connector_alerts"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_connector_alerts_tenant_id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "connector_id"],
+            ["connectors.tenant_id", "connectors.id"],
+            name="fk_connector_alerts_tenant_connector",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "owner_group_id"],
+            ["groups.tenant_id", "groups.id"],
+            name="fk_connector_alerts_tenant_group",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "acknowledged_by_user_id"],
+            ["users.tenant_id", "users.id"],
+            name="fk_connector_alerts_tenant_ack_by",
+        ),
+        CheckConstraint(
+            "alert_type IN ('repeated_failure', 'stuck_run')",
+            name="ck_connector_alerts_type_valid",
+        ),
+        CheckConstraint(
+            "severity IN ('warning', 'critical')",
+            name="ck_connector_alerts_severity_valid",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'acknowledged', 'resolved')",
+            name="ck_connector_alerts_status_valid",
+        ),
+        Index("ix_connector_alerts_tenant_id", "tenant_id"),
+        Index("ix_connector_alerts_tenant_status", "tenant_id", "status"),
+        Index("ix_connector_alerts_tenant_connector", "tenant_id", "connector_id"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    connector_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    owner_group_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    alert_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=ConnectorAlertType.REPEATED_FAILURE.value
+    )
+    severity: Mapped[str] = mapped_column(String(16), nullable=False, default="critical")
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default=ConnectorAlertStatus.OPEN.value
+    )
+    consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notified_admin_emails: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    acknowledged_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class InternalJobNonce(Base):
+    """Replay-protection ledger recording consumed HMAC nonces for /internal/jobs/run."""
+
+    __tablename__ = "internal_job_nonces"
+    __table_args__ = (Index("ix_internal_job_nonces_expires_at", "expires_at"),)
+
+    nonce: Mapped[str] = mapped_column(String(128), primary_key=True, nullable=False)
+    endpoint: Mapped[str] = mapped_column(String(128), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class MatchConfidenceTier(StrEnum):
+    """Ordered asset identity matching confidence tiers."""
+
+    CLOUD_ID = "cloud_id"
+    AGENT_ID = "agent_id"
+    FQDN = "fqdn"
+    HOSTNAME_IP = "hostname_ip"
+    HOSTNAME_ONLY = "hostname_only"
+    IP_ONLY = "ip_only"
+
+
+class AssetMatchCandidateStatus(StrEnum):
+    """Review lifecycle of a flagged low-confidence asset match."""
+
+    PENDING = "pending"
+    MERGED = "merged"
+    DISMISSED = "dismissed"
+
+
+class AssetMatchCandidate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Flagged low-confidence asset match awaiting manual merge or dismissal."""
+
+    __tablename__ = "asset_match_candidates"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_asset_match_candidates_tenant_id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "source_asset_id"],
+            ["assets.tenant_id", "assets.id"],
+            name="fk_asset_match_candidates_source_asset",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "target_asset_id"],
+            ["assets.tenant_id", "assets.id"],
+            name="fk_asset_match_candidates_target_asset",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "resolved_by_user_id"],
+            ["users.tenant_id", "users.id"],
+            name="fk_asset_match_candidates_resolved_by",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'merged', 'dismissed')",
+            name="ck_asset_match_candidates_status_valid",
+        ),
+        CheckConstraint(
+            "source_asset_id <> target_asset_id",
+            name="ck_asset_match_candidates_distinct_assets",
+        ),
+        Index("ix_asset_match_candidates_tenant_status", "tenant_id", "status"),
+        Index("ix_asset_match_candidates_tenant_assets", "tenant_id", "source_asset_id", "target_asset_id"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    source_asset_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    target_asset_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    match_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    match_value: Mapped[str] = mapped_column(String(512), nullable=False)
+    confidence_tier: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=MatchConfidenceTier.IP_ONLY.value
+    )
+    confidence_score: Mapped[int] = mapped_column(Integer, nullable=False, default=35)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default=AssetMatchCandidateStatus.PENDING.value
+    )
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    detected_source: Mapped[str] = mapped_column(String(64), nullable=False)
+    resolved_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AssetMergeEvent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Immutable tenant-scoped audit lineage of manual asset merges and splits."""
+
+    __tablename__ = "asset_merge_events"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_asset_merge_events_tenant_id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "primary_asset_id"],
+            ["assets.tenant_id", "assets.id"],
+            name="fk_asset_merge_events_primary_asset",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "secondary_asset_id"],
+            ["assets.tenant_id", "assets.id"],
+            name="fk_asset_merge_events_secondary_asset",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "actor_user_id"],
+            ["users.tenant_id", "users.id"],
+            name="fk_asset_merge_events_actor",
+        ),
+        CheckConstraint(
+            "action IN ('merge', 'split')",
+            name="ck_asset_merge_events_action_valid",
+        ),
+        Index("ix_asset_merge_events_tenant_created", "tenant_id", "created_at"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    primary_asset_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    secondary_asset_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    moved_identifiers: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    moved_finding_sources: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class TenantSourcePriority(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Per-tenant configurable source priority order for multi-source finding deduplication."""
+
+    __tablename__ = "tenant_source_priorities"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", name="uq_tenant_source_priorities_tenant_id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "updated_by_user_id"],
+            ["users.tenant_id", "users.id"],
+            name="fk_tenant_source_priorities_updated_by",
+        ),
+        Index("ix_tenant_source_priorities_tenant_id", "tenant_id"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    source_order: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+
+
+

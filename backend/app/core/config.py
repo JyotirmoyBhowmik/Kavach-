@@ -299,6 +299,30 @@ class Settings(BaseSettings):
         le=4 * 1024 * 1024,
     )
 
+    # Kavach Collector (private-network Docker agent) settings
+    collector_offline_threshold_seconds: int = Field(default=180, ge=60, le=3600)
+    collector_enrollment_ttl_hours: int = Field(default=24, ge=1, le=168)
+    collector_credential_ttl_days: int = Field(default=30, ge=1, le=90)
+    collector_rotation_grace_minutes: int = Field(default=15, ge=0, le=120)
+    collector_default_rate_limit_per_minute: int = Field(default=60, ge=1, le=1000)
+    collector_config_signing_key: SecretStr | None = Field(default=None)
+
+    # Serverless sync scheduler (/internal/jobs/run) settings (no Celery required)
+    internal_job_secret: SecretStr | None = Field(default=None)
+    scheduler_invocation_budget_seconds: float = Field(default=40.0, ge=5.0, le=55.0)
+    scheduler_max_connectors_per_call: int = Field(default=5, ge=1, le=50)
+    scheduler_stuck_run_timeout_seconds: int = Field(default=600, ge=60, le=7200)
+    scheduler_failure_alert_threshold: int = Field(default=3, ge=1, le=20)
+    scheduler_backoff_base_minutes: int = Field(default=15, ge=1, le=120)
+    scheduler_backoff_max_hours: int = Field(default=24, ge=1, le=168)
+    scheduler_replay_window_seconds: int = Field(default=300, ge=30, le=900)
+
+    # Threat-intelligence vulnerability enrichment feeds (NVD, CISA KEV, FIRST EPSS)
+    nvd_api_key: SecretStr | None = Field(default=None)
+    enrichment_nvd_sync_interval_hours: int = Field(default=6, ge=1, le=168)
+    enrichment_kev_sync_interval_hours: int = Field(default=12, ge=1, le=168)
+    enrichment_epss_sync_interval_hours: int = Field(default=24, ge=1, le=168)
+
     @field_validator("database_url", "migration_database_url", mode="before")
     @classmethod
     def normalize_db_url(cls, value: object) -> object:
@@ -355,6 +379,9 @@ class Settings(BaseSettings):
         "aws_access_key_id",
         "aws_secret_access_key",
         "aws_session_token",
+        "collector_config_signing_key",
+        "internal_job_secret",
+        "nvd_api_key",
         mode="before",
     )
     @classmethod

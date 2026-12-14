@@ -16,7 +16,17 @@ from app.connectors.aws_inspector import (
 from app.connectors.base import (
     DEFAULT_CONNECTOR_TIME_BUDGET_SECONDS,
     ConnectorDescriptor,
+    compute_payload_sha256,
     remaining_budget_seconds,
+)
+from app.connectors.generic import (
+    GENERIC_MODE_WEBHOOK,
+    GenericConnector,
+    extract_records_from_json,
+    normalize_generic_record,
+    preview_generic_mapping,
+    validate_generic_connector_config,
+    validate_generic_mapping_config,
 )
 from app.connectors.registry import get_connector_instance, list_supported_connectors
 from app.core.encryption import CredentialEncryptionService, redact_sensitive_dict
@@ -31,7 +41,13 @@ from app.core.errors import (
 from app.core.logging import request_id_ctx
 from app.core.pagination import encode_cursor
 from app.core.security import Principal, Role, enforce_object_access_with_audit
-from app.models.connector import Connector, ConnectorStatus, SyncRun, SyncRunStatus
+from app.models.connector import (
+    Connector,
+    ConnectorMappingTemplate,
+    ConnectorStatus,
+    SyncRun,
+    SyncRunStatus,
+)
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.connector_repository import ConnectorRepository
 from app.repositories.iam_repository import IamRepository
@@ -43,7 +59,15 @@ from app.schemas.connector import (
     ConnectorResponse,
     ConnectorTestResponse,
     ConnectorUpdateRequest,
+    GenericMappingPreviewRequest,
+    GenericMappingPreviewResponse,
+    GenericWebhookResponse,
     KeyRotationResponse,
+    MappingTemplateCreateRequest,
+    MappingTemplateExportResponse,
+    MappingTemplateImportRequest,
+    MappingTemplateListResponse,
+    MappingTemplateResponse,
     SyncRunListResponse,
     SyncRunResponse,
     SyncRunTriggerRequest,
@@ -84,6 +108,9 @@ def _connector_to_response(connector: Connector) -> ConnectorResponse:
         schedule=connector.schedule,
         last_success_at=connector.last_success_at,
         last_error=connector.last_error,
+        consecutive_failures=int(getattr(connector, "consecutive_failures", 0) or 0),
+        next_retry_at=getattr(connector, "next_retry_at", None),
+        failure_alerted_at=getattr(connector, "failure_alerted_at", None),
         created_by_user_id=connector.created_by_user_id,
         created_at=connector.created_at,
         updated_at=connector.updated_at,
@@ -124,6 +151,22 @@ def _descriptor_to_response(desc: ConnectorDescriptor) -> ConnectorDescriptorRes
     )
 
 
+def _template_to_response(template: ConnectorMappingTemplate) -> MappingTemplateResponse:
+    return MappingTemplateResponse(
+        id=template.id,
+        tenant_id=template.tenant_id,
+        name=template.name,
+        description=template.description,
+        mode=template.mode,
+        vendor_hint=template.vendor_hint,
+        schema_version=template.schema_version,
+        definition=redact_sensitive_dict(template.definition or {}),
+        created_by_user_id=template.created_by_user_id,
+        created_at=template.created_at,
+        updated_at=template.updated_at,
+    )
+
+
 class ConnectorService:
     """Business logic for tenant-scoped connectors, encrypted credentials, and resumable sync runs."""
 
@@ -155,7 +198,7 @@ class ConnectorService:
         limit: int = 25,
         cursor: str | None = None,
     ) -> ConnectorListResponse:
-        allowed_groups = None if principal.has_tenant_wide_access else set(principal.group_ids)
+        allowed_groups = None if principal.has_tenant_wide_read else set(principal.group_ids)
         rows, total, has_more = await self._repo.list_connectors(
             tenant_id=principal.tenant_id,
             allowed_group_ids=allowed_groups,
@@ -309,7 +352,7 @@ class ConnectorService:
 
         if payload.credentials is not None:
             self._validate_required_credentials(impl.required_credential_fields, payload.credentials)
-            impl.validate_credentials_and_config(payload.credentials, None)
+            impl.validate_credentials_and_config(payload.credentials, connector.config)
             encrypted, key_id = self._encryption.encrypt_dict(
                 payload.credentials,
                 tenant_id=str(principal.tenant_id),
@@ -431,6 +474,7 @@ class ConnectorService:
         principal: Principal,
         ip_address: str | None = None,
         budget_override_seconds: float | None = None,
+        system_triggered: bool = False,
     ) -> SyncRunResponse:
         """Execute an idempotent, resumable sync run within the serverless time budget (~40s)."""
         self._require_admin_role(principal)
@@ -494,7 +538,7 @@ class ConnectorService:
             run = await self._repo.create_sync_run(
                 tenant_id=principal.tenant_id,
                 connector_id=connector.id,
-                triggered_by_user_id=principal.user_id,
+                triggered_by_user_id=None if system_triggered else principal.user_id,
             )
 
         effective_budget = (
@@ -510,6 +554,20 @@ class ConnectorService:
             cfg["_override_sources"] = list(request.sources)
         if connector.last_success_at is not None and "_last_success_epoch" not in cfg:
             cfg["_last_success_epoch"] = int(connector.last_success_at.timestamp())
+            cfg["_last_success_iso"] = connector.last_success_at.astimezone(UTC).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            )
+        if not resumed and "_last_updated_timestamp" not in cfg:
+            completed_runs, _, _ = await self._repo.list_sync_runs(
+                tenant_id=principal.tenant_id,
+                connector_id=connector.id,
+                status_filter=SyncRunStatus.COMPLETED,
+                limit=1,
+            )
+            if completed_runs and isinstance(completed_runs[0].cursor, dict):
+                prev_watermark = completed_runs[0].cursor.get("last_updated_timestamp")
+                if prev_watermark:
+                    cfg["_last_updated_timestamp"] = str(prev_watermark)
         cfg_interrupt = cfg.get("interrupt_after_pages")
         max_batches = request.max_batches
         if cfg_interrupt is not None and not resumed:
@@ -594,12 +652,15 @@ class ConnectorService:
                     now = datetime.now(UTC)
                     run.status = SyncRunStatus.COMPLETED.value
                     run.finished_at = now
-                    run.cursor = None
+                    run.cursor = current_cursor
                     run.error_summary = "; ".join(errors_collected[:5]) if errors_collected else None
                     if run.failed_count == 0:
                         connector.last_success_at = now
                         connector.last_error = None
                         connector.status = ConnectorStatus.ACTIVE.value
+                        connector.consecutive_failures = 0
+                        connector.next_retry_at = None
+                        connector.failure_alerted_at = None
                     else:
                         connector.last_error = run.error_summary
                     break
@@ -642,23 +703,49 @@ class ConnectorService:
         await self._repo.save_sync_run(run)
         await self._repo.save_connector(connector)
 
-        await self._audit(
-            principal=principal,
-            action="connector.sync_resumed" if resumed else "connector.sync_run",
-            resource_id=str(connector.id),
-            outcome="failure" if run.status == SyncRunStatus.FAILED.value else "success",
-            ip_address=ip_address,
-            details={
-                "sync_run_id": str(run.id),
-                "status": run.status,
-                "batches_processed": batches_processed,
-                "new_count": run.new_count,
-                "updated_count": run.updated_count,
-                "closed_count": run.closed_count,
-                "failed_count": run.failed_count,
-                "has_saved_cursor": run.cursor is not None,
-            },
-        )
+        if system_triggered:
+            await self._audit_repo.create_event(
+                tenant_id=principal.tenant_id,
+                actor_user_id=None,
+                actor_email="scheduler@system.kavach",
+                action="connector.sync_resumed" if resumed else "connector.sync_run",
+                target_type="connector",
+                target_id=str(connector.id),
+                outcome="failure" if run.status == SyncRunStatus.FAILED.value else "success",
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                details=redact_sensitive_dict(
+                    {
+                        "sync_run_id": str(run.id),
+                        "status": run.status,
+                        "batches_processed": batches_processed,
+                        "new_count": run.new_count,
+                        "updated_count": run.updated_count,
+                        "closed_count": run.closed_count,
+                        "failed_count": run.failed_count,
+                        "has_saved_cursor": run.cursor is not None,
+                        "triggered_by": "scheduler",
+                    }
+                ),
+            )
+        else:
+            await self._audit(
+                principal=principal,
+                action="connector.sync_resumed" if resumed else "connector.sync_run",
+                resource_id=str(connector.id),
+                outcome="failure" if run.status == SyncRunStatus.FAILED.value else "success",
+                ip_address=ip_address,
+                details={
+                    "sync_run_id": str(run.id),
+                    "status": run.status,
+                    "batches_processed": batches_processed,
+                    "new_count": run.new_count,
+                    "updated_count": run.updated_count,
+                    "closed_count": run.closed_count,
+                    "failed_count": run.failed_count,
+                    "has_saved_cursor": run.cursor is not None,
+                },
+            )
         return _sync_run_to_response(run)
 
     async def list_sync_runs(
@@ -967,6 +1054,391 @@ class ConnectorService:
             finding_arn=normalized.source_finding_id,
             outcome=outcome,
             payload_sha256=normalized.payload_sha256,
+            received_at=now,
+        )
+
+    # --- Generic Connector: Safe Mapping Preview, Tenant Mapping Templates, Signed Webhook ---
+
+    @staticmethod
+    def _validate_template_definition(mode: str, definition: dict[str, Any]) -> dict[str, Any]:
+        """Ensure template definitions contain valid safe JSONPath mappings, no secrets, and safe hosts."""
+        if not isinstance(definition, dict):
+            raise ConnectorError(
+                "Template definition must be a JSON object.",
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=400,
+            )
+        if "credentials" in definition:
+            raise ConnectorError(
+                "Mapping templates must not contain credentials or secrets.",
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=400,
+            )
+        cleaned_def = dict(definition)
+        cleaned_def["mode"] = mode
+        # If template includes full connector config (allowed_hosts/base_url/file_url), validate SSRF too;
+        # otherwise validate mapping block strictly.
+        if any(
+            key in cleaned_def
+            for key in ("allowed_hosts", "base_url", "file_url", "endpoint_path", "pagination", "auth")
+        ):
+            validate_generic_connector_config(cleaned_def, credentials=None)
+        else:
+            validate_generic_mapping_config(cleaned_def.get("mapping"))
+        return cleaned_def
+
+    def preview_generic_mapping_dry_run(
+        self,
+        *,
+        payload: GenericMappingPreviewRequest,
+        principal: Principal,
+    ) -> GenericMappingPreviewResponse:
+        """Dry-run a safe JSONPath mapping against sample JSON or CSV data (no persistence or network)."""
+        if principal.role not in (Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST):
+            raise AuthorizationError("Only administrators or analysts may preview connector mappings.")
+        result = preview_generic_mapping(
+            mapping=payload.mapping,
+            sample_payload=payload.sample_payload,
+            payload_format=payload.payload_format,
+            csv_delimiter=payload.csv_delimiter,
+        )
+        return GenericMappingPreviewResponse(**result)
+
+    async def list_mapping_templates(
+        self,
+        *,
+        principal: Principal,
+        mode_filter: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> MappingTemplateListResponse:
+        rows, total, has_more = await self._repo.list_mapping_templates(
+            tenant_id=principal.tenant_id,
+            mode_filter=mode_filter,
+            limit=limit,
+            cursor=cursor,
+        )
+        next_cursor = (
+            encode_cursor(
+                sort_by="created_at",
+                sort_dir="desc",
+                sort_value=rows[-1].created_at,
+                item_id=rows[-1].id,
+            )
+            if has_more and rows
+            else None
+        )
+        return MappingTemplateListResponse(
+            items=[_template_to_response(row) for row in rows],
+            total=total,
+            limit=limit,
+            next_cursor=next_cursor,
+            has_more=has_more,
+        )
+
+    async def create_mapping_template(
+        self,
+        *,
+        payload: MappingTemplateCreateRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> MappingTemplateResponse:
+        self._require_admin_role(principal)
+        validated_def = self._validate_template_definition(payload.mode, payload.definition)
+        existing = await self._repo.get_mapping_template_by_name(
+            tenant_id=principal.tenant_id,
+            name=payload.name,
+        )
+        if existing is not None:
+            raise ConflictError(
+                f"Mapping template '{payload.name}' already exists in this tenant."
+            )
+        template = await self._repo.create_mapping_template(
+            tenant_id=principal.tenant_id,
+            name=payload.name,
+            description=payload.description,
+            mode=payload.mode,
+            vendor_hint=payload.vendor_hint,
+            schema_version="1.0",
+            definition=validated_def,
+            created_by_user_id=principal.user_id,
+        )
+        await self._audit(
+            principal=principal,
+            action="connector.template_created",
+            resource_id=str(template.id),
+            outcome="success",
+            ip_address=ip_address,
+            details={"name": template.name, "mode": template.mode},
+        )
+        return _template_to_response(template)
+
+    async def export_mapping_template(
+        self,
+        *,
+        template_id: UUID,
+        principal: Principal,
+    ) -> MappingTemplateExportResponse:
+        template = await self._repo.get_mapping_template_by_id(
+            tenant_id=principal.tenant_id,
+            template_id=template_id,
+        )
+        if template is None:
+            raise NotFoundError("Mapping template was not found.")
+        return MappingTemplateExportResponse(
+            schema_version=template.schema_version,
+            exported_at=datetime.now(UTC),
+            name=template.name,
+            description=template.description,
+            mode=template.mode,
+            vendor_hint=template.vendor_hint,
+            definition=redact_sensitive_dict(template.definition or {}),
+        )
+
+    async def import_mapping_template(
+        self,
+        *,
+        payload: MappingTemplateImportRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> MappingTemplateResponse:
+        self._require_admin_role(principal)
+        validated_def = self._validate_template_definition(payload.mode, payload.definition)
+        existing = await self._repo.get_mapping_template_by_name(
+            tenant_id=principal.tenant_id,
+            name=payload.name,
+        )
+        if existing is not None:
+            raise ConflictError(
+                f"Mapping template '{payload.name}' already exists in this tenant."
+            )
+        template = await self._repo.create_mapping_template(
+            tenant_id=principal.tenant_id,
+            name=payload.name,
+            description=payload.description,
+            mode=payload.mode,
+            vendor_hint=payload.vendor_hint,
+            schema_version=payload.schema_version,
+            definition=validated_def,
+            created_by_user_id=principal.user_id,
+        )
+        await self._audit(
+            principal=principal,
+            action="connector.template_imported",
+            resource_id=str(template.id),
+            outcome="success",
+            ip_address=ip_address,
+            details={
+                "name": template.name,
+                "mode": template.mode,
+                "schema_version": template.schema_version,
+            },
+        )
+        return _template_to_response(template)
+
+    async def delete_mapping_template(
+        self,
+        *,
+        template_id: UUID,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> None:
+        self._require_admin_role(principal)
+        deleted = await self._repo.delete_mapping_template(
+            tenant_id=principal.tenant_id,
+            template_id=template_id,
+        )
+        if not deleted:
+            raise NotFoundError("Mapping template was not found.")
+        await self._audit(
+            principal=principal,
+            action="connector.template_deleted",
+            resource_id=str(template_id),
+            outcome="success",
+            ip_address=ip_address,
+            details={},
+        )
+
+    async def ingest_generic_webhook(
+        self,
+        *,
+        tenant_id: UUID,
+        connector_id: UUID,
+        raw_body: bytes,
+        timestamp_header: str | None,
+        signature_header: str | None,
+        ip_address: str | None = None,
+        now_epoch: float | None = None,
+    ) -> GenericWebhookResponse:
+        """Verify HMAC-SHA256 signed generic webhook payload and normalize records via safe JSONPath."""
+        connector = await self._repo.get_connector_by_id(
+            tenant_id=tenant_id,
+            connector_id=connector_id,
+        )
+        if connector is None or connector.type != GenericConnector.connector_type:
+            raise NotFoundError("Generic connector was not found for this tenant.")
+
+        if connector.status == ConnectorStatus.DISABLED.value:
+            raise ConflictError("Connector is disabled and cannot accept webhook deliveries.")
+
+        cfg = connector.config or {}
+        if str(cfg.get("mode") or "").strip().lower() != GENERIC_MODE_WEBHOOK:
+            raise ConflictError("This generic connector is not configured in 'webhook' mode.")
+
+        credentials = self._encryption.decrypt_dict(
+            connector.credentials_encrypted,
+            tenant_id=str(tenant_id),
+        )
+        webhook_secret = str(credentials.get("webhook_secret") or "").strip()
+        if len(webhook_secret) < 24:
+            await self._audit_webhook(
+                tenant_id=tenant_id,
+                connector_id=connector.id,
+                action="connector.webhook_rejected",
+                outcome="failure",
+                ip_address=ip_address,
+                details={"reason": "webhook_secret_not_configured", "connector_type": "generic"},
+            )
+            raise AuthorizationError("Webhook secret is not configured for this generic connector.")
+
+        ts_clean = (timestamp_header or "").strip()
+        sig_clean = (signature_header or "").strip()
+        if not ts_clean or not sig_clean:
+            await self._audit_webhook(
+                tenant_id=tenant_id,
+                connector_id=connector.id,
+                action="connector.webhook_rejected",
+                outcome="failure",
+                ip_address=ip_address,
+                details={"reason": "missing_signature_headers", "connector_type": "generic"},
+            )
+            raise AuthenticationError(
+                "Missing required X-Kavach-Timestamp or X-Kavach-Signature webhook headers."
+            )
+
+        try:
+            ts_int = int(ts_clean)
+        except ValueError as exc:
+            raise AuthenticationError("Invalid X-Kavach-Timestamp header.") from exc
+
+        current_epoch = now_epoch if now_epoch is not None else time.time()
+        if abs(current_epoch - ts_int) > WEBHOOK_MAX_CLOCK_SKEW_SECONDS:
+            await self._audit_webhook(
+                tenant_id=tenant_id,
+                connector_id=connector.id,
+                action="connector.webhook_rejected",
+                outcome="failure",
+                ip_address=ip_address,
+                details={"reason": "timestamp_outside_replay_window", "connector_type": "generic"},
+            )
+            raise AuthenticationError("Webhook timestamp is outside the allowed 5-minute replay window.")
+
+        expected_sig = compute_aws_inspector_webhook_signature(
+            secret=webhook_secret,
+            timestamp=ts_clean,
+            raw_body=raw_body,
+        )
+        if not hmac.compare_digest(sig_clean, expected_sig):
+            await self._audit_webhook(
+                tenant_id=tenant_id,
+                connector_id=connector.id,
+                action="connector.webhook_rejected",
+                outcome="failure",
+                ip_address=ip_address,
+                details={"reason": "invalid_signature", "connector_type": "generic"},
+            )
+            raise AuthenticationError("Webhook HMAC signature verification failed.")
+
+        try:
+            parsed_body = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ConnectorError(
+                "Generic webhook body must be valid UTF-8 JSON.",
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=400,
+            ) from exc
+
+        validated_mapping = validate_generic_mapping_config(cfg.get("mapping"))
+        records = extract_records_from_json(parsed_body, validated_mapping["records_path"])
+        if not records:
+            raise ConnectorError(
+                "Webhook JSON payload did not yield any records matching mapping.records_path.",
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=400,
+            )
+
+        new_count = 0
+        updated_count = 0
+        closed_count = 0
+        failed_count = 0
+        errors: list[str] = []
+        hashes: list[str] = []
+
+        for idx, rec in enumerate(records[:500]):
+            try:
+                normalized = normalize_generic_record(
+                    rec,
+                    validated_mapping=validated_mapping,
+                    source_prefix="generic",
+                )
+                asset = await self._repo.resolve_or_create_asset(
+                    tenant_id=tenant_id,
+                    owner_group_id=connector.owner_group_id,
+                    source=connector.type,
+                    normalized_asset=normalized.asset,
+                )
+                outcome = await self._repo.upsert_normalized_finding(
+                    tenant_id=tenant_id,
+                    connector_id=connector.id,
+                    source=connector.type,
+                    asset=asset,
+                    normalized=normalized,
+                )
+                hashes.append(normalized.payload_sha256)
+                if outcome == "new":
+                    new_count += 1
+                elif outcome == "closed":
+                    closed_count += 1
+                else:
+                    updated_count += 1
+            except Exception as exc:
+                failed_count += 1
+                errors.append(f"record[{idx}]: {exc}")
+
+        now = datetime.now(UTC)
+        batch_sha = compute_payload_sha256({"connector_id": str(connector.id), "hashes": hashes})
+        connector.last_success_at = now
+        connector.last_error = "; ".join(errors[:3]) if errors else None
+        if connector.status == ConnectorStatus.ERROR.value and not errors:
+            connector.status = ConnectorStatus.ACTIVE.value
+        await self._repo.save_connector(connector)
+
+        await self._audit_webhook(
+            tenant_id=tenant_id,
+            connector_id=connector.id,
+            action="connector.webhook_ingested",
+            outcome="success",
+            ip_address=ip_address,
+            details={
+                "connector_type": connector.type,
+                "ingested_count": new_count + updated_count + closed_count,
+                "new_count": new_count,
+                "updated_count": updated_count,
+                "closed_count": closed_count,
+                "failed_count": failed_count,
+                "payload_sha256": batch_sha,
+            },
+        )
+        return GenericWebhookResponse(
+            connector_id=connector.id,
+            tenant_id=tenant_id,
+            ingested_count=new_count + updated_count + closed_count,
+            new_count=new_count,
+            updated_count=updated_count,
+            closed_count=closed_count,
+            failed_count=failed_count,
+            errors=errors[:10],
+            payload_sha256=batch_sha,
             received_at=now,
         )
 

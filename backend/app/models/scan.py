@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -68,12 +70,31 @@ class FindingStatus(StrEnum):
     FIXED = "fixed"
     REOPENED = "reopened"
     POSSIBLY_FIXED = "possibly_fixed"
+    STALE = "stale"
     ACCEPTED_RISK = "accepted_risk"
     FALSE_POSITIVE = "false_positive"
 
 
+class EnrichmentFeed(StrEnum):
+    """Supported external threat-intelligence enrichment feeds."""
+
+    NVD = "nvd"
+    CISA_KEV = "cisa_kev"
+    EPSS = "epss"
+
+
+class EnrichmentSyncStatus(StrEnum):
+    """Execution states for global enrichment feed sync jobs."""
+
+    IDLE = "idle"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    PARTIAL = "partial"
+    FAILED = "failed"
+
+
 class Vulnerability(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Tenant-scoped normalized vulnerability catalog record (CVE, plugin ID, template ID, or rule ID)."""
+    """Tenant-scoped normalized vulnerability catalog record enriched with NVD, CISA KEV, and EPSS."""
 
     __tablename__ = "vulnerabilities"
     __table_args__ = (
@@ -83,8 +104,22 @@ class Vulnerability(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "severity IN ('critical', 'high', 'medium', 'low', 'info')",
             name="ck_vulnerabilities_severity_valid",
         ),
+        CheckConstraint(
+            "cvss_score IS NULL OR (cvss_score >= 0.0 AND cvss_score <= 10.0)",
+            name="ck_vulnerabilities_cvss_range",
+        ),
+        CheckConstraint(
+            "epss_score IS NULL OR (epss_score >= 0.0 AND epss_score <= 1.0)",
+            name="ck_vulnerabilities_epss_score_range",
+        ),
+        CheckConstraint(
+            "epss_percentile IS NULL OR (epss_percentile >= 0.0 AND epss_percentile <= 1.0)",
+            name="ck_vulnerabilities_epss_percentile_range",
+        ),
         Index("ix_vulnerabilities_tenant_id", "tenant_id"),
         Index("ix_vulnerabilities_tenant_severity", "tenant_id", "severity"),
+        Index("ix_vulnerabilities_tenant_cve_id", "tenant_id", "cve_id"),
+        Index("ix_vulnerabilities_tenant_is_kev", "tenant_id", "is_kev"),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -93,11 +128,25 @@ class Vulnerability(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
     )
     external_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    cve_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     severity: Mapped[str] = mapped_column(String(16), nullable=False, default=Severity.INFO.value)
     cvss_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cvss_vector: Mapped[str | None] = mapped_column(String(128), nullable=True)
     cwe_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    cwe: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    epss_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    epss_percentile: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_kev: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    kev_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    kev_date_added: Mapped[date | None] = mapped_column(Date, nullable=True)
+    kev_ransomware_use: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    nvd_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    nvd_last_modified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    enriched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     remediation: Mapped[str | None] = mapped_column(Text, nullable=True)
     references: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
 
@@ -182,7 +231,7 @@ class Scan(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class Finding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Tenant-scoped deduplicated vulnerability instance on an asset from a given scanner."""
+    """Tenant-scoped deduplicated vulnerability instance on an asset with computed risk score & SLA."""
 
     __tablename__ = "findings"
     __table_args__ = (
@@ -191,8 +240,7 @@ class Finding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "tenant_id",
             "asset_id",
             "vulnerability_id",
-            "scanner",
-            name="uq_findings_tenant_dedup",
+            name="uq_findings_tenant_asset_vuln",
         ),
         ForeignKeyConstraint(
             ["tenant_id", "asset_id"],
@@ -212,15 +260,21 @@ class Finding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="fk_findings_tenant_last_scan",
         ),
         CheckConstraint(
-            "status IN ('open', 'in_progress', 'fixed', 'reopened', 'possibly_fixed', 'accepted_risk', 'false_positive')",
+            "status IN ('open', 'in_progress', 'fixed', 'reopened', 'possibly_fixed', 'stale', 'accepted_risk', 'false_positive')",
             name="ck_findings_status_valid",
         ),
         CheckConstraint(
             "severity IN ('critical', 'high', 'medium', 'low', 'info')",
             name="ck_findings_severity_valid",
         ),
+        CheckConstraint(
+            "risk_score >= 0.0 AND risk_score <= 100.0",
+            name="ck_findings_risk_score_range",
+        ),
         Index("ix_findings_tenant_id", "tenant_id"),
         Index("ix_findings_tenant_status_sev", "tenant_id", "status", "severity"),
+        Index("ix_findings_tenant_risk_score", "tenant_id", "risk_score"),
+        Index("ix_findings_tenant_sla_due", "tenant_id", "sla_due"),
         Index("ix_findings_tenant_asset_scanner", "tenant_id", "asset_id", "scanner"),
         Index("ix_findings_tenant_last_scan", "tenant_id", "last_scan_id"),
     )
@@ -232,7 +286,7 @@ class Finding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     asset_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
     vulnerability_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
-    scanner: Mapped[str] = mapped_column(String(32), nullable=False)
+    scanner: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default=FindingStatus.OPEN.value)
     severity: Mapped[str] = mapped_column(String(16), nullable=False, default=Severity.INFO.value)
     port: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -243,7 +297,88 @@ class Finding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     last_scan_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     reopened_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    winning_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    seen_sources: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    has_source_conflict: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    conflict_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    risk_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    risk_breakdown: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    sla_due: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    risk_scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     @property
     def organization_id(self) -> uuid.UUID:
         return self.tenant_id
+
+
+class EnrichmentSyncState(TimestampMixin, Base):
+    """Global last-sync state and resumable cursor for NVD, CISA KEV, and EPSS enrichment feeds."""
+
+    __tablename__ = "enrichment_sync_states"
+    __table_args__ = (
+        CheckConstraint(
+            "feed_name IN ('nvd', 'cisa_kev', 'epss')",
+            name="ck_enrichment_sync_states_feed_valid",
+        ),
+        CheckConstraint(
+            "status IN ('idle', 'running', 'completed', 'partial', 'failed')",
+            name="ck_enrichment_sync_states_status_valid",
+        ),
+    )
+
+    feed_name: Mapped[str] = mapped_column(String(32), primary_key=True)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=EnrichmentSyncStatus.IDLE.value
+    )
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cursor: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    items_synced: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    findings_recomputed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class TenantRiskScoringConfig(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Tenant-configurable weights and SLA thresholds for finding risk scoring (tenant_admin only)."""
+
+    __tablename__ = "tenant_risk_scoring_configs"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", name="uq_tenant_risk_scoring_configs_tenant"),
+        CheckConstraint(
+            "cvss_weight >= 0 AND epss_weight >= 0 AND kev_weight >= 0 "
+            "AND vendor_score_weight >= 0 AND asset_criticality_weight >= 0 "
+            "AND internet_exposure_weight >= 0 "
+            "AND (cvss_weight + epss_weight + kev_weight + vendor_score_weight "
+            "+ asset_criticality_weight + internet_exposure_weight) > 0",
+            name="ck_tenant_risk_scoring_weights_positive",
+        ),
+        CheckConstraint(
+            "sla_critical_days >= 1 AND sla_high_days >= 1 "
+            "AND sla_medium_days >= 1 AND sla_low_days >= 1",
+            name="ck_tenant_risk_scoring_sla_positive",
+        ),
+        Index("ix_tenant_risk_scoring_configs_tenant", "tenant_id"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    cvss_weight: Mapped[float] = mapped_column(Float, nullable=False, default=25.0)
+    epss_weight: Mapped[float] = mapped_column(Float, nullable=False, default=20.0)
+    kev_weight: Mapped[float] = mapped_column(Float, nullable=False, default=15.0)
+    vendor_score_weight: Mapped[float] = mapped_column(Float, nullable=False, default=15.0)
+    asset_criticality_weight: Mapped[float] = mapped_column(Float, nullable=False, default=15.0)
+    internet_exposure_weight: Mapped[float] = mapped_column(Float, nullable=False, default=10.0)
+    sla_critical_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
+    sla_high_days: Mapped[int] = mapped_column(Integer, nullable=False, default=14)
+    sla_medium_days: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    sla_low_days: Mapped[int] = mapped_column(Integer, nullable=False, default=90)
+    kev_sla_override: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+

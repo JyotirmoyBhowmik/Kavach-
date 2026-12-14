@@ -380,7 +380,7 @@ async def test_tenable_full_and_incremental_sync_lifecycle(
 
     # Verify plugin -> vulnerability & finding normalization (CVE list, CVSS, VPR, solution, plugin id)
     vuln_by_ext = {v.external_id: v for v in store.vulnerabilities.values()}
-    openssl_vuln = vuln_by_ext["tenable:plugin:195061"]
+    openssl_vuln = vuln_by_ext["CVE-2024-0001"]
     assert openssl_vuln.cvss_score == 9.8
     assert "CVE-2024-0001" in openssl_vuln.references
     assert "CVE-2024-0002" in openssl_vuln.references

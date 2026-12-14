@@ -14,7 +14,7 @@ from app.models.connector import (
 )
 
 ALLOWED_SCHEDULES: frozenset[str] = frozenset(
-    {"manual", "hourly", "every_6h", "every_12h", "daily", "weekly"}
+    {"manual", "every_15m", "hourly", "every_6h", "every_12h", "daily", "weekly"}
 )
 
 
@@ -134,6 +134,9 @@ class ConnectorResponse(BaseModel):
     schedule: str
     last_success_at: datetime | None = None
     last_error: str | None = None
+    consecutive_failures: int = 0
+    next_retry_at: datetime | None = None
+    failure_alerted_at: datetime | None = None
     created_by_user_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
@@ -264,4 +267,116 @@ class AwsInspectorWebhookResponse(BaseModel):
     outcome: str
     payload_sha256: str
     received_at: datetime
+
+
+class GenericWebhookResponse(BaseModel):
+    """Response returned after verifying and ingesting a signed generic connector webhook payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    connector_id: UUID
+    tenant_id: UUID
+    ingested_count: int
+    new_count: int
+    updated_count: int
+    closed_count: int
+    failed_count: int
+    errors: list[str] = Field(default_factory=list)
+    payload_sha256: str
+    received_at: datetime
+
+
+class GenericMappingPreviewRequest(BaseModel):
+    """Dry-run mapping preview request using sample JSON or CSV data (no persistence, no HTTP calls)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mapping: dict[str, Any]
+    sample_payload: Any
+    payload_format: str = Field(default="json", pattern="^(json|csv)$")
+    csv_delimiter: str = Field(default=",", min_length=1, max_length=1)
+
+
+class GenericMappingPreviewResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total_extracted: int
+    preview_count: int
+    failed_count: int
+    findings: list[dict[str, Any]]
+    errors: list[str]
+    payload_sha256: str
+
+
+class MappingTemplateCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+    mode: str = Field(default="rest_pull", pattern="^(rest_pull|webhook|file_fetch)$")
+    vendor_hint: str | None = Field(default=None, max_length=80)
+    definition: dict[str, Any]
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def strip_template_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class MappingTemplateImportRequest(BaseModel):
+    """Portable tenant-scoped mapping template import payload (strictly credential-free)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: str = Field(default="1.0", min_length=1, max_length=16)
+    name: str = Field(min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+    mode: str = Field(default="rest_pull", pattern="^(rest_pull|webhook|file_fetch)$")
+    vendor_hint: str | None = Field(default=None, max_length=80)
+    definition: dict[str, Any]
+    exported_at: datetime | None = None
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def strip_import_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class MappingTemplateResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    tenant_id: UUID
+    name: str
+    description: str | None = None
+    mode: str
+    vendor_hint: str | None = None
+    schema_version: str
+    definition: dict[str, Any]
+    created_by_user_id: UUID | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class MappingTemplateExportResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: str
+    exported_at: datetime
+    name: str
+    description: str | None = None
+    mode: str
+    vendor_hint: str | None = None
+    definition: dict[str, Any]
+
+
+class MappingTemplateListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[MappingTemplateResponse]
+    total: int
+    limit: int
+    next_cursor: str | None = None
+    has_more: bool = False
+
 

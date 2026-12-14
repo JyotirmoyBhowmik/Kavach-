@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
+  Download,
   History,
   KeyRound,
   PauseCircle,
@@ -13,22 +15,31 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { GenericConnectorBuilder } from './GenericConnectorBuilder';
 import {
   CONNECTOR_SCHEDULES,
+  CROWDSTRIKE_FALCON_CLOUDS,
   buildAwsInspectorEventBridgePatternJson,
   buildAwsInspectorIamPolicyJson,
   buildAwsInspectorTrustPolicyJson,
   buildAwsInspectorWebhookUrl,
+  buildCrowdStrikeFalconSetupGuide,
+  buildGenericWebhookUrl,
   buildMicrosoftDefenderPermissionsGuide,
   canManageConnectors,
   defaultConfigJsonForType,
+  formatConnectorAlertTypeLabel,
   formatConnectorStatusLabel,
   formatScheduleLabel,
   formatSyncStatusLabel,
   generateSecureExternalId,
+  parseConnectorConfigJson,
+  resolveCrowdStrikeCloudOption,
   validateConnectorForm,
   type ConnectorFormErrors,
 } from '../lib/connectorDomain';
@@ -84,9 +95,18 @@ export function ConnectorsSection() {
     tenant,
     teams,
     connectors,
+    connectorAlerts,
     connectorDescriptors,
+    mappingTemplates,
     syncRuns,
     refreshConnectors,
+    acknowledgeConnectorAlert,
+    refreshMappingTemplates,
+    previewGenericMapping,
+    createMappingTemplate,
+    exportMappingTemplate,
+    importMappingTemplate,
+    deleteMappingTemplate,
     loadConnectorRuns,
     createConnector,
     updateConnector,
@@ -107,8 +127,9 @@ export function ConnectorsSection() {
   const [awsGuideTab, setAwsGuideTab] = useState<'iam' | 'trust' | 'eventbridge'>('iam');
   const [defenderGuideTab, setDefenderGuideTab] = useState<'cloud' | 'endpoint' | 'cli'>('cloud');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const templateImportRef = useRef<HTMLInputElement | null>(null);
   const [formValues, setFormValues] = useState<ConnectorFormValues>(() => {
-    const initialType = connectorDescriptors[0]?.type ?? 'microsoft_defender';
+    const initialType = connectorDescriptors[0]?.type ?? 'generic';
     return {
       type: initialType,
       name: '',
@@ -122,6 +143,16 @@ export function ConnectorsSection() {
       entra_tenant_id: '',
       entra_client_id: '',
       entra_client_secret: '',
+      falcon_cloud: 'us-1',
+      falcon_client_id: '',
+      falcon_client_secret: '',
+      generic_api_key: '',
+      generic_bearer_token: '',
+      generic_basic_username: '',
+      generic_basic_password: '',
+      generic_oauth_client_id: '',
+      generic_oauth_client_secret: '',
+      generic_webhook_secret: '',
       configJson: defaultConfigJsonForType(initialType),
     };
   });
@@ -148,7 +179,8 @@ export function ConnectorsSection() {
 
   useEffect(() => {
     void refreshConnectors().catch(() => undefined);
-  }, [refreshConnectors]);
+    void refreshMappingTemplates().catch(() => undefined);
+  }, [refreshConnectors, refreshMappingTemplates]);
 
   useEffect(() => {
     if (!selectedConnectorId && connectors.length > 0) {
@@ -213,8 +245,8 @@ export function ConnectorsSection() {
     };
   }, [connectors, syncRuns]);
 
-  const openCreateForm = () => {
-    const nextType = connectorDescriptors[0]?.type ?? 'microsoft_defender';
+  const openCreateForm = (preferredType?: string) => {
+    const nextType = preferredType ?? connectorDescriptors[0]?.type ?? 'generic';
     setEditingConnector(null);
     setFormErrors({});
     setAwsGuideTab('iam');
@@ -232,6 +264,16 @@ export function ConnectorsSection() {
       entra_tenant_id: '',
       entra_client_id: '',
       entra_client_secret: '',
+      falcon_cloud: 'us-1',
+      falcon_client_id: '',
+      falcon_client_secret: '',
+      generic_api_key: '',
+      generic_bearer_token: '',
+      generic_basic_username: '',
+      generic_basic_password: '',
+      generic_oauth_client_id: '',
+      generic_oauth_client_secret: '',
+      generic_webhook_secret: '',
       configJson: defaultConfigJsonForType(nextType),
     });
     setDrawerOpen(true);
@@ -242,6 +284,13 @@ export function ConnectorsSection() {
     setFormErrors({});
     setAwsGuideTab('iam');
     setDefenderGuideTab('cloud');
+    const resolvedCloud = resolveCrowdStrikeCloudOption(
+      typeof connector.config?.cloud === 'string'
+        ? connector.config.cloud
+        : typeof connector.config?.base_url === 'string'
+          ? connector.config.base_url
+          : undefined,
+    );
     setFormValues({
       type: connector.type,
       name: connector.name,
@@ -256,6 +305,16 @@ export function ConnectorsSection() {
       entra_tenant_id: '',
       entra_client_id: '',
       entra_client_secret: '',
+      falcon_cloud: resolvedCloud.id,
+      falcon_client_id: '',
+      falcon_client_secret: '',
+      generic_api_key: '',
+      generic_bearer_token: '',
+      generic_basic_username: '',
+      generic_basic_password: '',
+      generic_oauth_client_id: '',
+      generic_oauth_client_secret: '',
+      generic_webhook_secret: '',
       configJson: JSON.stringify(connector.config ?? {}, null, 2),
     });
     setDrawerOpen(true);
@@ -297,6 +356,15 @@ export function ConnectorsSection() {
         entra_tenant_id: '',
         entra_client_id: '',
         entra_client_secret: '',
+        falcon_client_id: '',
+        falcon_client_secret: '',
+        generic_api_key: '',
+        generic_bearer_token: '',
+        generic_basic_username: '',
+        generic_basic_password: '',
+        generic_oauth_client_id: '',
+        generic_oauth_client_secret: '',
+        generic_webhook_secret: '',
       }));
       setDrawerOpen(false);
     } catch (err) {
@@ -306,6 +374,66 @@ export function ConnectorsSection() {
       });
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleTemplateCardExport = async (templateId: string) => {
+    try {
+      const exported = await exportMappingTemplate(templateId);
+      const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${exported.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-template.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setFeedback({
+        kind: 'success',
+        message: `Exported mapping template "${exported.name}" as credential-free JSON.`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'Unable to export mapping template.',
+      });
+    }
+  };
+
+  const handleTemplateCardImport = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Template file must contain a JSON object.');
+      }
+      const imported = await importMappingTemplate(parsed as Record<string, unknown>);
+      setFeedback({
+        kind: 'success',
+        message: `Imported tenant mapping template "${imported.name}".`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'Unable to import mapping template.',
+      });
+    }
+  };
+
+  const handleTemplateCardDelete = async (templateId: string, templateName: string) => {
+    try {
+      await deleteMappingTemplate(templateId);
+      setFeedback({
+        kind: 'success',
+        message: `Deleted mapping template "${templateName}".`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'Unable to delete mapping template.',
+      });
     }
   };
 
@@ -396,7 +524,7 @@ export function ConnectorsSection() {
           {isAdmin && (
             <button
               type="button"
-              onClick={openCreateForm}
+              onClick={() => openCreateForm()}
               className="inline-flex min-h-10 items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap"
             >
               <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -459,6 +587,65 @@ export function ConnectorsSection() {
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
+        </div>
+      )}
+
+      {connectorAlerts.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-300 bg-amber-50/90 px-5 py-4 text-sm text-amber-950"
+        >
+          <div className="flex items-center gap-2 font-semibold text-amber-900">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+            <span>
+              {connectorAlerts.length} Scheduled Sync{' '}
+              {connectorAlerts.length === 1 ? 'Alert' : 'Alerts'} Requiring Attention
+            </span>
+          </div>
+          <ul className="mt-3 divide-y divide-amber-200/80">
+            {connectorAlerts.map((alert) => (
+              <li
+                key={alert.id}
+                className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-amber-950">
+                    {alert.connector_name ?? alert.connector_id.slice(0, 8)} ·{' '}
+                    <span className="font-normal text-amber-800">
+                      {formatConnectorAlertTypeLabel(alert.alert_type)} ({alert.consecutive_failures}{' '}
+                      {alert.consecutive_failures === 1 ? 'failure' : 'consecutive failures'})
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-amber-900/90">{alert.message}</p>
+                </div>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void acknowledgeConnectorAlert(alert.id)
+                        .then(() =>
+                          setFeedback({
+                            kind: 'success',
+                            message: `Acknowledged scheduler alert for ${alert.connector_name ?? 'connector'}.`,
+                          }),
+                        )
+                        .catch((err) =>
+                          setFeedback({
+                            kind: 'error',
+                            message:
+                              err instanceof Error ? err.message : 'Failed to acknowledge alert.',
+                          }),
+                        );
+                    }}
+                    className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
+                  >
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Acknowledge</span>
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -533,6 +720,15 @@ export function ConnectorsSection() {
                         </button>
                         {connector.last_error && (
                           <p className="mt-1 text-xs text-rose-700">{connector.last_error}</p>
+                        )}
+                        {(connector.consecutive_failures ?? 0) > 0 && (
+                          <p className="mt-0.5 font-mono text-xs text-amber-800">
+                            {connector.consecutive_failures} failed{' '}
+                            {connector.consecutive_failures === 1 ? 'attempt' : 'attempts'}
+                            {connector.next_retry_at
+                              ? ` · next retry ${formatTimestamp(connector.next_retry_at)}`
+                              : ''}
+                          </p>
                         )}
                       </td>
                       <td className="px-4 py-4 align-top text-slate-700">{groupLabel}</td>
@@ -1121,6 +1317,273 @@ export function ConnectorsSection() {
         );
       })()}
 
+      {/* Selected CrowdStrike Falcon Spotlight Setup Reference Panel */}
+      {selectedConnector && selectedConnector.type === 'crowdstrike_falcon' && (() => {
+        const falconGuide = buildCrowdStrikeFalconSetupGuide();
+        const activeCloud = resolveCrowdStrikeCloudOption(
+          typeof selectedConnector.config?.cloud === 'string'
+            ? selectedConnector.config.cloud
+            : typeof selectedConnector.config?.base_url === 'string'
+              ? selectedConnector.config.base_url
+              : undefined,
+        );
+        return (
+          <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+            <div className="flex flex-col gap-2 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  CrowdStrike Falcon Spotlight Setup · {selectedConnector.name}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Selected Falcon Cloud:{' '}
+                  <code className="font-mono text-slate-900">{activeCloud.baseUrl}</code>
+                </p>
+              </div>
+              <span className="font-mono text-xs text-slate-600">
+                Read-only API integration · No Kavach agent
+              </span>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-1.5 text-xs text-slate-700">
+                <p className="font-semibold text-slate-900">Agent &amp; API Architecture</p>
+                <p>{falconGuide.architectureNote}</p>
+                <p className="text-slate-600">{falconGuide.statusSemanticsNote}</p>
+              </div>
+
+              <div className="overflow-x-auto rounded-md border border-slate-200">
+                <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                  <thead className="bg-slate-50 font-semibold text-slate-700">
+                    <tr>
+                      <th className="px-3.5 py-2">Falcon API Client Scope</th>
+                      <th className="px-3.5 py-2">Permission</th>
+                      <th className="px-3.5 py-2">Requirement</th>
+                      <th className="px-3.5 py-2">Purpose</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {falconGuide.scopes.map((item) => (
+                      <tr key={item.scope}>
+                        <td className="px-3.5 py-2 font-mono font-medium text-slate-900">
+                          {item.scope}
+                        </td>
+                        <td className="px-3.5 py-2 font-medium text-emerald-700">
+                          {item.permission} only (No Write)
+                        </td>
+                        <td className="px-3.5 py-2 text-slate-700">
+                          {item.required ? 'Required' : 'Optional'}
+                        </td>
+                        <td className="px-3.5 py-2 text-slate-600">{item.purpose}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Selected Generic Connector Setup Reference Panel */}
+      {selectedConnector && selectedConnector.type === 'generic' && (() => {
+        const cfg = selectedConnector.config ?? {};
+        const mode = String(cfg.mode ?? 'rest_pull');
+        const authObj =
+          cfg.auth && typeof cfg.auth === 'object' && !Array.isArray(cfg.auth)
+            ? (cfg.auth as Record<string, unknown>)
+            : {};
+        const pagObj =
+          cfg.pagination && typeof cfg.pagination === 'object' && !Array.isArray(cfg.pagination)
+            ? (cfg.pagination as Record<string, unknown>)
+            : {};
+        const allowedHosts = Array.isArray(cfg.allowed_hosts)
+          ? (cfg.allowed_hosts as string[]).join(', ')
+          : '—';
+        const webhookUrl = buildGenericWebhookUrl(
+          apiBaseUrl,
+          selectedConnector.tenant_id,
+          selectedConnector.id,
+        );
+        return (
+          <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+            <div className="flex flex-col gap-2 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Generic Connector Summary · {selectedConnector.name}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Mode: <code className="font-mono text-slate-900">{mode}</code> · Auth:{' '}
+                  <code className="font-mono text-slate-900">{String(authObj.type ?? 'none')}</code>
+                  {mode === 'rest_pull' && (
+                    <>
+                      {' '}
+                      · Pagination:{' '}
+                      <code className="font-mono text-slate-900">
+                        {String(pagObj.style ?? 'none')}
+                      </code>
+                    </>
+                  )}
+                </p>
+              </div>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => openEditForm(selectedConnector)}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Open Mapping Builder</span>
+                </button>
+              )}
+            </div>
+            <div className="p-5 space-y-3 text-xs text-slate-700">
+              {mode === 'webhook' ? (
+                <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800">
+                      Signed Generic Webhook Endpoint (POST)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyText('panel-generic-webhook', webhookUrl)}
+                      className="inline-flex min-h-7 items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      {copiedKey === 'panel-generic-webhook' ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" aria-hidden="true" />
+                          <span>Copy URL</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <code className="block break-all font-mono text-slate-900">{webhookUrl}</code>
+                  <p className="text-slate-600">
+                    Sign requests with <code className="font-mono">X-Kavach-Timestamp</code> and{' '}
+                    <code className="font-mono">
+                      X-Kavach-Signature: sha256=HMAC_SHA256(webhook_secret,
+                      &quot;timestamp.raw_body&quot;)
+                    </code>
+                    .
+                  </p>
+                </div>
+              ) : (
+                <p>
+                  Allowlisted Vendor Hosts:{' '}
+                  <code className="font-mono text-slate-900">{allowedHosts}</code>
+                </p>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Tenant Mapping Templates Panel */}
+      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Tenant Mapping Templates (Generic Connectors)
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Reusable, credential-free JSONPath mapping definitions scoped to this tenant. Export
+              or import JSON across environments.
+            </p>
+          </div>
+          {isAdmin && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => templateImportRef.current?.click()}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Import Template JSON</span>
+              </button>
+              <input
+                ref={templateImportRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={(event) => void handleTemplateCardImport(event)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => openCreateForm('generic')}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>New Generic Connector</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {mappingTemplates.length === 0 ? (
+          <div className="px-6 py-8 text-center text-sm text-slate-600">
+            No saved mapping templates yet. Open the Generic Connector builder to save or import a
+            reusable template.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+              <thead className="bg-slate-50 font-semibold uppercase tracking-wide text-slate-600">
+                <tr>
+                  <th className="px-5 py-2.5">Template</th>
+                  <th className="px-4 py-2.5">Mode</th>
+                  <th className="px-4 py-2.5">Vendor Hint</th>
+                  <th className="px-4 py-2.5">Updated</th>
+                  <th className="px-5 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 bg-white">
+                {mappingTemplates.map((tpl) => (
+                  <tr key={tpl.id} className="hover:bg-slate-50/50">
+                    <td className="px-5 py-3">
+                      <span className="block font-medium text-slate-900">{tpl.name}</span>
+                      {tpl.description && (
+                        <span className="block text-[11px] text-slate-500">{tpl.description}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-slate-700">{tpl.mode}</td>
+                    <td className="px-4 py-3 text-slate-600">{tpl.vendor_hint ?? '—'}</td>
+                    <td className="px-4 py-3 font-mono text-slate-500">
+                      {formatTimestamp(tpl.updated_at)}
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleTemplateCardExport(tpl.id)}
+                          className="inline-flex min-h-7 items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Download className="h-3 w-3" aria-hidden="true" />
+                          <span>Export</span>
+                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => void handleTemplateCardDelete(tpl.id, tpl.name)}
+                            className="inline-flex min-h-7 items-center gap-1 rounded border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-medium text-rose-700 hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                            <span>Delete</span>
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       {/* Add / Edit Connector Dialog */}
       {drawerOpen && (
         <div
@@ -1129,7 +1592,11 @@ export function ConnectorsSection() {
           aria-modal="true"
           aria-labelledby="connector-dialog-title"
         >
-          <div className="flex h-full w-full max-w-lg flex-col bg-white border-l border-slate-200 shadow-xl">
+          <div
+            className={`flex h-full w-full flex-col bg-white border-l border-slate-200 shadow-xl ${
+              formValues.type.trim().toLowerCase() === 'generic' ? 'max-w-2xl' : 'max-w-lg'
+            }`}
+          >
             <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
               <div>
                 <h2
@@ -1184,6 +1651,16 @@ export function ConnectorsSection() {
                       entra_tenant_id: '',
                       entra_client_id: '',
                       entra_client_secret: '',
+                      falcon_cloud: 'us-1',
+                      falcon_client_id: '',
+                      falcon_client_secret: '',
+                      generic_api_key: '',
+                      generic_bearer_token: '',
+                      generic_basic_username: '',
+                      generic_basic_password: '',
+                      generic_oauth_client_id: '',
+                      generic_oauth_client_secret: '',
+                      generic_webhook_secret: '',
                       configJson: editingConnector
                         ? prev.configJson
                         : defaultConfigJsonForType(nextType),
@@ -1298,7 +1775,167 @@ export function ConnectorsSection() {
                   <span>Read-Only Credentials (Write-Only)</span>
                 </div>
 
-                {formValues.type.trim().toLowerCase() === 'microsoft_defender' ? (() => {
+                {formValues.type.trim().toLowerCase() === 'generic' ? (
+                  <GenericConnectorBuilder
+                    formValues={formValues}
+                    formErrors={formErrors}
+                    editingConnector={editingConnector}
+                    apiBaseUrl={apiBaseUrl}
+                    tenantId={tenant?.id ?? user?.organization_id ?? '<TENANT_ID>'}
+                    mappingTemplates={mappingTemplates}
+                    onChangeFormValues={setFormValues}
+                    onPreviewMapping={previewGenericMapping}
+                    onSaveTemplate={createMappingTemplate}
+                    onExportTemplate={exportMappingTemplate}
+                    onImportTemplate={importMappingTemplate}
+                    onTestRunConnector={
+                      editingConnector
+                        ? async () => {
+                            await handleTestConnector(editingConnector);
+                            await handleRunNow(editingConnector);
+                          }
+                        : undefined
+                    }
+                  />
+                ) : formValues.type.trim().toLowerCase() === 'crowdstrike_falcon' ? (() => {
+                  const falconGuide = buildCrowdStrikeFalconSetupGuide();
+                  return (
+                    <>
+                      <p className="text-xs text-slate-600">
+                        {editingConnector
+                          ? 'Saved Falcon OAuth2 credentials are encrypted and never displayed. Leave both fields blank to keep saved credentials, or enter both to rotate them.'
+                          : 'Enter OAuth2 client credentials for a read-only CrowdStrike Falcon API client. Credentials are encrypted on save and never returned.'}
+                      </p>
+
+                      <div className="rounded-md border border-slate-200 bg-white p-3 space-y-1 text-[11px] text-slate-700">
+                        <p className="font-semibold text-slate-900">
+                          Falcon sensors are the endpoint agent; Kavach only reads results via API.
+                        </p>
+                        <p className="text-slate-600">
+                          Required Falcon API Client scopes:{' '}
+                          <span className="font-mono font-semibold text-slate-900">
+                            Spotlight vulnerabilities: Read
+                          </span>{' '}
+                          (and optionally{' '}
+                          <span className="font-mono font-semibold text-slate-900">Hosts: Read</span>{' '}
+                          if used). Grant <span className="font-semibold">zero write scopes</span>.
+                        </p>
+                      </div>
+
+                      <div className="space-y-3">
+                        <div>
+                          <label
+                            htmlFor="connector-falcon-cloud"
+                            className="block text-xs font-medium text-slate-700"
+                          >
+                            Falcon Cloud Region (Allowlisted Base URL)
+                          </label>
+                          <select
+                            id="connector-falcon-cloud"
+                            value={formValues.falcon_cloud}
+                            onChange={(event) => {
+                              const nextCloudId = event.target.value;
+                              const cloudOpt = resolveCrowdStrikeCloudOption(nextCloudId);
+                              setFormValues((prev) => {
+                                const parsed = parseConnectorConfigJson(prev.configJson);
+                                const nextCfg = {
+                                  ...(parsed.config ?? {}),
+                                  cloud: cloudOpt.id,
+                                  base_url: cloudOpt.baseUrl,
+                                };
+                                return {
+                                  ...prev,
+                                  falcon_cloud: cloudOpt.id,
+                                  configJson: JSON.stringify(nextCfg, null, 2),
+                                };
+                              });
+                            }}
+                            className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                          >
+                            {CROWDSTRIKE_FALCON_CLOUDS.map((cloud) => (
+                              <option key={cloud.id} value={cloud.id}>
+                                {cloud.label}
+                              </option>
+                            ))}
+                          </select>
+                          {formErrors.falcon_cloud && (
+                            <p className="mt-1 text-xs text-rose-700">{formErrors.falcon_cloud}</p>
+                          )}
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="connector-falcon-client-id"
+                            className="block text-xs font-medium text-slate-700"
+                          >
+                            Falcon OAuth2 Client ID
+                          </label>
+                          <input
+                            id="connector-falcon-client-id"
+                            type="text"
+                            autoComplete="off"
+                            required={!editingConnector}
+                            value={formValues.falcon_client_id}
+                            onChange={(event) =>
+                              setFormValues((prev) => ({
+                                ...prev,
+                                falcon_client_id: event.target.value,
+                              }))
+                            }
+                            placeholder={
+                              editingConnector
+                                ? 'Leave blank to keep saved Client ID'
+                                : '32-char Falcon API Client ID'
+                            }
+                            className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                          />
+                          {formErrors.falcon_client_id && (
+                            <p className="mt-1 text-xs text-rose-700">
+                              {formErrors.falcon_client_id}
+                            </p>
+                          )}
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="connector-falcon-client-secret"
+                            className="block text-xs font-medium text-slate-700"
+                          >
+                            Falcon OAuth2 Client Secret
+                          </label>
+                          <input
+                            id="connector-falcon-client-secret"
+                            type="password"
+                            autoComplete="new-password"
+                            required={!editingConnector}
+                            value={formValues.falcon_client_secret}
+                            onChange={(event) =>
+                              setFormValues((prev) => ({
+                                ...prev,
+                                falcon_client_secret: event.target.value,
+                              }))
+                            }
+                            placeholder={
+                              editingConnector
+                                ? 'Leave blank to keep saved Client Secret'
+                                : 'Falcon API Client Secret'
+                            }
+                            className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                          />
+                          {formErrors.falcon_client_secret && (
+                            <p className="mt-1 text-xs text-rose-700">
+                              {formErrors.falcon_client_secret}
+                            </p>
+                          )}
+                        </div>
+
+                        <p className="text-[11px] text-slate-500">
+                          {falconGuide.statusSemanticsNote}
+                        </p>
+                      </div>
+                    </>
+                  );
+                })() : formValues.type.trim().toLowerCase() === 'microsoft_defender' ? (() => {
                   const defenderGuide = buildMicrosoftDefenderPermissionsGuide(
                     formValues.entra_client_id,
                   );

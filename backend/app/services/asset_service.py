@@ -96,10 +96,12 @@ class AssetService:
         asset_repo: AssetRepository,
         iam_repo: IamRepository,
         audit_repo: AuditRepository,
+        enrichment_repo: Any = None,
     ) -> None:
         self._asset_repo = asset_repo
         self._iam_repo = iam_repo
         self._audit_repo = audit_repo
+        self._enrichment_repo = enrichment_repo
 
     async def list_assets(
         self,
@@ -307,6 +309,19 @@ class AssetService:
 
         updated = await self._asset_repo.update_asset(asset, normalized_updates)
 
+        recomputed_findings = 0
+        if self._enrichment_repo is not None and (
+            "criticality" in normalized_updates or "internet_exposed" in normalized_updates
+        ):
+            recomputed_findings = await self._enrichment_repo.recompute_findings_risk(
+                tenant_id=principal.tenant_id,
+                asset_id=updated.id,
+            )
+
+        audit_details: dict[str, Any] = {"name": updated.name, "changes": audit_diff}
+        if recomputed_findings > 0:
+            audit_details["recomputed_findings_count"] = recomputed_findings
+
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,
@@ -317,7 +332,7 @@ class AssetService:
             request_id=request_id_ctx.get(),
             ip_address=ip_address,
             outcome="success",
-            details={"name": updated.name, "changes": audit_diff},
+            details=audit_details,
         )
         return _asset_to_response(updated)
 
