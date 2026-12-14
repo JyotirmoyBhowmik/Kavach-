@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.core.config import Settings, get_settings
 from app.core.errors import AuthenticationError, AuthorizationError
@@ -21,34 +21,135 @@ _bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class Role(StrEnum):
-    """Canonical RBAC roles across Kavach."""
+    """Canonical multi-tenant RBAC roles across Kavach.
 
-    ADMIN = "admin"
+    - ``platform_admin``: platform operator above tenants (tenant provisioning & invites).
+    - ``tenant_admin``: full administration within a single tenant.
+    - ``analyst``: triage findings, manage assets/scans within assigned domains/groups.
+    - ``remediator``: remediate assets/findings within assigned domains/groups.
+    - ``auditor``: read-only visibility across all domains/groups in a single tenant.
+    - ``executive``: read-only dashboards within a single tenant.
+    """
+
+    PLATFORM_ADMIN = "platform_admin"
+    TENANT_ADMIN = "tenant_admin"
     ANALYST = "analyst"
     REMEDIATOR = "remediator"
     AUDITOR = "auditor"
     EXECUTIVE = "executive"
 
+    # Backward-compatible alias mapping legacy "admin" to tenant_admin
+    ADMIN = "tenant_admin"
+
+    @classmethod
+    def _missing_(cls, value: object) -> Role | None:
+        if isinstance(value, str) and value.strip().lower() == "admin":
+            return cls.TENANT_ADMIN
+        return None
+
+
+TENANT_WIDE_READ_ROLES: frozenset[Role] = frozenset(
+    {Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.AUDITOR}
+)
+TENANT_ADMIN_ROLES: frozenset[Role] = frozenset({Role.PLATFORM_ADMIN, Role.TENANT_ADMIN})
+
 
 class Principal(BaseModel):
-    """Authenticated caller identity attached to every protected request."""
+    """Authenticated caller identity derived strictly from a server-signed JWT (never client headers/body)."""
 
     model_config = ConfigDict(frozen=True)
 
     user_id: UUID
-    organization_id: UUID
+    tenant_id: UUID
     email: str
     role: Role
-    team_ids: tuple[UUID, ...] = ()
+    domain_ids: tuple[UUID, ...] = ()
+    group_ids: tuple[UUID, ...] = ()
+    domain_roles: dict[UUID, Role] = {}
+    group_roles: dict[UUID, Role] = {}
     mfa_verified: bool = False
     auth_provider: str = "local"
 
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_legacy_aliases(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        payload = dict(data)
+        if "tenant_id" not in payload and "organization_id" in payload:
+            payload["tenant_id"] = payload.pop("organization_id")
+        if "group_ids" not in payload and "team_ids" in payload:
+            payload["group_ids"] = payload.pop("team_ids")
+        return payload
+
+    @property
+    def organization_id(self) -> UUID:
+        """Backward-compatible alias for tenant_id."""
+        return self.tenant_id
+
+    @property
+    def team_ids(self) -> tuple[UUID, ...]:
+        """Backward-compatible alias for group_ids."""
+        return self.group_ids
+
+    @property
+    def is_platform_admin(self) -> bool:
+        return self.role == Role.PLATFORM_ADMIN
+
+    @property
+    def is_tenant_admin(self) -> bool:
+        return self.role in TENANT_ADMIN_ROLES
+
+    @property
+    def has_tenant_wide_read(self) -> bool:
+        return self.role in TENANT_WIDE_READ_ROLES
+
+    def has_group_scope(self, group_id: UUID, *, domain_id: UUID | None = None) -> bool:
+        if self.has_tenant_wide_read:
+            return True
+        if group_id in self.group_ids:
+            return True
+        if domain_id is not None and domain_id in self.domain_ids:
+            return True
+        return False
+
+    def has_group_write_role(self, group_id: UUID, *, domain_id: UUID | None = None) -> bool:
+        """Enforce per-membership write role when a user belongs to multiple domains/groups."""
+        if self.is_tenant_admin:
+            return True
+        if group_id in self.group_roles:
+            return self.group_roles[group_id] in (Role.TENANT_ADMIN, Role.ANALYST)
+        if domain_id is not None and domain_id in self.domain_roles:
+            return self.domain_roles[domain_id] in (Role.TENANT_ADMIN, Role.ANALYST)
+        if self.role == Role.ANALYST and self.has_group_scope(group_id, domain_id=domain_id):
+            return True
+        return False
+
 
 class ScopedResource(Protocol):
-    """Protocol implemented by domain objects subject to object-level authorization."""
+    """Protocol implemented by domain objects subject to tenant + domain/group authorization."""
 
-    organization_id: UUID
-    owner_team_id: UUID | None
+    tenant_id: UUID
+
+
+def _resource_tenant_id(resource: Any) -> UUID:
+    tid = getattr(resource, "tenant_id", None)
+    if tid is None:
+        tid = getattr(resource, "organization_id", None)
+    if tid is None:
+        raise AuthorizationError("Resource is missing mandatory tenant ownership binding.")
+    return tid
+
+
+def _resource_group_id(resource: Any) -> UUID | None:
+    gid = getattr(resource, "owner_group_id", None)
+    if gid is None:
+        gid = getattr(resource, "owner_team_id", None)
+    return gid
+
+
+def _resource_domain_id(resource: Any) -> UUID | None:
+    return getattr(resource, "domain_id", None)
 
 
 AuditDenialCallback = Callable[..., Awaitable[None]]
@@ -68,27 +169,36 @@ async def get_current_principal(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
     settings: Settings = Depends(get_settings),
 ) -> Principal:
-    """Verify Bearer access token via the active IdentityProvider (Local JWT or OIDC)."""
+    """Verify Bearer access token via the active IdentityProvider.
+
+    ``tenant_id`` is extracted exclusively from the cryptographically signed JWT and is
+    NEVER read from client headers, query params, or request bodies.
+    """
     if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
         raise AuthenticationError("Authentication credentials were not provided.")
 
     provider = get_identity_provider(settings)
     claims = provider.verify_bearer_token(credentials.credentials)
 
-    if claims.user_id is None or claims.organization_id is None:
-        raise AuthenticationError("Token is missing required user or organization bindings.")
+    if claims.user_id is None or claims.tenant_id is None:
+        raise AuthenticationError("Token is missing required user or tenant bindings.")
 
     try:
         role = Role(claims.role)
+        domain_roles = {did: Role(r) for did, r in claims.domain_roles.items()}
+        group_roles = {gid: Role(r) for gid, r in claims.group_roles.items()}
     except ValueError as exc:
         raise AuthenticationError("Token carries an unrecognized role.") from exc
 
     principal = Principal(
         user_id=claims.user_id,
-        organization_id=claims.organization_id,
+        tenant_id=claims.tenant_id,
         email=claims.email,
         role=role,
-        team_ids=claims.team_ids,
+        domain_ids=claims.domain_ids,
+        group_ids=claims.group_ids,
+        domain_roles=domain_roles,
+        group_roles=group_roles,
         mfa_verified=claims.mfa_verified,
         auth_provider=claims.provider,
     )
@@ -98,9 +208,15 @@ async def get_current_principal(
 
 
 def require_role(*allowed_roles: Role) -> Callable[..., Awaitable[Principal]]:
-    """Reusable FastAPI dependency enforcing RBAC role membership and auditing denials."""
+    """Reusable FastAPI dependency enforcing RBAC role membership and auditing denials.
 
-    allowed = frozenset(allowed_roles)
+    ``platform_admin`` is implicitly permitted wherever ``tenant_admin`` is permitted,
+    unless a route explicitly requires only ``Role.PLATFORM_ADMIN``.
+    """
+    expanded = set(allowed_roles)
+    if Role.TENANT_ADMIN in expanded:
+        expanded.add(Role.PLATFORM_ADMIN)
+    allowed = frozenset(expanded)
 
     async def _checker(
         request: Request,
@@ -113,6 +229,7 @@ def require_role(*allowed_roles: Role) -> Callable[..., Awaitable[Principal]]:
             logger.warning(
                 "RBAC permission denied",
                 extra={
+                    "tenant_id": str(principal.tenant_id),
                     "role": principal.role.value,
                     "required_roles": sorted(r.value for r in allowed),
                     "path": request.url.path,
@@ -120,7 +237,7 @@ def require_role(*allowed_roles: Role) -> Callable[..., Awaitable[Principal]]:
                 },
             )
             await record_denial(
-                organization_id=principal.organization_id,
+                tenant_id=principal.tenant_id,
                 actor_user_id=principal.user_id,
                 actor_email=principal.email,
                 action="permission.denied",
@@ -141,71 +258,71 @@ def require_role(*allowed_roles: Role) -> Callable[..., Awaitable[Principal]]:
     return _checker
 
 
-# Backward-compatible alias used in Module 1 routes
 require_roles = require_role
 
 
-def can_access_team_resource(principal: Principal, resource: ScopedResource) -> bool:
-    """Return True if principal is allowed to access resource under org + team boundaries.
-
-    Rules:
-    - All roles are strictly isolated to their own organization_id.
-    - Admin and Auditor have organization-wide visibility across all teams.
-    - Other roles (analyst, remediator, executive) only access team-owned assets/findings
-      belonging to one of their assigned teams.
-    """
-    if resource.organization_id != principal.organization_id:
+def can_access_team_resource(principal: Principal, resource: Any) -> bool:
+    """Return True iff caller is in the same tenant AND holds domain/group scope."""
+    res_tenant_id = _resource_tenant_id(resource)
+    if res_tenant_id != principal.tenant_id:
         return False
 
-    if principal.role in (Role.ADMIN, Role.AUDITOR):
+    if principal.has_tenant_wide_read:
         return True
 
-    if resource.owner_team_id is None:
+    res_group_id = _resource_group_id(resource)
+    res_domain_id = _resource_domain_id(resource)
+    if res_group_id is None and res_domain_id is None:
         return True
 
-    return resource.owner_team_id in principal.team_ids
+    if res_group_id is not None and res_group_id in principal.group_ids:
+        return True
+    if res_domain_id is not None and res_domain_id in principal.domain_ids:
+        return True
+    return False
 
 
 def enforce_object_access(
     principal: Principal,
-    resource: ScopedResource,
+    resource: Any,
     *,
     require_team_membership_for_remediator: bool = True,
 ) -> None:
-    """Enforce tenant and team-level object authorization to prevent IDOR."""
-    if resource.organization_id != principal.organization_id:
-        raise AuthorizationError("Access to resources outside your organization is forbidden.")
+    """Enforce tenant and domain/group object authorization to prevent IDOR."""
+    res_tenant_id = _resource_tenant_id(resource)
+    if res_tenant_id != principal.tenant_id:
+        raise AuthorizationError("Access to resources outside your tenant is forbidden.")
 
-    if principal.role in (Role.ADMIN, Role.AUDITOR):
+    if principal.has_tenant_wide_read:
         return
 
+    res_group_id = _resource_group_id(resource)
+    res_domain_id = _resource_domain_id(resource)
     if (
         require_team_membership_for_remediator
-        and resource.owner_team_id is not None
-        and resource.owner_team_id not in principal.team_ids
+        and (res_group_id is not None or res_domain_id is not None)
+        and not can_access_team_resource(principal, resource)
     ):
-        raise AuthorizationError("Access to resources outside your assigned teams is forbidden.")
+        raise AuthorizationError("Access to resources outside your assigned domains or groups is forbidden.")
 
 
 async def enforce_object_access_with_audit(
     principal: Principal,
-    resource: ScopedResource,
+    resource: Any,
     *,
     target_type: str,
     target_id: str,
     record_denial: AuditDenialCallback | None = None,
     ip_address: str | None = None,
 ) -> None:
-    """Enforce object-level authorization and append a permission.denied audit record on failure."""
+    """Enforce object-level authorization and append a tenant-scoped permission.denied audit log."""
+    res_tenant_id = _resource_tenant_id(resource)
     if not can_access_team_resource(principal, resource):
-        reason = (
-            "cross_organization_idor"
-            if resource.organization_id != principal.organization_id
-            else "cross_team_idor"
-        )
+        is_cross_tenant = res_tenant_id != principal.tenant_id
+        reason = "cross_tenant_idor" if is_cross_tenant else "cross_group_idor"
         if record_denial is not None:
             await record_denial(
-                organization_id=principal.organization_id,
+                tenant_id=principal.tenant_id,
                 actor_user_id=principal.user_id,
                 actor_email=principal.email,
                 action="permission.denied",
@@ -217,12 +334,15 @@ async def enforce_object_access_with_audit(
                 details={
                     "reason": reason,
                     "caller_role": principal.role.value,
-                    "resource_org_id": str(resource.organization_id),
-                    "resource_team_id": str(resource.owner_team_id)
-                    if resource.owner_team_id
+                    "resource_tenant_id": str(res_tenant_id),
+                    "resource_group_id": str(_resource_group_id(resource))
+                    if _resource_group_id(resource)
+                    else None,
+                    "resource_domain_id": str(_resource_domain_id(resource))
+                    if _resource_domain_id(resource)
                     else None,
                 },
             )
-        if resource.organization_id != principal.organization_id:
-            raise AuthorizationError("Access to resources outside your organization is forbidden.")
-        raise AuthorizationError("Access to resources outside your assigned teams is forbidden.")
+        if is_cross_tenant:
+            raise AuthorizationError("Access to resources outside your tenant is forbidden.")
+        raise AuthorizationError("Access to resources outside your assigned domains or groups is forbidden.")

@@ -137,7 +137,7 @@ class FakeSeedRepository:
     ) -> FakeUser:
         user = FakeUser(
             id=uuid4(),
-            organization_id=organization_id,
+            tenant_id=organization_id,
             role_record=role,
             email=email.strip().lower(),
             full_name=full_name.strip(),
@@ -268,7 +268,14 @@ async def test_seed_creates_org_roles_and_users_with_argon2_flags_and_audit_logs
     org = await seed_repo.get_organization_by_slug(DEFAULT_ORG_SLUG)
     assert org is not None
     assert org.name == DEFAULT_ORG_NAME
-    assert set(store.roles.keys()) == {"admin", "analyst", "remediator", "auditor", "executive"}
+    assert set(store.roles.keys()) == {
+        "platform_admin",
+        "tenant_admin",
+        "analyst",
+        "remediator",
+        "auditor",
+        "executive",
+    }
     assert len(store.users) == 3
 
     out_text = stdout.getvalue()
@@ -304,7 +311,7 @@ async def test_seed_creates_org_roles_and_users_with_argon2_flags_and_audit_logs
     # Verify audit logs record every action and never contain any password or hash.
     actions = [entry.action for entry in store.audit_logs]
     assert "seed.organization.created" in actions
-    assert actions.count("seed.role.created") == 5
+    assert actions.count("seed.role.created") == 6
     assert actions.count("seed.user.created") == 3
 
     serialized_audits = json.dumps([entry.details for entry in store.audit_logs])
@@ -375,7 +382,7 @@ async def test_reset_password_rotates_hash_revokes_tokens_and_audits(
     analyst.locked_until = datetime.now(UTC) + timedelta(minutes=15)
     active_token = FakeRefreshToken(
         id=uuid4(),
-        organization_id=analyst.organization_id,
+        tenant_id=analyst.tenant_id,
         user_id=analyst.id,
         family_id=uuid4(),
         token_hash="tok-hash-1",
@@ -430,7 +437,7 @@ async def test_purge_demo_deletes_only_acme_sec_users_and_audits() -> None:
 
     demo_admin = await seed_repo.create_seeded_user(
         organization_id=seeded.organization_id,
-        role=store.roles["admin"],
+        role=store.roles["tenant_admin"],
         email="admin@acme.sec",
         full_name="Demo Admin",
         password_hash="$argon2id$dummy",
@@ -458,7 +465,7 @@ async def test_purge_demo_deletes_only_acme_sec_users_and_audits() -> None:
 
     demo_token = FakeRefreshToken(
         id=uuid4(),
-        organization_id=demo_admin.organization_id,
+        tenant_id=demo_admin.tenant_id,
         user_id=demo_admin.id,
         family_id=uuid4(),
         token_hash="demo-tok-1",

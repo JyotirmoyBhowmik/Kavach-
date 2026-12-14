@@ -11,7 +11,6 @@ from app.core.errors import KavachError
 from app.core.security import Role
 from app.models.scan import FindingStatus, ScannerType, ScanStatus, Severity
 from app.services.parsers import build_default_parser_registry
-from app.services.scan_service import ScanService
 from app.tests.conftest import (
     InMemoryStore,
     RecordingScanTaskDispatcher,
@@ -125,19 +124,19 @@ def test_sarif_parser_valid_and_malformed() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 2. Upload Validation, Safe Storage, and Ingestion Deduplication Lifecycle
+# 2. Stateless In-Memory Upload Validation & Inline Serverless Ingestion
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_upload_validation_and_safe_storage_controls(
+async def test_upload_validation_no_raw_file_stored_and_size_limit_enforced(
     client: AsyncClient,
     store: InMemoryStore,
     org_id: UUID,
     test_settings: Settings,
 ) -> None:
     team = seed_team(store, organization_id=org_id, name="Platform", slug="platform")
-    admin = seed_user(store, organization_id=org_id, role=Role.ADMIN, email="admin@acme.sec")
+    admin = seed_user(store, organization_id=org_id, role=Role.ADMIN, email="admin@jyotirmoyb.com")
     headers = auth_headers_for(admin, test_settings)
 
     # Disallowed extension for Trivy
@@ -160,7 +159,7 @@ async def test_upload_validation_and_safe_storage_controls(
     assert elf_resp.status_code == 422
     assert elf_resp.json()["error"]["code"] == "UNSAFE_SCAN_CONTENT"
 
-    # XXE DTD payload blocked at upload time before queueing
+    # XXE DTD payload blocked at upload time before parsing
     xxe_resp = await client.post(
         "/api/v1/scans/upload",
         headers=headers,
@@ -170,7 +169,18 @@ async def test_upload_validation_and_safe_storage_controls(
     assert xxe_resp.status_code == 422
     assert xxe_resp.json()["error"]["code"] == "UNSAFE_XML_CONTENT"
 
-    # Path traversal filename is stripped & stored safely under configured SCAN_STORAGE_DIR
+    # Oversized upload rejected with 413 Request Entity Too Large
+    oversized = b"{" + (b" " * test_settings.scan_max_upload_bytes) + b"}"
+    too_large = await client.post(
+        "/api/v1/scans/upload",
+        headers=headers,
+        data={"scanner": "trivy", "owner_team_id": str(team.id)},
+        files={"file": ("huge.json", oversized, "application/json")},
+    )
+    assert too_large.status_code == 413
+    assert too_large.json()["error"]["code"] == "SCAN_FILE_TOO_LARGE"
+
+    # Path traversal filename is sanitized, parsed inline in memory, and NEVER persisted to disk
     ok_resp = await client.post(
         "/api/v1/scans/upload",
         headers=headers,
@@ -180,25 +190,25 @@ async def test_upload_validation_and_safe_storage_controls(
     assert ok_resp.status_code == 202
     body = ok_resp.json()
     assert body["original_filename"] == "semgrep.sarif"
-    assert "stored_path" not in body  # filesystem path never leaked in API response
+    assert body["status"] == ScanStatus.COMPLETED.value
+    assert body["new_count"] == 2
+    assert body["celery_task_id"].startswith("inline-")
+    assert "stored_path" not in body
 
     scan_record = store.scans[UUID(body["id"])]
-    stored_file = Path(scan_record.stored_path).resolve()
-    assert stored_file.is_file()
-    assert str(stored_file).startswith(str(Path(test_settings.scan_storage_dir).resolve()))
+    assert scan_record.stored_path is None
 
 
 @pytest.mark.asyncio
-async def test_celery_ingestion_dedup_reopen_and_possibly_fixed_lifecycle(
+async def test_inline_ingestion_dedup_reopen_and_possibly_fixed_lifecycle(
     client: AsyncClient,
     store: InMemoryStore,
     org_id: UUID,
     test_settings: Settings,
-    scan_service: ScanService,
     scan_dispatcher: RecordingScanTaskDispatcher,
 ) -> None:
     team = seed_team(store, organization_id=org_id, name="Platform", slug="platform")
-    admin = seed_user(store, organization_id=org_id, role=Role.ADMIN, email="admin@acme.sec")
+    admin = seed_user(store, organization_id=org_id, role=Role.ADMIN, email="admin@jyotirmoyb.com")
     headers = auth_headers_for(admin, test_settings)
 
     # Pre-seed one matching host asset (gw-01.acme.sec); second host (10.24.40.12) must be auto-created
@@ -211,7 +221,7 @@ async def test_celery_ingestion_dedup_reopen_and_possibly_fixed_lifecycle(
         ip="203.0.113.10",
     )
 
-    # 1. First Full Nessus Scan
+    # 1. First Full Nessus Scan — parsed inline during the upload request
     up1 = await client.post(
         "/api/v1/scans/upload",
         headers=headers,
@@ -219,14 +229,13 @@ async def test_celery_ingestion_dedup_reopen_and_possibly_fixed_lifecycle(
         files={"file": ("week1.nessus", _load_fixture("sample_nessus.nessus"), "text/xml")},
     )
     assert up1.status_code == 202
-    scan1_id = UUID(up1.json()["id"])
+    res1 = up1.json()
+    scan1_id = UUID(res1["id"])
     assert scan1_id in scan_dispatcher.dispatched_scan_ids
-
-    res1 = await scan_service.process_scan(scan1_id)
-    assert res1.status == ScanStatus.COMPLETED
-    assert res1.new_count == 3
-    assert res1.updated_count == 0
-    assert res1.assets_created_count == 1  # settlement.payments.internal auto-created
+    assert res1["status"] == ScanStatus.COMPLETED.value
+    assert res1["new_count"] == 3
+    assert res1["updated_count"] == 0
+    assert res1["assets_created_count"] == 1  # settlement.payments.internal auto-created
     assert len(store.findings) == 3
 
     # Mark CVE-2023-4863 on gw-01 as FIXED so we can test auto-reopen
@@ -246,7 +255,7 @@ async def test_celery_ingestion_dedup_reopen_and_possibly_fixed_lifecycle(
     finding_tls.status = FindingStatus.FIXED.value
     prev_last_seen = finding_tls.last_seen_at
 
-    # 2. Second Full Nessus Scan on gw-01:
+    # 2. Second Full Nessus Scan on gw-01 (inline):
     #    - CVE-2023-4863 reappears -> must auto-reopen (status=reopened, reopened_count=1)
     #    - NESSUS-70658 is absent -> must be marked possibly_fixed
     #    - NESSUS-99999 is new -> new_count=1
@@ -276,13 +285,13 @@ async def test_celery_ingestion_dedup_reopen_and_possibly_fixed_lifecycle(
         files={"file": ("week2.nessus", second_nessus, "text/xml")},
     )
     assert up2.status_code == 202
-    scan2_id = UUID(up2.json()["id"])
-    res2 = await scan_service.process_scan(scan2_id)
+    res2 = up2.json()
+    scan2_id = UUID(res2["id"])
 
-    assert res2.status == ScanStatus.COMPLETED
-    assert res2.new_count == 1
-    assert res2.reopened_count == 1
-    assert res2.possibly_fixed_count == 1
+    assert res2["status"] == ScanStatus.COMPLETED.value
+    assert res2["new_count"] == 1
+    assert res2["reopened_count"] == 1
+    assert res2["possibly_fixed_count"] == 1
     assert finding_tls.status == FindingStatus.REOPENED.value
     assert finding_tls.reopened_count == 1
     assert finding_tls.last_seen_at >= prev_last_seen
@@ -307,9 +316,10 @@ async def test_celery_ingestion_dedup_reopen_and_possibly_fixed_lifecycle(
         data={"scanner": "nessus", "owner_team_id": str(team.id), "scan_type": "incremental"},
         files={"file": ("retest.nessus", incremental_nessus, "text/xml")},
     )
-    res3 = await scan_service.process_scan(UUID(up3.json()["id"]))
-    assert res3.updated_count == 1
-    assert res3.possibly_fixed_count == 0
+    assert up3.status_code == 202
+    res3 = up3.json()
+    assert res3["updated_count"] == 1
+    assert res3["possibly_fixed_count"] == 0
 
     # Verify GET /api/v1/scans/{id}/findings returns ingested findings
     findings_resp = await client.get(f"/api/v1/scans/{scan2_id}/findings", headers=headers)
@@ -347,7 +357,7 @@ async def test_scans_rbac_matrix_all_roles(
         store,
         organization_id=org_id,
         role=role,
-        email=f"{role.value}@acme.sec",
+        email=f"{role.value}@jyotirmoyb.com",
         team_ids=(team.id,),
     )
     headers = auth_headers_for(caller, test_settings)
@@ -382,21 +392,21 @@ async def test_scans_idor_prevention_and_unauthenticated(
         store,
         organization_id=org_id,
         role=Role.ANALYST,
-        email="analyst-a@acme.sec",
+        email="analyst-a@jyotirmoyb.com",
         team_ids=(team_a.id,),
     )
     admin_b = seed_user(
         store,
         organization_id=org_id,
         role=Role.ADMIN,
-        email="admin@acme.sec",
+        email="admin@jyotirmoyb.com",
         team_ids=(team_b.id,),
     )
     foreign_admin = seed_user(
         store,
         organization_id=other_org_id,
         role=Role.ADMIN,
-        email="foreign@globex.sec",
+        email="foreign@other-tenant.example",
         team_ids=(foreign_team.id,),
     )
 
@@ -425,13 +435,10 @@ async def test_scans_idor_prevention_and_unauthenticated(
     )
     assert cross_team_get.status_code == 403
 
-    # Foreign org admin cannot read Org A's scan
+    # Foreign tenant admin cannot read or enumerate Tenant A's scan (strict 404)
     cross_org_get = await client.get(
         f"/api/v1/scans/{team_b_scan_id}",
         headers=auth_headers_for(foreign_admin, test_settings),
     )
-    assert cross_org_get.status_code == 403
-    assert any(
-        ev.action == "permission.denied" and ev.details.get("reason") == "cross_organization_idor"
-        for ev in store.audit_logs
-    )
+    assert cross_org_get.status_code == 404
+    assert cross_org_get.json()["error"]["code"] == "NOT_FOUND"

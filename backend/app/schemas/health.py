@@ -7,8 +7,18 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class DependencyCheck(BaseModel):
+    """Individual backing dependency health/readiness result."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["ok", "error"]
+    latency_ms: float = Field(ge=0.0)
+    detail: str | None = None
+
+
 class HealthResponse(BaseModel):
-    """Liveness probe response."""
+    """Fast health check response verifying PostgreSQL database connectivity."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -16,17 +26,8 @@ class HealthResponse(BaseModel):
     service: str
     version: str
     environment: str
+    database: DependencyCheck
     timestamp: datetime
-
-
-class DependencyCheck(BaseModel):
-    """Individual backing dependency readiness result."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    status: Literal["ok", "error"]
-    latency_ms: float = Field(ge=0.0)
-    detail: str | None = None
 
 
 class ReadinessResponse(BaseModel):

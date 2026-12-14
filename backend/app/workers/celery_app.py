@@ -5,12 +5,25 @@ from datetime import UTC, datetime
 
 from celery import Celery
 
-from app.core.config import get_settings
+from app.core.config import ConfigurationError, get_settings
 from app.core.logging import configure_logging
 
 settings = get_settings()
 configure_logging(settings.log_level)
 logger = logging.getLogger("kavach.worker")
+
+if not settings.celery_broker_url or not settings.celery_result_backend:
+    raise ConfigurationError(
+        "CELERY_BROKER_URL and CELERY_RESULT_BACKEND must be set when starting the Celery worker.",
+        missing_vars=tuple(
+            var
+            for var, val in (
+                ("CELERY_BROKER_URL", settings.celery_broker_url),
+                ("CELERY_RESULT_BACKEND", settings.celery_result_backend),
+            )
+            if not val
+        ),
+    )
 
 celery_app = Celery(
     "kavach",

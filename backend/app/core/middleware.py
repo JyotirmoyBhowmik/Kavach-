@@ -14,6 +14,7 @@ from app.core.logging import actor_id_ctx, request_id_ctx
 logger = logging.getLogger("kavach.http")
 
 REQUEST_ID_HEADER = "X-Request-ID"
+API_VERSION_HEADER = "X-API-Version"
 _SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -22,6 +23,23 @@ def sanitize_request_id(candidate: str | None) -> str:
     if candidate and _SAFE_REQUEST_ID_RE.fullmatch(candidate.strip()):
         return candidate.strip()
     return str(uuid.uuid4())
+
+
+class ApiVersionMiddleware(BaseHTTPMiddleware):
+    """Attaches the canonical X-API-Version header to every HTTP response (including 304/errors)."""
+
+    def __init__(self, app: Callable[..., Awaitable[None]], *, api_version: str) -> None:
+        super().__init__(app)
+        self._api_version = api_version
+
+    async def dispatch(
+        self,
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        response = await call_next(request)
+        response.headers[API_VERSION_HEADER] = self._api_version
+        return response
 
 
 class RequestContextLoggingMiddleware(BaseHTTPMiddleware):
@@ -62,7 +80,16 @@ class RequestContextLoggingMiddleware(BaseHTTPMiddleware):
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Applies baseline defensive HTTP response headers to API responses."""
+    """Applies baseline defensive HTTP response headers (HSTS, nosniff, Referrer-Policy) to API responses."""
+
+    def __init__(
+        self,
+        app: Callable[..., Awaitable[None]],
+        *,
+        hsts_max_age: int = 63_072_000,
+    ) -> None:
+        super().__init__(app)
+        self._hsts_value = f"max-age={hsts_max_age}; includeSubDomains; preload"
 
     async def dispatch(
         self,
@@ -70,6 +97,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         response = await call_next(request)
+        response.headers.setdefault("Strict-Transport-Security", self._hsts_value)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault(

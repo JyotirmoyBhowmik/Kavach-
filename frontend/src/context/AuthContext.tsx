@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { getConfiguredApiBaseUrl } from '../lib/apiClient';
+import { createKavachApiClient, getConfiguredApiBaseUrl } from '../lib/apiClient';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import {
   canMutateAssetForTeam,
@@ -36,6 +36,7 @@ import type {
   ScannerType,
   ScanRecord,
   ScanType,
+  SessionTenantSummary,
   TeamRecord,
   UserSummary,
 } from '../types/api';
@@ -57,10 +58,12 @@ export type PreviewAccountSeed = DemoAccountSeed;
 
 interface AuthContextValue {
   user: UserSummary | null;
+  tenant: SessionTenantSummary | null;
   accessToken: string | null;
   pendingMfa: PendingMfaChallenge | null;
   authMode: 'live' | 'demo';
   isAuthenticated: boolean;
+  isBootstrapping: boolean;
   users: UserSummary[];
   teams: TeamRecord[];
   assets: AssetRecord[];
@@ -112,26 +115,20 @@ function nextRequestId(): string {
   return `req-${Date.now().toString(36)}`;
 }
 
-async function safeFetch(input: string, init: RequestInit): Promise<Response> {
-  try {
-    return await fetch(input, init);
-  } catch {
-    throw new Error(
-      'Unable to reach the authentication server. Check your network connection and API configuration.',
-    );
-  }
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const apiBase = getConfiguredApiBaseUrl();
   // Demo mode is ONLY enabled when VITE_DEMO_MODE === "true" (development only; never set in production).
   const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true';
   const authMode: 'live' | 'demo' = isDemoMode ? 'demo' : 'live';
 
-  // Access token is stored strictly in React memory (never localStorage or sessionStorage).
+  // Access token is stored strictly in memory (never localStorage or sessionStorage).
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserSummary | null>(null);
+  const [tenant, setTenant] = useState<SessionTenantSummary | null>(null);
   const [pendingMfa, setPendingMfa] = useState<PendingMfaChallenge | null>(null);
+  const [isBootstrapping, setIsBootstrapping] = useState<boolean>(
+    () => !isDemoMode && Boolean(apiBase),
+  );
 
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [teams, setTeams] = useState<TeamRecord[]>([]);
@@ -143,6 +140,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [failedAttempts, setFailedAttempts] = useState<Record<string, number>>({});
   const [usedRecoveryCodes, setUsedRecoveryCodes] = useState<string[]>([]);
   const demoConfigRef = useRef<DemoRuntimeConfig | null>(null);
+
+  const apiClient = useMemo(
+    () =>
+      createKavachApiClient({
+        baseUrl: apiBase,
+        onTokenRefreshed: (tokens) => {
+          setAccessToken(tokens.access_token);
+          if (tokens.user) {
+            setUser(tokens.user);
+          }
+        },
+        onAuthFailure: () => {
+          setAccessToken(null);
+          setUser(null);
+          setTenant(null);
+          setPendingMfa(null);
+        },
+      }),
+    [apiBase],
+  );
+
+  // Restore session on page load in live mode via HttpOnly refresh cookie + GET /api/v1/auth/session.
+  useEffect(() => {
+    if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
+      setIsBootstrapping(false);
+      return;
+    }
+    let cancelled = false;
+    setIsBootstrapping(true);
+    void apiClient
+      .bootstrapSession()
+      .then((session) => {
+        if (cancelled) return;
+        if (session?.authenticated) {
+          setAccessToken(apiClient.getAccessToken());
+          setUser(session.user);
+          setTenant(session.tenant);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsBootstrapping(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiBase, apiClient]);
 
   // Dynamically load dev-only demo fixtures ONLY when VITE_DEMO_MODE === "true".
   // Vite statically folds this branch to false in production builds, excluding demoFixtures.ts entirely.
@@ -189,27 +234,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const normalized = email.trim().toLowerCase();
 
       if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-        const resp = await safeFetch(`${apiBase}/api/v1/auth/login`, {
+        const parsed = await apiClient.requestJson<LoginResponse>('/api/v1/auth/login', {
           method: 'POST',
           credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            'X-Request-ID': nextRequestId(),
-          },
-          body: JSON.stringify({ email: normalized, password }),
+          skipAuthRefresh: true,
+          json: { email: normalized, password, client_type: 'web' },
         });
-        const data: unknown = await resp.json().catch(() => null);
-        if (!resp.ok) {
-          const message = extractApiErrorMessage(
-            data,
-            resp.headers.get('X-Request-ID'),
-            resp.status,
-            '/api/v1/auth/login',
-          );
-          throw new Error(message);
-        }
-        const parsed = data as LoginResponse;
         if (parsed.mfa_required && parsed.mfa_challenge_token) {
           setPendingMfa({
             email: normalized,
@@ -218,9 +248,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
           return { mfaRequired: true };
         }
+        apiClient.setAccessToken(parsed.access_token);
         setAccessToken(parsed.access_token);
         setUser(parsed.user);
         setPendingMfa(null);
+        void apiClient
+          .fetchSession()
+          .then((session) => {
+            setUser(session.user);
+            setTenant(session.tenant);
+          })
+          .catch(() => undefined);
         return { mfaRequired: false };
       }
 
@@ -307,7 +345,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       return { mfaRequired: false };
     },
-    [apiBase, appendAudit, failedAttempts, users],
+    [apiClient, appendAudit, failedAttempts, users],
   );
 
   const verifyMfa = useCallback(
@@ -318,34 +356,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const cleaned = code.trim().toUpperCase();
 
       if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-        const resp = await safeFetch(`${apiBase}/api/v1/auth/mfa/verify`, {
+        const parsed = await apiClient.requestJson<LoginResponse>('/api/v1/auth/mfa/verify', {
           method: 'POST',
           credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            'X-Request-ID': nextRequestId(),
-          },
-          body: JSON.stringify({
+          skipAuthRefresh: true,
+          json: {
             mfa_challenge_token: pendingMfa.challengeToken,
             code: cleaned,
-          }),
+            client_type: 'web',
+          },
         });
-        const data: unknown = await resp.json().catch(() => null);
-        if (!resp.ok) {
-          throw new Error(
-            extractApiErrorMessage(
-              data,
-              resp.headers.get('X-Request-ID'),
-              resp.status,
-              '/api/v1/auth/mfa/verify',
-            ),
-          );
-        }
-        const parsed = data as LoginResponse;
+        apiClient.setAccessToken(parsed.access_token);
         setAccessToken(parsed.access_token);
         setUser(parsed.user);
         setPendingMfa(null);
+        void apiClient
+          .fetchSession()
+          .then((session) => {
+            setUser(session.user);
+            setTenant(session.tenant);
+          })
+          .catch(() => undefined);
         return;
       }
 
@@ -395,7 +426,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         details: { mfa_method: isRecovery ? 'recovery_code' : 'totp' },
       });
     },
-    [apiBase, appendAudit, pendingMfa, usedRecoveryCodes, users],
+    [apiClient, appendAudit, pendingMfa, usedRecoveryCodes, users],
   );
 
   const cancelMfa = useCallback(() => {
@@ -405,14 +436,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     const current = user;
     if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-      await fetch(`${apiBase}/api/v1/auth/logout`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'X-Requested-With': 'XMLHttpRequest',
-          'X-Request-ID': nextRequestId(),
-        },
-      }).catch(() => undefined);
+      await apiClient
+        .request('/api/v1/auth/logout', {
+          method: 'POST',
+          credentials: 'include',
+          skipAuthRefresh: true,
+        })
+        .catch(() => undefined);
+      apiClient.clearSession();
     } else if (current) {
       appendAudit({
         organization_id: current.organization_id,
@@ -428,33 +459,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setAccessToken(null);
     setUser(null);
+    setTenant(null);
     setPendingMfa(null);
-  }, [apiBase, appendAudit, user]);
+  }, [apiClient, appendAudit, user]);
 
   const refreshAccessToken = useCallback(async () => {
     if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-      const resp = await safeFetch(`${apiBase}/api/v1/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'X-Requested-With': 'XMLHttpRequest',
-          'X-Request-ID': nextRequestId(),
-        },
-      });
-      const data: unknown = await resp.json().catch(() => null);
-      if (!resp.ok) {
-        setAccessToken(null);
-        setUser(null);
-        throw new Error(
-          extractApiErrorMessage(
-            data,
-            resp.headers.get('X-Request-ID'),
-            resp.status,
-            '/api/v1/auth/refresh',
-          ),
-        );
-      }
-      const parsed = data as { access_token: string; user: UserSummary };
+      const parsed = await apiClient.refreshSession();
       setAccessToken(parsed.access_token);
       setUser(parsed.user);
       return;
@@ -463,31 +474,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (user) {
       setAccessToken(`demo.jwt.rotated.${user.role}.${Date.now()}`);
     }
-  }, [apiBase, user]);
+  }, [apiClient, user]);
 
   const enrollMfa = useCallback(async (): Promise<MfaEnrollResponse> => {
     if (!user) throw new Error('Authentication required.');
 
     if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-      const resp = await safeFetch(`${apiBase}/api/v1/auth/mfa/enroll`, {
+      return apiClient.requestJson<MfaEnrollResponse>('/api/v1/auth/mfa/enroll', {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken ?? ''}`,
-          'X-Request-ID': nextRequestId(),
-        },
+        credentials: 'include',
       });
-      const data: unknown = await resp.json().catch(() => null);
-      if (!resp.ok) {
-        throw new Error(
-          extractApiErrorMessage(
-            data,
-            resp.headers.get('X-Request-ID'),
-            resp.status,
-            '/api/v1/auth/mfa/enroll',
-          ),
-        );
-      }
-      return data as MfaEnrollResponse;
     }
 
     const secret = 'JBSWY3DPEHPK3PXP';
@@ -507,33 +503,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       provisioning_uri: `otpauth://totp/Kavach:${encodeURIComponent(user.email)}?secret=${secret}&issuer=Kavach`,
       recovery_codes: [...(demoConfigRef.current?.recoveryCodes ?? [])],
     };
-  }, [accessToken, apiBase, appendAudit, user]);
+  }, [apiClient, appendAudit, user]);
 
   const confirmMfaEnrollment = useCallback(
     async (code: string): Promise<void> => {
       if (!user) throw new Error('Authentication required.');
 
       if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-        const resp = await safeFetch(`${apiBase}/api/v1/auth/mfa/confirm`, {
+        await apiClient.requestJson<{ mfa_enabled: boolean }>('/api/v1/auth/mfa/confirm', {
           method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken ?? ''}`,
-            'Content-Type': 'application/json',
-            'X-Request-ID': nextRequestId(),
-          },
-          body: JSON.stringify({ code }),
+          credentials: 'include',
+          json: { code },
         });
-        const data: unknown = await resp.json().catch(() => null);
-        if (!resp.ok) {
-          throw new Error(
-            extractApiErrorMessage(
-              data,
-              resp.headers.get('X-Request-ID'),
-              resp.status,
-              '/api/v1/auth/mfa/confirm',
-            ),
-          );
-        }
         setUser({ ...user, mfa_enabled: true });
         return;
       }
@@ -557,7 +538,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         details: {},
       });
     },
-    [accessToken, apiBase, appendAudit, user],
+    [apiClient, appendAudit, user],
   );
 
   const createUser = useCallback(
@@ -568,38 +549,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role: Role;
       teamIds: string[];
     }): Promise<UserSummary> => {
-      if (!user || user.role !== 'admin') {
-        throw new Error('Only administrators can create users.');
-      }
       const normalized = input.email.trim().toLowerCase();
 
+      // In live mode, the API is the sole authority for RBAC, validation, and tenant isolation.
       if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-        const resp = await safeFetch(`${apiBase}/api/v1/users`, {
+        const created = await apiClient.requestJson<UserSummary>('/api/v1/users', {
           method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken ?? ''}`,
-            'Content-Type': 'application/json',
-            'X-Request-ID': nextRequestId(),
-          },
-          body: JSON.stringify({
+          json: {
             email: normalized,
             full_name: input.fullName.trim(),
             password: input.password,
             role: input.role,
             team_ids: input.teamIds,
-          }),
+          },
         });
-        const data: unknown = await resp.json().catch(() => null);
-        if (!resp.ok) {
-          throw new Error(
-            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status, '/api/v1/users'),
-          );
-        }
-        const created = data as UserSummary;
         setUsers((prev) => [created, ...prev]);
         return created;
       }
 
+      if (!user || user.role !== 'admin') {
+        throw new Error('Only administrators can create users.');
+      }
       if (users.some((u) => u.email === normalized)) {
         throw new Error('A user with this email already exists in the organization.');
       }
@@ -629,35 +599,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       return created;
     },
-    [accessToken, apiBase, appendAudit, user, users],
+    [apiClient, appendAudit, user, users],
   );
 
   const updateUserRole = useCallback(
     async (userId: string, newRole: Role): Promise<void> => {
-      if (!user || user.role !== 'admin') {
-        throw new Error('Only administrators can modify roles.');
-      }
-
+      // In live mode, delegate RBAC and role transition rules exclusively to the API.
       if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-        const resp = await safeFetch(`${apiBase}/api/v1/users/${userId}/role`, {
+        await apiClient.requestJson<UserSummary>(`/api/v1/users/${userId}/role`, {
           method: 'PATCH',
-          headers: {
-            Authorization: `Bearer ${accessToken ?? ''}`,
-            'Content-Type': 'application/json',
-            'X-Request-ID': nextRequestId(),
-          },
-          body: JSON.stringify({ role: newRole }),
+          json: { role: newRole },
         });
-        const data: unknown = await resp.json().catch(() => null);
-        if (!resp.ok) {
-          throw new Error(
-            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
-          );
-        }
         setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)));
         return;
       }
 
+      if (!user || user.role !== 'admin') {
+        throw new Error('Only administrators can modify roles.');
+      }
       const target = users.find((u) => u.id === userId);
       if (!target) throw new Error('User not found.');
       const previousRole = target.role;
@@ -676,38 +635,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         details: { target_email: target.email, previous_role: previousRole, new_role: newRole },
       });
     },
-    [accessToken, apiBase, appendAudit, user, users],
+    [apiClient, appendAudit, user, users],
   );
 
   const updateUserStatus = useCallback(
     async (userId: string, isActive: boolean): Promise<void> => {
+      // In live mode, delegate RBAC and self-deactivation rules exclusively to the API.
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        await apiClient.requestJson<UserSummary>(`/api/v1/users/${userId}/status`, {
+          method: 'PATCH',
+          json: { is_active: isActive },
+        });
+        setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, is_active: isActive } : u)));
+        return;
+      }
+
       if (!user || user.role !== 'admin') {
         throw new Error('Only administrators can change account status.');
       }
       if (userId === user.id && !isActive) {
         throw new Error('Administrators cannot deactivate their own account.');
       }
-
-      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-        const resp = await safeFetch(`${apiBase}/api/v1/users/${userId}/status`, {
-          method: 'PATCH',
-          headers: {
-            Authorization: `Bearer ${accessToken ?? ''}`,
-            'Content-Type': 'application/json',
-            'X-Request-ID': nextRequestId(),
-          },
-          body: JSON.stringify({ is_active: isActive }),
-        });
-        const data: unknown = await resp.json().catch(() => null);
-        if (!resp.ok) {
-          throw new Error(
-            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
-          );
-        }
-        setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, is_active: isActive } : u)));
-        return;
-      }
-
       const target = users.find((u) => u.id === userId);
       if (!target) throw new Error('User not found.');
       setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, is_active: isActive } : u)));
@@ -723,11 +671,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         details: { target_email: target.email, is_active: isActive },
       });
     },
-    [accessToken, apiBase, appendAudit, user, users],
+    [apiClient, appendAudit, user, users],
   );
 
   const createAsset = useCallback(
     async (values: AssetFormValues): Promise<AssetRecord> => {
+      const payload = {
+        name: values.name.trim(),
+        type: values.type,
+        hostname: values.hostname.trim() || null,
+        ip: values.ip.trim() || null,
+        environment: values.environment,
+        criticality: values.criticality,
+        internet_exposed: values.internet_exposed,
+        owner_team_id: values.owner_team_id,
+        tags: values.tags,
+      };
+
+      // In live mode, delegate RBAC, group scope, and uniqueness validation solely to the API.
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const created = await apiClient.requestJson<AssetRecord>('/api/v1/assets', {
+          method: 'POST',
+          json: payload,
+        });
+        setAssets((prev) => [created, ...prev]);
+        return created;
+      }
+
       if (!user) throw new Error('Authentication required.');
       if (!canMutateAssets(user.role) || !canMutateAssetForTeam(user, values.owner_team_id)) {
         appendAudit({
@@ -742,39 +712,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           details: { reason: 'asset_create_forbidden', owner_team_id: values.owner_team_id },
         });
         throw new Error('You are not authorized to create assets for this team.');
-      }
-
-      const payload = {
-        name: values.name.trim(),
-        type: values.type,
-        hostname: values.hostname.trim() || null,
-        ip: values.ip.trim() || null,
-        environment: values.environment,
-        criticality: values.criticality,
-        internet_exposed: values.internet_exposed,
-        owner_team_id: values.owner_team_id,
-        tags: values.tags,
-      };
-
-      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-        const resp = await safeFetch(`${apiBase}/api/v1/assets`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken ?? ''}`,
-            'Content-Type': 'application/json',
-            'X-Request-ID': nextRequestId(),
-          },
-          body: JSON.stringify(payload),
-        });
-        const data: unknown = await resp.json().catch(() => null);
-        if (!resp.ok) {
-          throw new Error(
-            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status, '/api/v1/assets'),
-          );
-        }
-        const created = data as AssetRecord;
-        setAssets((prev) => [created, ...prev]);
-        return created;
       }
 
       const validationErrors = validateAssetForm(values, assets, null);
@@ -823,11 +760,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       return created;
     },
-    [accessToken, apiBase, appendAudit, assets, user],
+    [apiClient, appendAudit, assets, user],
   );
 
   const updateAsset = useCallback(
     async (assetId: string, values: AssetFormValues): Promise<AssetRecord> => {
+      const payload = {
+        name: values.name.trim(),
+        type: values.type,
+        hostname: values.hostname.trim() || null,
+        ip: values.ip.trim() || null,
+        environment: values.environment,
+        criticality: values.criticality,
+        internet_exposed: values.internet_exposed,
+        owner_team_id: values.owner_team_id,
+        tags: values.tags,
+      };
+
+      // In live mode, delegate RBAC, group scope, and validation solely to the API.
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<AssetRecord>(`/api/v1/assets/${assetId}`, {
+          method: 'PATCH',
+          json: payload,
+        });
+        setAssets((prev) => prev.map((a) => (a.id === assetId ? updated : a)));
+        return updated;
+      }
+
       if (!user) throw new Error('Authentication required.');
       const existing = assets.find((a) => a.id === assetId && !a.deleted_at);
       if (!existing) throw new Error('Asset not found.');
@@ -849,39 +808,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           details: { reason: 'asset_update_forbidden', owner_team_id: values.owner_team_id },
         });
         throw new Error('You are not authorized to modify this asset.');
-      }
-
-      const payload = {
-        name: values.name.trim(),
-        type: values.type,
-        hostname: values.hostname.trim() || null,
-        ip: values.ip.trim() || null,
-        environment: values.environment,
-        criticality: values.criticality,
-        internet_exposed: values.internet_exposed,
-        owner_team_id: values.owner_team_id,
-        tags: values.tags,
-      };
-
-      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-        const resp = await safeFetch(`${apiBase}/api/v1/assets/${assetId}`, {
-          method: 'PATCH',
-          headers: {
-            Authorization: `Bearer ${accessToken ?? ''}`,
-            'Content-Type': 'application/json',
-            'X-Request-ID': nextRequestId(),
-          },
-          body: JSON.stringify(payload),
-        });
-        const data: unknown = await resp.json().catch(() => null);
-        if (!resp.ok) {
-          throw new Error(
-            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
-          );
-        }
-        const updated = data as AssetRecord;
-        setAssets((prev) => prev.map((a) => (a.id === assetId ? updated : a)));
-        return updated;
       }
 
       const validationErrors = validateAssetForm(values, assets, assetId);
@@ -930,11 +856,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return updated;
     },
-    [accessToken, apiBase, appendAudit, assets, user],
+    [apiClient, appendAudit, assets, user],
   );
 
   const softDeleteAsset = useCallback(
     async (assetId: string): Promise<void> => {
+      // In live mode, delegate RBAC and ownership enforcement solely to the API.
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const resp = await apiClient.request(`/api/v1/assets/${assetId}`, {
+          method: 'DELETE',
+        });
+        const data: unknown = await resp.json().catch(() => null);
+        if (!resp.ok) {
+          throw new Error(
+            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
+          );
+        }
+        setAssets((prev) =>
+          prev.map((a) =>
+            a.id === assetId ? { ...a, deleted_at: new Date().toISOString() } : a,
+          ),
+        );
+        return;
+      }
+
       if (!user) throw new Error('Authentication required.');
       const existing = assets.find((a) => a.id === assetId && !a.deleted_at);
       if (!existing) throw new Error('Asset not found.');
@@ -952,28 +897,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           details: { reason: 'asset_delete_forbidden' },
         });
         throw new Error('You are not authorized to delete this asset.');
-      }
-
-      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-        const resp = await safeFetch(`${apiBase}/api/v1/assets/${assetId}`, {
-          method: 'DELETE',
-          headers: {
-            Authorization: `Bearer ${accessToken ?? ''}`,
-            'X-Request-ID': nextRequestId(),
-          },
-        });
-        const data: unknown = await resp.json().catch(() => null);
-        if (!resp.ok) {
-          throw new Error(
-            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
-          );
-        }
-        setAssets((prev) =>
-          prev.map((a) =>
-            a.id === assetId ? { ...a, deleted_at: new Date().toISOString() } : a,
-          ),
-        );
-        return;
       }
 
       const deletedAt = new Date().toISOString();
@@ -996,11 +919,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         },
       });
     },
-    [accessToken, apiBase, appendAudit, assets, user],
+    [apiClient, appendAudit, assets, user],
   );
 
   const importAssetsCsv = useCallback(
     async (csvText: string, file?: File): Promise<CsvImportResult> => {
+      // In live mode, delegate CSV parsing, RBAC, and validation solely to the API.
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const formData = new FormData();
+        const upload =
+          file ?? new File([csvText], 'assets-import.csv', { type: 'text/csv;charset=utf-8' });
+        formData.append('file', upload);
+        return apiClient.requestJson<CsvImportResult>('/api/v1/assets/import', {
+          method: 'POST',
+          body: formData,
+        });
+      }
+
       if (!user) throw new Error('Authentication required.');
       if (!canMutateAssets(user.role)) {
         appendAudit({
@@ -1015,28 +950,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           details: { reason: 'asset_import_forbidden' },
         });
         throw new Error('Only administrators and analysts can import assets.');
-      }
-
-      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-        const formData = new FormData();
-        const upload =
-          file ?? new File([csvText], 'assets-import.csv', { type: 'text/csv;charset=utf-8' });
-        formData.append('file', upload);
-        const resp = await safeFetch(`${apiBase}/api/v1/assets/import`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken ?? ''}`,
-            'X-Request-ID': nextRequestId(),
-          },
-          body: formData,
-        });
-        const data: unknown = await resp.json().catch(() => null);
-        if (!resp.ok) {
-          throw new Error(
-            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
-          );
-        }
-        return data as CsvImportResult;
       }
 
       const report = parseAndValidateAssetCsv(csvText, user, teams, assets);
@@ -1094,7 +1007,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       return result;
     },
-    [accessToken, apiBase, appendAudit, assets, teams, user],
+    [apiClient, appendAudit, assets, teams, user],
   );
 
   const uploadAndIngestScan = useCallback(
@@ -1110,6 +1023,73 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       onProgress?: (progress: { percent: number; stage: string }) => void,
     ): Promise<ScanRecord> => {
+      // In live mode, delegate RBAC, file validation, parsing, and deduplication solely to the API.
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        onProgress?.({ percent: 25, stage: 'Uploading scan report to Kavach API' });
+        const formData = new FormData();
+        const upload =
+          input.file ?? new File([input.content], input.filename, { type: 'text/plain;charset=utf-8' });
+        formData.append('file', upload);
+        formData.append('scanner', input.scanner);
+        formData.append('owner_group_id', input.ownerTeamId);
+        formData.append('scan_type', input.scanType);
+        formData.append('default_environment', input.defaultEnvironment);
+
+        const uploadResp = await apiClient.request('/api/v1/scans/upload', {
+          method: 'POST',
+          body: formData,
+        });
+        const uploadData: unknown = await uploadResp.json().catch(() => null);
+        if (!uploadResp.ok) {
+          throw new Error(
+            extractApiErrorMessage(
+              uploadData,
+              uploadResp.headers.get('X-Request-ID'),
+              uploadResp.status,
+              '/api/v1/scans/upload',
+            ),
+          );
+        }
+        let currentScan = uploadData as ScanRecord;
+        let lastEtag: string | null = uploadResp.headers.get('ETag');
+        setScans((prev) => [currentScan, ...prev]);
+
+        if (currentScan.status === 'queued' || currentScan.status === 'processing') {
+          onProgress?.({ percent: 55, stage: 'Waiting for scan ingestion to finish' });
+        }
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          if (currentScan.status !== 'queued' && currentScan.status !== 'processing') {
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          const pollHeaders: Record<string, string> = {};
+          if (lastEtag) {
+            pollHeaders['If-None-Match'] = lastEtag;
+          }
+          const pollResp = await apiClient.request(`/api/v1/scans/${currentScan.id}`, {
+            method: 'GET',
+            headers: pollHeaders,
+          });
+          if (pollResp.status === 304) {
+            continue;
+          }
+          if (pollResp.ok) {
+            lastEtag = pollResp.headers.get('ETag') ?? lastEtag;
+            currentScan = (await pollResp.json()) as ScanRecord;
+            setScans((prev) => prev.map((s) => (s.id === currentScan.id ? currentScan : s)));
+            onProgress?.({
+              percent: currentScan.status === 'processing' ? 80 : 100,
+              stage:
+                currentScan.status === 'processing'
+                  ? 'Deduplicating findings and reconciling assets'
+                  : 'Ingestion finished',
+            });
+          }
+        }
+        onProgress?.({ percent: 100, stage: 'Ingestion finished' });
+        return currentScan;
+      }
+
       if (!user) throw new Error('Authentication required.');
       if (!canUploadScans(user.role) || !canUploadScanForTeam(user, input.ownerTeamId)) {
         appendAudit({
@@ -1134,66 +1114,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       if (validationError) {
         throw new Error(validationError);
-      }
-
-      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-        onProgress?.({ percent: 20, stage: 'Uploading scan file to isolated storage' });
-        const formData = new FormData();
-        const upload =
-          input.file ?? new File([input.content], input.filename, { type: 'text/plain;charset=utf-8' });
-        formData.append('file', upload);
-        formData.append('scanner', input.scanner);
-        formData.append('owner_team_id', input.ownerTeamId);
-        formData.append('scan_type', input.scanType);
-        formData.append('default_environment', input.defaultEnvironment);
-
-        const uploadResp = await safeFetch(`${apiBase}/api/v1/scans/upload`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken ?? ''}`,
-            'X-Request-ID': nextRequestId(),
-          },
-          body: formData,
-        });
-        const uploadData: unknown = await uploadResp.json().catch(() => null);
-        if (!uploadResp.ok) {
-          throw new Error(
-            extractApiErrorMessage(
-              uploadData,
-              uploadResp.headers.get('X-Request-ID'),
-              uploadResp.status,
-              '/api/v1/scans/upload',
-            ),
-          );
-        }
-        let currentScan = uploadData as ScanRecord;
-        setScans((prev) => [currentScan, ...prev]);
-
-        onProgress?.({ percent: 55, stage: 'Queued in Celery ingestion worker' });
-        for (let attempt = 0; attempt < 20; attempt += 1) {
-          if (currentScan.status !== 'queued' && currentScan.status !== 'processing') {
-            break;
-          }
-          await new Promise((resolve) => setTimeout(resolve, 600));
-          const pollResp = await fetch(`${apiBase}/api/v1/scans/${currentScan.id}`, {
-            headers: {
-              Authorization: `Bearer ${accessToken ?? ''}`,
-              'X-Request-ID': nextRequestId(),
-            },
-          });
-          if (pollResp.ok) {
-            currentScan = (await pollResp.json()) as ScanRecord;
-            setScans((prev) => prev.map((s) => (s.id === currentScan.id ? currentScan : s)));
-            onProgress?.({
-              percent: currentScan.status === 'processing' ? 80 : 100,
-              stage:
-                currentScan.status === 'processing'
-                  ? 'Deduplicating findings and reconciling assets'
-                  : 'Ingestion finished',
-            });
-          }
-        }
-        return currentScan;
       }
 
       const waitTick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1276,7 +1196,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       onProgress?.({ percent: 100, stage: 'Scan ingestion complete' });
       return result.scan;
     },
-    [accessToken, apiBase, appendAudit, assets, findings, user],
+    [apiClient, appendAudit, assets, findings, user],
   );
 
   const recordPermissionDenial = useCallback(
@@ -1300,10 +1220,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
+      tenant,
       accessToken,
       pendingMfa,
       authMode,
       isAuthenticated: Boolean(user && accessToken),
+      isBootstrapping,
       users,
       teams,
       assets,
@@ -1341,6 +1263,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       enrollMfa,
       findings,
       importAssetsCsv,
+      isBootstrapping,
       login,
       logout,
       pendingMfa,
@@ -1349,6 +1272,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       scans,
       softDeleteAsset,
       teams,
+      tenant,
       updateAsset,
       updateUserRole,
       updateUserStatus,

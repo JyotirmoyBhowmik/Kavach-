@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
 from functools import lru_cache
 from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ASYNCPG_ALLOWED_QUERY_PARAMS: frozenset[str] = frozenset(
@@ -24,6 +26,39 @@ ASYNCPG_ALLOWED_QUERY_PARAMS: frozenset[str] = frozenset(
     }
 )
 
+PRODUCTION_REQUIRED_ENV_VARS: tuple[str, ...] = (
+    "SECRET_KEY",
+    "DATABASE_URL",
+    "REDIS_URL",
+    "CORS_ORIGINS",
+    "FRONTEND_URL",
+)
+
+
+class ConfigurationError(RuntimeError):
+    """Raised on startup when required environment configuration is missing or invalid."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        missing_vars: tuple[str, ...] = (),
+        invalid_vars: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.missing_vars = missing_vars
+        self.invalid_vars = invalid_vars
+
+
+def _normalize_netloc(netloc: str) -> str:
+    """Preserve percent-encoded credentials verbatim and escape any stray raw '@' in userinfo."""
+    if "@" not in netloc:
+        return netloc
+    userinfo, hostport = netloc.rsplit("@", 1)
+    if "@" in userinfo:
+        userinfo = userinfo.replace("@", "%40")
+    return f"{userinfo}@{hostport}"
+
 
 def normalize_database_url(url: str) -> str:
     """Normalize PostgreSQL URLs for SQLAlchemy's asyncpg dialect.
@@ -32,6 +67,7 @@ def normalize_database_url(url: str) -> str:
     - Converts ``sslmode=<value>`` (e.g. ``sslmode=require``) to ``ssl=<value>`` when ``ssl``
       is not already explicitly set.
     - Strips ``channel_binding`` and any other query parameters unsupported by ``asyncpg``.
+    - Preserves percent-encoded special characters in passwords and escapes stray raw ``@``.
     """
     cleaned = url.strip()
     if not cleaned:
@@ -47,6 +83,7 @@ def normalize_database_url(url: str) -> str:
     if scheme.lower() != "postgresql+asyncpg":
         return urlunsplit((scheme, parsed.netloc, parsed.path, parsed.query, parsed.fragment))
 
+    netloc = _normalize_netloc(parsed.netloc)
     raw_params = parse_qsl(parsed.query, keep_blank_values=True)
     has_explicit_ssl = any(key.lower() == "ssl" and value.strip() for key, value in raw_params)
 
@@ -64,7 +101,114 @@ def normalize_database_url(url: str) -> str:
             normalized_params.append((lower_key, value))
 
     new_query = urlencode(normalized_params)
-    return urlunsplit((scheme, parsed.netloc, parsed.path, new_query, parsed.fragment))
+    return urlunsplit((scheme, netloc, parsed.path, new_query, parsed.fragment))
+
+
+def _format_config_error(missing: list[str], invalid: list[str], *, env_name: str) -> str:
+    lines = [f"Kavach {env_name} configuration validation failed:"]
+    if missing:
+        lines.append(f"  Missing required environment variables ({len(missing)}): {', '.join(missing)}")
+    if invalid:
+        lines.append(f"  Invalid environment variables ({len(invalid)}): {'; '.join(invalid)}")
+    lines.append("Set all required variables in your Vercel project settings (see .env.example).")
+    return "\n".join(lines)
+
+
+def parse_and_validate_cors_origins(value: str | list[str]) -> list[str]:
+    """Parse comma-separated or list CORS origins, rejecting wildcards and non-origin URLs."""
+    raw_items = value.split(",") if isinstance(value, str) else list(value)
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        candidate = item.strip().rstrip("/")
+        if not candidate:
+            continue
+        if "*" in candidate:
+            raise ValueError("Wildcard '*' CORS origin is disallowed; specify explicit origins.")
+        parsed = urlsplit(candidate)
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.netloc
+            or parsed.path not in ("", "/")
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError(
+                f"Invalid CORS origin '{candidate}'; expected explicit scheme://host[:port] origin."
+            )
+        origin = f"{parsed.scheme.lower()}://{parsed.netloc}"
+        if origin not in seen:
+            seen.add(origin)
+            normalized.append(origin)
+    return normalized
+
+
+def validate_production_env(env: Mapping[str, str] | None = None) -> None:
+    """Fail fast in production by checking EVERY required variable before constructing Settings."""
+    source: Mapping[str, str] = os.environ if env is None else env
+    app_env = source.get("APP_ENV", "development").strip().lower()
+    if app_env != "production":
+        return
+
+    jobs_mode = source.get("JOBS_MODE", "inline").strip().lower() or "inline"
+    auth_provider = source.get("AUTH_PROVIDER", "local").strip().lower() or "local"
+
+    required: list[str] = list(PRODUCTION_REQUIRED_ENV_VARS)
+    if jobs_mode == "celery":
+        required.extend(["CELERY_BROKER_URL", "CELERY_RESULT_BACKEND"])
+    if auth_provider == "oidc":
+        required.extend(["OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_JWKS_URL"])
+
+    missing: list[str] = []
+    invalid: list[str] = []
+
+    for var in required:
+        raw_value = source.get(var, "").strip()
+        if not raw_value:
+            missing.append(var)
+
+    secret_key = source.get("SECRET_KEY", "").strip()
+    if secret_key and len(secret_key) < 32:
+        invalid.append("SECRET_KEY must be at least 32 characters")
+
+    cors_raw = source.get("CORS_ORIGINS", "").strip()
+    if cors_raw:
+        try:
+            origins = parse_and_validate_cors_origins(cors_raw)
+        except ValueError as exc:
+            invalid.append(f"CORS_ORIGINS: {exc}")
+        else:
+            if not origins:
+                missing.append("CORS_ORIGINS")
+            elif any(not origin.startswith("https://") for origin in origins):
+                invalid.append("CORS_ORIGINS entries must use https:// in production")
+
+    frontend_url = source.get("FRONTEND_URL", "").strip().rstrip("/")
+    if frontend_url and not frontend_url.startswith("https://"):
+        invalid.append("FRONTEND_URL must start with https:// in production")
+
+    if jobs_mode not in ("inline", "celery"):
+        invalid.append("JOBS_MODE must be 'inline' or 'celery'")
+
+    refresh_cookie_secure = source.get("REFRESH_COOKIE_SECURE", "true").strip().lower()
+    if refresh_cookie_secure in ("0", "false", "no", "off"):
+        invalid.append("REFRESH_COOKIE_SECURE must be true in production")
+
+    refresh_cookie_samesite = source.get("REFRESH_COOKIE_SAMESITE", "lax").strip().lower()
+    if refresh_cookie_samesite not in ("lax", "strict"):
+        invalid.append("REFRESH_COOKIE_SAMESITE must be 'lax' or 'strict' in production")
+
+    api_v1_prefix = source.get("API_V1_PREFIX", "/api/v1").strip().rstrip("/") or "/api/v1"
+    refresh_cookie_path = source.get("REFRESH_COOKIE_PATH", f"{api_v1_prefix}/auth").strip()
+    if not refresh_cookie_path.startswith(f"{api_v1_prefix}/auth"):
+        invalid.append(f"REFRESH_COOKIE_PATH must be scoped under '{api_v1_prefix}/auth'")
+
+    if missing or invalid:
+        raise ConfigurationError(
+            _format_config_error(missing, invalid, env_name="production"),
+            missing_vars=tuple(missing),
+            invalid_vars=tuple(invalid),
+        )
 
 
 class Settings(BaseSettings):
@@ -79,20 +223,30 @@ class Settings(BaseSettings):
 
     app_name: str = Field(default="Kavach")
     app_version: str = Field(default="0.1.0")
+    api_version: str = Field(default="2026-12-01")
     app_env: Literal["development", "staging", "production", "test"] = Field(default="development")
     api_v1_prefix: str = Field(default="/api/v1")
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(default="INFO")
 
     secret_key: SecretStr = Field(min_length=32)
     database_url: str = Field(min_length=1)
-    redis_url: str = Field(min_length=1)
-    celery_broker_url: str = Field(min_length=1)
-    celery_result_backend: str = Field(min_length=1)
+    # Optional owner-role DB URL used exclusively by manual Alembic migrations (app connects as non-owner RLS role)
+    migration_database_url: str | None = Field(default=None)
+
+    # Public frontend origin used to build tenant onboarding / admin invite links
+    frontend_url: str = Field(default="http://localhost:5173", min_length=1)
+    tenant_invite_expire_hours: int = Field(default=48, ge=1, le=168)
+
+    # Redis is used exclusively for rate limiting and caching; resilient if briefly unreachable
+    redis_url: str | None = Field(default=None)
+
+    # Job execution mode: inline runs jobs directly inside serverless requests; celery hooks an external worker
+    jobs_mode: Literal["inline", "celery"] = Field(default="inline")
+    celery_broker_url: str | None = Field(default=None)
+    celery_result_backend: str | None = Field(default=None)
 
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
-    db_pool_size: int = Field(default=10, ge=1, le=100)
-    db_max_overflow: int = Field(default=20, ge=0, le=100)
-    readiness_timeout_seconds: float = Field(default=2.0, gt=0.1, le=30.0)
+    readiness_timeout_seconds: float = Field(default=2.0, gt=0.1, le=10.0)
 
     jwt_issuer: str = Field(default="kavach-api")
     access_token_expire_minutes: int = Field(default=15, ge=1, le=60)
@@ -107,42 +261,127 @@ class Settings(BaseSettings):
     account_lockout_minutes: int = Field(default=15, ge=1, le=120)
     auth_rate_limit_requests: int = Field(default=10, ge=1, le=200)
     auth_rate_limit_window_seconds: int = Field(default=60, ge=10, le=3600)
+    tenant_api_rate_limit_requests: int = Field(default=120, ge=10, le=5000)
+    tenant_api_rate_limit_window_seconds: int = Field(default=60, ge=10, le=3600)
 
-    # Pluggable OIDC (Keycloak / Auth0) settings
+    # Pluggable OIDC (Keycloak / Auth0) & Authorization Code + PKCE (S256) settings
     auth_provider: Literal["local", "oidc"] = Field(default="local")
     oidc_issuer_url: str | None = Field(default=None)
     oidc_client_id: str | None = Field(default=None)
     oidc_audience: str | None = Field(default=None)
     oidc_jwks_url: str | None = Field(default=None)
+    oidc_authorize_url: str | None = Field(default=None)
+    oidc_token_url: str | None = Field(default=None)
+    oidc_redirect_uris: list[str] = Field(default_factory=list)
+    oidc_scopes: str = Field(default="openid email profile")
+    oidc_pkce_state_expire_minutes: int = Field(default=10, ge=1, le=30)
 
-    # Scan ingestion storage (must be strictly outside web root)
-    scan_storage_dir: str = Field(default="/var/lib/kavach/scans", min_length=1)
+    # In-request scan ingestion limit (kept small for Vercel serverless 4.5 MB body ceiling)
     scan_max_upload_bytes: int = Field(
-        default=10 * 1024 * 1024,
+        default=2 * 1024 * 1024,
         ge=1024,
-        le=50 * 1024 * 1024,
+        le=4 * 1024 * 1024,
     )
 
-    @field_validator("database_url", mode="before")
+    @field_validator("database_url", "migration_database_url", mode="before")
     @classmethod
     def normalize_db_url(cls, value: object) -> object:
         if isinstance(value, str):
-            return normalize_database_url(value)
+            cleaned = value.strip()
+            if not cleaned:
+                return None if value != "" else ""
+            return normalize_database_url(cleaned)
+        return value
+
+    @field_validator("frontend_url", mode="before")
+    @classmethod
+    def normalize_frontend_url(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().rstrip("/")
+        return value
+
+    @field_validator(
+        "migration_database_url",
+        "redis_url",
+        "celery_broker_url",
+        "celery_result_backend",
+        "oidc_issuer_url",
+        "oidc_client_id",
+        "oidc_audience",
+        "oidc_jwks_url",
+        "oidc_authorize_url",
+        "oidc_token_url",
+        mode="before",
+    )
+    @classmethod
+    def empty_str_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
         return value
 
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
+        return parse_and_validate_cors_origins(value)
+
+    @field_validator("oidc_redirect_uris", mode="before")
+    @classmethod
+    def parse_oidc_redirect_uris(cls, value: str | list[str] | None) -> list[str]:
+        if value is None:
+            return []
         if isinstance(value, str):
-            origins = [item.strip() for item in value.split(",") if item.strip()]
-        else:
-            origins = [item.strip() for item in value if item.strip()]
-        if "*" in origins:
-            raise ValueError("Wildcard '*' CORS origin is disallowed; specify explicit origins.")
-        return origins
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return [item.strip() for item in value if item.strip()]
+
+    @model_validator(mode="after")
+    def validate_production_constraints(self) -> Settings:
+        if self.app_env != "production":
+            return self
+
+        missing: list[str] = []
+        invalid: list[str] = []
+
+        if not self.redis_url:
+            missing.append("REDIS_URL")
+        if not self.cors_origins:
+            missing.append("CORS_ORIGINS")
+        elif any(not origin.startswith("https://") for origin in self.cors_origins):
+            invalid.append("CORS_ORIGINS entries must use https:// in production")
+        if not self.frontend_url:
+            missing.append("FRONTEND_URL")
+        elif not self.frontend_url.startswith("https://"):
+            invalid.append("FRONTEND_URL must start with https:// in production")
+        if self.jobs_mode == "celery":
+            if not self.celery_broker_url:
+                missing.append("CELERY_BROKER_URL")
+            if not self.celery_result_backend:
+                missing.append("CELERY_RESULT_BACKEND")
+        if self.auth_provider == "oidc":
+            if not self.oidc_issuer_url:
+                missing.append("OIDC_ISSUER_URL")
+            if not self.oidc_client_id:
+                missing.append("OIDC_CLIENT_ID")
+            if not self.oidc_jwks_url:
+                missing.append("OIDC_JWKS_URL")
+        if not self.refresh_cookie_secure:
+            invalid.append("REFRESH_COOKIE_SECURE must be true in production")
+        if self.refresh_cookie_samesite not in ("lax", "strict"):
+            invalid.append("REFRESH_COOKIE_SAMESITE must be 'lax' or 'strict' in production")
+        expected_cookie_prefix = f"{self.api_v1_prefix.rstrip('/')}/auth"
+        if not self.refresh_cookie_path.startswith(expected_cookie_prefix):
+            invalid.append(f"REFRESH_COOKIE_PATH must be scoped under '{expected_cookie_prefix}'")
+
+        if missing or invalid:
+            raise ConfigurationError(
+                _format_config_error(missing, invalid, env_name="production"),
+                missing_vars=tuple(missing),
+                invalid_vars=tuple(invalid),
+            )
+        return self
 
 
 @lru_cache
 def get_settings() -> Settings:
-    """Return cached application settings."""
+    """Validate runtime environment (fail-fast in production) and return cached Settings."""
+    validate_production_env()
     return Settings()  # type: ignore[call-arg]

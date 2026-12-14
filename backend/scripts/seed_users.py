@@ -25,7 +25,7 @@ if str(BACKEND_DIR) not in sys.path:
 from sqlalchemy.exc import ProgrammingError  # noqa: E402
 
 from app.core.config import get_settings  # noqa: E402
-from app.core.database import dispose_engine, get_session_factory  # noqa: E402
+from app.core.database import dispose_engine, get_session_factory, set_rls_context  # noqa: E402
 from app.repositories.audit_repository import AuditRepository  # noqa: E402
 from app.repositories.seed_repository import SeedRepository  # noqa: E402
 from app.services.seed_users_service import (  # noqa: E402
@@ -191,6 +191,7 @@ async def _run_with_database(
     session_factory = get_session_factory()
     try:
         async with session_factory() as session:
+            await set_rls_context(session, bypass_rls=True)
             service = SeedUsersService(
                 seed_repo=SeedRepository(session),
                 audit_repo=AuditRepository(session),

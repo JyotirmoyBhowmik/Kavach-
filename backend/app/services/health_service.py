@@ -24,18 +24,27 @@ class _OrganizationTarget:
 
 
 class HealthService:
-    """Application service orchestrating liveness, readiness, and tenant status probes."""
+    """Application service orchestrating DB health checks, readiness, and tenant status probes."""
 
     def __init__(self, *, repository: HealthRepository, settings: Settings) -> None:
         self._repository = repository
         self._settings = settings
 
-    def get_liveness(self) -> HealthResponse:
+    async def get_health(self) -> HealthResponse:
+        """Verify PostgreSQL connectivity quickly; does not fail if Redis is briefly unreachable."""
+        pg_result = await self._repository.check_postgres()
+        db_check = self._to_schema(pg_result)
+        if not pg_result.ok:
+            raise ServiceUnavailableError(
+                message="Database health check failed.",
+                details=[{"dependency": "postgres", "detail": db_check.detail}],
+            )
         return HealthResponse(
             status="ok",
             service=self._settings.app_name,
             version=self._settings.app_version,
             environment=self._settings.app_env,
+            database=db_check,
             timestamp=datetime.now(UTC),
         )
 

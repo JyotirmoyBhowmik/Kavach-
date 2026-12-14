@@ -23,7 +23,9 @@ class ScanResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: UUID
+    tenant_id: UUID
     organization_id: UUID
+    owner_group_id: UUID
     owner_team_id: UUID
     uploaded_by_user_id: UUID | None
     scanner: ScannerType
@@ -56,6 +58,8 @@ class ScanListResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+    next_cursor: str | None = None
+    has_more: bool = False
 
 
 class IngestedFindingSummary(BaseModel):

@@ -375,16 +375,13 @@ async def test_assets_team_and_org_idor_prevention(
     )
     assert create_other_team.status_code == 403
 
-    # Admin in org A cannot access foreign org asset
+    # Admin in tenant A cannot access or enumerate foreign tenant asset (strict 404)
     admin_foreign = await client.get(
         f"/api/v1/assets/{foreign_asset.id}",
         headers=auth_headers_for(admin_a, test_settings),
     )
-    assert admin_foreign.status_code == 403
-    assert any(
-        ev.action == "permission.denied" and ev.details.get("reason") == "cross_organization_idor"
-        for ev in store.audit_logs
-    )
+    assert admin_foreign.status_code == 404
+    assert admin_foreign.json()["error"]["code"] == "NOT_FOUND"
 
 
 @pytest.mark.asyncio

@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_db_session
+from app.core.database import get_tenant_db_session
 from app.core.errors import ErrorEnvelope
+from app.core.etag import apply_etag_or_304
+from app.core.rate_limit import rate_limit_tenant
 from app.core.security import Principal, Role, require_role
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.auth_repository import AuthRepository
@@ -28,7 +30,7 @@ from app.services.iam_service import IamService
 iam_v1_router = APIRouter(tags=["iam"])
 
 
-def get_iam_service(session: AsyncSession = Depends(get_db_session)) -> IamService:
+def get_iam_service(session: AsyncSession = Depends(get_tenant_db_session)) -> IamService:
     return IamService(
         iam_repo=IamRepository(session),
         auth_repo=AuthRepository(session),
@@ -39,12 +41,13 @@ def get_iam_service(session: AsyncSession = Depends(get_db_session)) -> IamServi
 @iam_v1_router.get(
     "/users",
     response_model=UserListResponse,
+    dependencies=[Depends(rate_limit_tenant("iam_users_read"))],
     responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
-    summary="List organization users (admin/auditor org-wide; analyst/remediator team-scoped)",
+    summary="List tenant users (tenant_admin/auditor tenant-wide; analyst/remediator group-scoped)",
 )
 async def list_users(
     principal: Principal = Depends(
-        require_role(Role.ADMIN, Role.ANALYST, Role.REMEDIATOR, Role.AUDITOR)
+        require_role(Role.TENANT_ADMIN, Role.ANALYST, Role.REMEDIATOR, Role.AUDITOR)
     ),
     service: IamService = Depends(get_iam_service),
 ) -> UserListResponse:
@@ -55,19 +58,20 @@ async def list_users(
     "/users",
     response_model=UserSummary,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_tenant("iam_users_write"))],
     responses={
         401: {"model": ErrorEnvelope},
         403: {"model": ErrorEnvelope},
         409: {"model": ErrorEnvelope},
         422: {"model": ErrorEnvelope},
     },
-    summary="Create a new organization user (admin only)",
+    summary="Create a new user inside the caller's tenant (tenant_admin only)",
 )
 async def create_user(
     payload: UserCreateRequest,
     request: Request,
-    principal: Principal = Depends(require_role(Role.ADMIN)),
-    session: AsyncSession = Depends(get_db_session),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
     service: IamService = Depends(get_iam_service),
 ) -> UserSummary:
     client_ip = request.client.host if request.client else None
@@ -83,19 +87,20 @@ async def create_user(
 @iam_v1_router.patch(
     "/users/{user_id}/role",
     response_model=UserSummary,
+    dependencies=[Depends(rate_limit_tenant("iam_users_write"))],
     responses={
         401: {"model": ErrorEnvelope},
         403: {"model": ErrorEnvelope},
         404: {"model": ErrorEnvelope},
     },
-    summary="Update a user's RBAC role and record an audit log entry (admin only)",
+    summary="Update a user's RBAC role inside the caller's tenant (tenant_admin only)",
 )
 async def update_user_role(
     user_id: UUID,
     payload: UserRoleUpdateRequest,
     request: Request,
-    principal: Principal = Depends(require_role(Role.ADMIN)),
-    session: AsyncSession = Depends(get_db_session),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
     service: IamService = Depends(get_iam_service),
 ) -> UserSummary:
     client_ip = request.client.host if request.client else None
@@ -116,20 +121,21 @@ async def update_user_role(
 @iam_v1_router.patch(
     "/users/{user_id}/status",
     response_model=UserSummary,
+    dependencies=[Depends(rate_limit_tenant("iam_users_write"))],
     responses={
         401: {"model": ErrorEnvelope},
         403: {"model": ErrorEnvelope},
         404: {"model": ErrorEnvelope},
         409: {"model": ErrorEnvelope},
     },
-    summary="Activate or deactivate a user account (admin only)",
+    summary="Activate or deactivate a user inside the caller's tenant (tenant_admin only)",
 )
 async def update_user_status(
     user_id: UUID,
     payload: UserStatusUpdateRequest,
     request: Request,
-    principal: Principal = Depends(require_role(Role.ADMIN)),
-    session: AsyncSession = Depends(get_db_session),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
     service: IamService = Depends(get_iam_service),
 ) -> UserSummary:
     client_ip = request.client.host if request.client else None
@@ -150,12 +156,13 @@ async def update_user_status(
 @iam_v1_router.get(
     "/teams",
     response_model=TeamListResponse,
+    dependencies=[Depends(rate_limit_tenant("iam_teams_read"))],
     responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
-    summary="List teams visible to caller (admin/auditor all org teams; others assigned teams)",
+    summary="List groups/teams visible to caller inside their tenant",
 )
 async def list_teams(
     principal: Principal = Depends(
-        require_role(Role.ADMIN, Role.ANALYST, Role.REMEDIATOR, Role.AUDITOR)
+        require_role(Role.TENANT_ADMIN, Role.ANALYST, Role.REMEDIATOR, Role.AUDITOR)
     ),
     service: IamService = Depends(get_iam_service),
 ) -> TeamListResponse:
@@ -165,20 +172,21 @@ async def list_teams(
 @iam_v1_router.get(
     "/teams/{team_id}",
     response_model=TeamResponse,
+    dependencies=[Depends(rate_limit_tenant("iam_teams_read"))],
     responses={
         401: {"model": ErrorEnvelope},
         403: {"model": ErrorEnvelope},
         404: {"model": ErrorEnvelope},
     },
-    summary="Retrieve a team with strict team/organization object-level authorization",
+    summary="Retrieve a group/team with strict tenant and group object-level authorization",
 )
 async def get_team(
     team_id: UUID,
     request: Request,
     principal: Principal = Depends(
-        require_role(Role.ADMIN, Role.ANALYST, Role.REMEDIATOR, Role.AUDITOR)
+        require_role(Role.TENANT_ADMIN, Role.ANALYST, Role.REMEDIATOR, Role.AUDITOR)
     ),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_tenant_db_session),
     service: IamService = Depends(get_iam_service),
 ) -> TeamResponse:
     client_ip = request.client.host if request.client else None
@@ -197,18 +205,19 @@ async def get_team(
     "/teams",
     response_model=TeamResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_tenant("iam_teams_write"))],
     responses={
         401: {"model": ErrorEnvelope},
         403: {"model": ErrorEnvelope},
         409: {"model": ErrorEnvelope},
     },
-    summary="Create a team inside the caller's organization (admin only)",
+    summary="Create a group/team inside the caller's tenant (tenant_admin only)",
 )
 async def create_team(
     payload: TeamCreateRequest,
     request: Request,
-    principal: Principal = Depends(require_role(Role.ADMIN)),
-    session: AsyncSession = Depends(get_db_session),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
     service: IamService = Depends(get_iam_service),
 ) -> TeamResponse:
     client_ip = request.client.host if request.client else None
@@ -224,19 +233,20 @@ async def create_team(
 @iam_v1_router.post(
     "/teams/{team_id}/members",
     response_model=TeamResponse,
+    dependencies=[Depends(rate_limit_tenant("iam_teams_write"))],
     responses={
         401: {"model": ErrorEnvelope},
         403: {"model": ErrorEnvelope},
         404: {"model": ErrorEnvelope},
     },
-    summary="Assign an organization user to a team (admin only)",
+    summary="Assign a tenant user to a group/team with a per-membership role (tenant_admin only)",
 )
 async def assign_team_member(
     team_id: UUID,
     payload: TeamMemberAssignRequest,
     request: Request,
-    principal: Principal = Depends(require_role(Role.ADMIN)),
-    session: AsyncSession = Depends(get_db_session),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
     service: IamService = Depends(get_iam_service),
 ) -> TeamResponse:
     client_ip = request.client.host if request.client else None
@@ -244,6 +254,7 @@ async def assign_team_member(
         result = await service.assign_team_member(
             team_id=team_id,
             user_id=payload.user_id,
+            role=payload.role,
             principal=principal,
             ip_address=client_ip,
         )
@@ -257,19 +268,30 @@ async def assign_team_member(
 @iam_v1_router.get(
     "/audit-logs",
     response_model=AuditLogListResponse,
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
-    summary="Query append-only organization audit_logs (admin and auditor only)",
+    dependencies=[Depends(rate_limit_tenant("iam_audit_read"))],
+    responses={
+        304: {"description": "Not Modified (ETag matched If-None-Match)"},
+        400: {"model": ErrorEnvelope, "description": "Malformed pagination cursor"},
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+    },
+    summary="Query append-only tenant-scoped audit_logs with cursor pagination (tenant_admin and auditor only)",
 )
 async def list_audit_logs(
+    request: Request,
+    response: Response,
     action: str | None = Query(default=None, max_length=80),
+    cursor: str | None = Query(default=None, max_length=512),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
-    principal: Principal = Depends(require_role(Role.ADMIN, Role.AUDITOR)),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN, Role.AUDITOR)),
     service: IamService = Depends(get_iam_service),
-) -> AuditLogListResponse:
-    return await service.list_audit_logs(
+) -> AuditLogListResponse | Response:
+    result = await service.list_audit_logs(
         principal=principal,
         action=action,
         limit=limit,
         offset=offset,
+        cursor=cursor,
     )
+    return apply_etag_or_304(request, response, result)

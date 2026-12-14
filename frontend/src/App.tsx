@@ -49,7 +49,7 @@ const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
 };
 
 export default function App() {
-  const { user, isAuthenticated, pendingMfa, logout } = useAuth();
+  const { user, isAuthenticated, isBootstrapping, pendingMfa, logout } = useAuth();
   const [activeSection, setActiveSection] = useState<AppRouteId>(() =>
     user ? getDefaultRouteForRole(user.role) : 'overview',
   );
@@ -102,6 +102,18 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileNavOpen]);
+
+  if (isBootstrapping) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600"
+      >
+        Restoring Kavach session...
+      </div>
+    );
+  }
 
   if (!isAuthenticated || !user) {
     return pendingMfa ? <MfaVerifyStep /> : <LoginPage />;

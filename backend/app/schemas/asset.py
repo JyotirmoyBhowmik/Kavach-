@@ -4,9 +4,10 @@ import ipaddress
 import re
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.asset import AssetType, Environment
 
@@ -84,8 +85,18 @@ class AssetCreateRequest(BaseModel):
     environment: Environment
     criticality: int = Field(ge=1, le=5, default=3)
     internet_exposed: bool = False
-    owner_team_id: UUID
+    owner_team_id: UUID | None = None
+    owner_group_id: UUID | None = None
     tags: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _resolve_owner_group(self) -> AssetCreateRequest:
+        resolved = self.owner_group_id or self.owner_team_id
+        if resolved is None:
+            raise ValueError("Either owner_group_id or owner_team_id is required.")
+        self.owner_group_id = resolved
+        self.owner_team_id = resolved
+        return self
 
     @field_validator("name")
     @classmethod
@@ -122,7 +133,17 @@ class AssetUpdateRequest(BaseModel):
     criticality: int | None = Field(default=None, ge=1, le=5)
     internet_exposed: bool | None = None
     owner_team_id: UUID | None = None
+    owner_group_id: UUID | None = None
     tags: dict[str, str] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sync_group_alias(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "owner_group_id" in data and "owner_team_id" not in data:
+            copied = dict(data)
+            copied["owner_team_id"] = copied["owner_group_id"]
+            return copied
+        return data
 
     @field_validator("name")
     @classmethod
@@ -156,7 +177,9 @@ class AssetResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: UUID
+    tenant_id: UUID
     organization_id: UUID
+    owner_group_id: UUID
     owner_team_id: UUID
     name: str
     type: AssetType
@@ -178,6 +201,8 @@ class AssetListResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+    next_cursor: str | None = None
+    has_more: bool = False
 
 
 class AssetDeleteResponse(BaseModel):
@@ -186,6 +211,20 @@ class AssetDeleteResponse(BaseModel):
     id: UUID
     deleted: bool = True
     deleted_at: datetime
+
+
+class AssetBulkDeleteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    asset_ids: list[UUID] = Field(min_length=1, max_length=200)
+
+
+class AssetBulkDeleteResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    deleted_ids: list[UUID]
+    deleted_count: int
+    not_found_ids: list[UUID]
 
 
 class CsvImportRowError(BaseModel):

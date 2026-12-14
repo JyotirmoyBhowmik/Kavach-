@@ -206,14 +206,11 @@ async def test_cross_organization_idor_blocked_even_for_admin(
     resp = await client.patch(
         f"/api/v1/users/{foreign_user.id}/role",
         headers=auth_headers_for(admin, test_settings),
-        json={"role": "admin"},
+        json={"role": "tenant_admin"},
     )
-    assert resp.status_code == 403
-    assert any(
-        ev.action == "permission.denied"
-        and ev.details.get("reason") == "cross_organization_idor"
-        for ev in store.audit_logs
-    )
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "NOT_FOUND"
+    assert foreign_user.role_name == Role.REMEDIATOR.value
 
 
 @pytest.mark.asyncio

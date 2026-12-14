@@ -24,7 +24,7 @@ system_v1_router = APIRouter(prefix="/system", tags=["system"])
 def get_health_service(settings: Settings = Depends(get_settings)) -> HealthService:
     repository = HealthRepository(
         db_engine=get_engine(),
-        redis_client=get_redis_client(),
+        redis_client=get_redis_client(settings),
         timeout_seconds=settings.readiness_timeout_seconds,
     )
     return HealthService(repository=repository, settings=settings)
@@ -33,13 +33,17 @@ def get_health_service(settings: Settings = Depends(get_settings)) -> HealthServ
 @probe_router.get(
     "/health",
     response_model=HealthResponse,
-    summary="Liveness probe",
-    description="Returns 200 OK when the Kavach API process is alive.",
+    responses={503: {"model": ErrorEnvelope, "description": "Database unavailable"}},
+    summary="Health probe (verifies PostgreSQL quickly)",
+    description=(
+        "Executes a fast bounded PostgreSQL query and returns 200 OK when the API "
+        "and database are healthy, even if Redis is briefly unreachable."
+    ),
 )
 async def health_check(
     service: HealthService = Depends(get_health_service),
 ) -> HealthResponse:
-    return service.get_liveness()
+    return await service.get_health()
 
 
 @probe_router.get(
@@ -47,7 +51,7 @@ async def health_check(
     response_model=ReadinessResponse,
     responses={503: {"model": ErrorEnvelope, "description": "Backing dependency unavailable"}},
     summary="Readiness probe",
-    description="Verifies PostgreSQL and Redis connectivity before serving traffic.",
+    description="Verifies PostgreSQL and Redis connectivity.",
 )
 async def readiness_check(
     service: HealthService = Depends(get_health_service),

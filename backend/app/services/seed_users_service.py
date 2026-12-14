@@ -29,10 +29,11 @@ _ALL_CHARS = _UPPERCASE + _LOWERCASE + _DIGITS + _SYMBOLS
 _SYSTEM_RANDOM = secrets.SystemRandom()
 
 CANONICAL_ROLE_DEFINITIONS: tuple[tuple[str, str, bool], ...] = (
-    ("admin", "Full organization administration, IAM, connectors, and policy control.", False),
+    ("platform_admin", "Platform administrator above tenants (provisioning and invites).", False),
+    ("tenant_admin", "Full tenant administration, IAM, connectors, and policy control.", False),
     ("analyst", "Triage findings, manage vulnerabilities, and assign remediations.", False),
-    ("remediator", "Remediate assets and findings belonging to assigned teams.", False),
-    ("auditor", "Read-only organization-wide visibility into findings and audit logs.", True),
+    ("remediator", "Remediate assets and findings belonging to assigned groups.", False),
+    ("auditor", "Read-only tenant-wide visibility into findings and audit logs.", True),
     ("executive", "Read-only access to aggregated executive risk dashboards.", True),
 )
 
@@ -338,7 +339,7 @@ class SeedUsersService:
                 continue
 
             role_record = roles_by_name[spec.role.value]
-            mfa_enrollment_required = spec.role == Role.ADMIN
+            mfa_enrollment_required = spec.role in (Role.TENANT_ADMIN, Role.PLATFORM_ADMIN)
             temp_password = generate_temporary_password(TEMP_PASSWORD_LENGTH)
             password_hash = hash_password(temp_password)
 
@@ -401,23 +402,24 @@ class SeedUsersService:
             user = await self._seed_repo.get_user_by_email(normalized_email)
 
         if user is None:
-            await self._audit_repo.create_event(
-                organization_id=organization.id if organization is not None else None,
-                actor_user_id=None,
-                actor_email=self._actor_email,
-                action="seed.password.reset_failed",
-                target_type="user",
-                target_id=None,
-                request_id=self._request_id,
-                outcome="failure",
-                details={"email": normalized_email, "reason": "user_not_found"},
-            )
+            if organization is not None:
+                await self._audit_repo.create_event(
+                    organization_id=organization.id,
+                    actor_user_id=None,
+                    actor_email=self._actor_email,
+                    action="seed.password.reset_failed",
+                    target_type="user",
+                    target_id=None,
+                    request_id=self._request_id,
+                    outcome="failure",
+                    details={"email": normalized_email, "reason": "user_not_found"},
+                )
             raise SeedUserNotFoundError(f"User not found: {normalized_email}")
 
         user_role = Role(user.role_name)
         mfa_enrollment_required = bool(
             getattr(user, "mfa_enrollment_required", False)
-            or (user_role == Role.ADMIN and not user.mfa_enabled)
+            or (user_role in (Role.TENANT_ADMIN, Role.PLATFORM_ADMIN) and not user.mfa_enabled)
         )
         temp_password = generate_temporary_password(TEMP_PASSWORD_LENGTH)
         password_hash = hash_password(temp_password)
@@ -488,16 +490,18 @@ class SeedUsersService:
             )
 
         if not deleted_emails:
-            await self._audit_repo.create_event(
-                organization_id=None,
-                actor_user_id=None,
-                actor_email=self._actor_email,
-                action="seed.demo_user.purge_noop",
-                target_type="user",
-                target_id=None,
-                request_id=self._request_id,
-                outcome="success",
-                details={"domain": cleaned_domain, "deleted_count": 0},
-            )
+            default_org = await self._seed_repo.get_organization_by_slug(DEFAULT_ORG_SLUG)
+            if default_org is not None:
+                await self._audit_repo.create_event(
+                    organization_id=default_org.id,
+                    actor_user_id=None,
+                    actor_email=self._actor_email,
+                    action="seed.demo_user.purge_noop",
+                    target_type="user",
+                    target_id=None,
+                    request_id=self._request_id,
+                    outcome="success",
+                    details={"domain": cleaned_domain, "deleted_count": 0},
+                )
 
         return PurgeDemoResult(domain=cleaned_domain, deleted_emails=deleted_emails)

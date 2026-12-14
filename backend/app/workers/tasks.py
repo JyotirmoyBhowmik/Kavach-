@@ -6,30 +6,29 @@ from typing import Any
 from uuid import UUID
 
 from app.core.config import get_settings
-from app.core.database import AsyncSessionLocal
+from app.core.database import get_session_factory
 from app.repositories.asset_repository import AssetRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.iam_repository import IamRepository
 from app.repositories.scan_repository import ScanRepository
 from app.services.scan_service import ScanService
-from app.services.scan_storage import ScanFileStorage
 from app.workers.celery_app import celery_app
 
 logger = logging.getLogger("kavach.worker.scans")
 
 
-async def _run_scan_ingestion(scan_id: UUID) -> dict[str, Any]:
+async def _run_scan_ingestion(scan_id: UUID, raw_bytes: bytes | None = None) -> dict[str, Any]:
     settings = get_settings()
-    async with AsyncSessionLocal() as session:
+    session_factory = get_session_factory()
+    async with session_factory() as session:
         service = ScanService(
             scan_repo=ScanRepository(session),
             asset_repo=AssetRepository(session),
             iam_repo=IamRepository(session),
             audit_repo=AuditRepository(session),
-            storage=ScanFileStorage(settings.scan_storage_dir),
             max_upload_bytes=settings.scan_max_upload_bytes,
         )
-        result = await service.process_scan(scan_id)
+        result = await service.process_scan(scan_id, raw_bytes=raw_bytes)
         await session.commit()
         return {
             "scan_id": str(result.id),
@@ -51,7 +50,7 @@ async def _run_scan_ingestion(scan_id: UUID) -> dict[str, Any]:
     acks_late=True,
 )
 def ingest_scan_task(self: Any, scan_id: str) -> dict[str, Any]:
-    """Celery background task parsing an uploaded scan file and upserting assets/findings."""
+    """Optional Celery worker task hook for future external-worker + object-storage deployments."""
     logger.info("Starting scan ingestion job", extra={"scan_id": scan_id, "task_id": self.request.id})
     try:
         summary = asyncio.run(_run_scan_ingestion(UUID(scan_id)))

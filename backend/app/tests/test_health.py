@@ -13,7 +13,7 @@ from app.tests.conftest import FakeHealthRepository, make_principal, override_pr
 
 
 @pytest.mark.asyncio
-async def test_health_liveness_happy_path(client: AsyncClient) -> None:
+async def test_health_checks_database_happy_path(client: AsyncClient) -> None:
     response = await client.get("/health", headers={"X-Request-ID": "req-health-001"})
 
     assert response.status_code == 200
@@ -23,7 +23,38 @@ async def test_health_liveness_happy_path(client: AsyncClient) -> None:
     assert body["status"] == "ok"
     assert body["service"] == "Kavach"
     assert body["environment"] == "test"
+    assert body["database"]["status"] == "ok"
+    assert body["database"]["latency_ms"] >= 0.0
     assert "timestamp" in body
+
+
+@pytest.mark.asyncio
+async def test_health_succeeds_even_when_redis_is_unreachable(
+    client: AsyncClient,
+    fake_health_repo: FakeHealthRepository,
+) -> None:
+    fake_health_repo.redis_ok = False
+    response = await client.get("/health")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["database"]["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_health_returns_503_when_database_is_unavailable(
+    client: AsyncClient,
+    fake_health_repo: FakeHealthRepository,
+) -> None:
+    fake_health_repo.pg_ok = False
+    response = await client.get("/health", headers={"X-Request-ID": "req-health-db-down"})
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["error"]["code"] == "SERVICE_UNAVAILABLE"
+    assert body["error"]["request_id"] == "req-health-db-down"
+    assert body["error"]["details"][0]["dependency"] == "postgres"
 
 
 @pytest.mark.asyncio
@@ -108,7 +139,7 @@ async def test_organization_status_prevents_cross_tenant_idor(
     assert response.status_code == 403
     body = response.json()
     assert body["error"]["code"] == "FORBIDDEN"
-    assert "outside your organization" in body["error"]["message"]
+    assert "outside your tenant" in body["error"]["message"]
 
 
 @pytest.mark.asyncio

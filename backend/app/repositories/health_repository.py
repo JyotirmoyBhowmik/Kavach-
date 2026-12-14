@@ -20,13 +20,13 @@ class ProbeResult:
 
 
 class HealthRepository:
-    """Performs low-level parameterized connectivity checks against PostgreSQL and Redis."""
+    """Performs fast, bounded parameterized connectivity checks against PostgreSQL and Redis."""
 
     def __init__(
         self,
         *,
         db_engine: AsyncEngine,
-        redis_client: Redis,
+        redis_client: Redis | None = None,
         timeout_seconds: float = 2.0,
     ) -> None:
         self._db_engine = db_engine
@@ -42,7 +42,7 @@ class HealthRepository:
             return ProbeResult(ok=True, latency_ms=latency)
         except Exception:
             latency = round((time.perf_counter() - start) * 1000, 2)
-            logger.warning("PostgreSQL readiness check failed", exc_info=True)
+            logger.warning("PostgreSQL health check failed", exc_info=True)
             return ProbeResult(
                 ok=False,
                 latency_ms=latency,
@@ -50,6 +50,13 @@ class HealthRepository:
             )
 
     async def check_redis(self) -> ProbeResult:
+        if self._redis_client is None:
+            return ProbeResult(
+                ok=False,
+                latency_ms=0.0,
+                detail="Redis is not configured; using degraded local fallback.",
+            )
+
         start = time.perf_counter()
         try:
             async with asyncio.timeout(self._timeout_seconds):

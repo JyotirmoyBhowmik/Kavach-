@@ -1,45 +1,143 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Body, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
-from app.core.database import get_db_session
+from app.core.database import get_auth_db_session, get_tenant_db_session
 from app.core.errors import AuthorizationError, ErrorEnvelope
-from app.core.rate_limit import rate_limit_auth
+from app.core.etag import apply_etag_or_304
+from app.core.rate_limit import rate_limit_auth, rate_limit_tenant
 from app.core.security import Principal, get_current_principal
+from app.models.mobile import ClientType
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.auth_repository import AuthRepository
+from app.repositories.iam_repository import IamRepository
+from app.repositories.notification_repository import NotificationRepository
+from app.repositories.session_repository import SessionRepository
+from app.repositories.tenant_repository import TenantRepository
 from app.schemas.auth import (
+    AuthSessionResponse,
     ChangePasswordRequest,
     ChangePasswordResponse,
     LoginRequest,
     LoginResponse,
+    LogoutRequest,
     LogoutResponse,
     MfaConfirmRequest,
     MfaConfirmResponse,
     MfaEnrollResponse,
     MfaVerifyLoginRequest,
+    RefreshRequest,
     TokenResponse,
     UserSummary,
 )
+from app.schemas.mobile import (
+    OidcPkceExchangeRequest,
+    OidcPkceStartRequest,
+    OidcPkceStartResponse,
+)
+from app.schemas.tenant import AcceptInviteRequest
 from app.services.auth_service import AuthService
+from app.services.oidc_pkce_service import OidcPkceService
+from app.services.tenant_service import TenantService
 
 auth_v1_router = APIRouter(prefix="/auth", tags=["authentication"])
 
 
 def get_auth_service(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_auth_db_session),
     settings: Settings = Depends(get_settings),
 ) -> AuthService:
     return AuthService(
         auth_repo=AuthRepository(session),
         audit_repo=AuditRepository(session),
         settings=settings,
+        session_repo=SessionRepository(session),
+        notification_repo=NotificationRepository(session),
+    )
+
+
+def get_tenant_auth_service(
+    session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
+) -> AuthService:
+    return AuthService(
+        auth_repo=AuthRepository(session),
+        audit_repo=AuditRepository(session),
+        settings=settings,
+        session_repo=SessionRepository(session),
+        notification_repo=NotificationRepository(session),
+    )
+
+
+def get_oidc_pkce_service(
+    session: AsyncSession = Depends(get_auth_db_session),
+    settings: Settings = Depends(get_settings),
+    auth_service: AuthService = Depends(get_auth_service),
+) -> OidcPkceService:
+    return OidcPkceService(
+        auth_repo=AuthRepository(session),
+        audit_repo=AuditRepository(session),
+        auth_service=auth_service,
+        settings=settings,
+    )
+
+
+def get_invite_acceptance_service(
+    session: AsyncSession = Depends(get_auth_db_session),
+    settings: Settings = Depends(get_settings),
+) -> TenantService:
+    return TenantService(
+        tenant_repo=TenantRepository(session),
+        iam_repo=IamRepository(session),
+        audit_repo=AuditRepository(session),
+        settings=settings,
+    )
+
+
+def _trim_header(value: str | None, *, max_length: int) -> str | None:
+    if not value:
+        return None
+    cleaned = value.strip()
+    return cleaned[:max_length] if cleaned else None
+
+
+def _resolve_client_context(
+    request: Request,
+    *,
+    explicit_client_type: ClientType | None = None,
+    device_name: str | None = None,
+    device_os: str | None = None,
+    app_version: str | None = None,
+) -> tuple[ClientType, str | None, str | None, str | None, str | None]:
+    header_client = (request.headers.get("x-client-type") or "").strip().lower()
+    if explicit_client_type == ClientType.MOBILE or header_client == ClientType.MOBILE.value:
+        client_type = ClientType.MOBILE
+    else:
+        client_type = explicit_client_type or ClientType.WEB
+
+    resolved_device_name = device_name or _trim_header(
+        request.headers.get("x-device-name"), max_length=120
+    )
+    resolved_device_os = device_os or _trim_header(
+        request.headers.get("x-device-os"), max_length=80
+    )
+    resolved_app_version = app_version or _trim_header(
+        request.headers.get("x-app-version"), max_length=40
+    )
+    user_agent = _trim_header(request.headers.get("user-agent"), max_length=255)
+    return (
+        client_type,
+        resolved_device_name,
+        resolved_device_os,
+        resolved_app_version,
+        user_agent,
     )
 
 
 def _set_refresh_cookie(response: Response, raw_token: str, settings: Settings) -> None:
+    """Set a host-only (domain=None), HttpOnly, Secure, SameSite=Lax refresh cookie scoped to auth routes."""
     response.set_cookie(
         key=settings.refresh_cookie_name,
         value=raw_token,
@@ -48,28 +146,60 @@ def _set_refresh_cookie(response: Response, raw_token: str, settings: Settings) 
         secure=settings.refresh_cookie_secure,
         samesite=settings.refresh_cookie_samesite,
         path=settings.refresh_cookie_path,
+        domain=None,
     )
 
 
 def _clear_refresh_cookie(response: Response, settings: Settings) -> None:
+    """Clear the host-only auth-scoped refresh cookie."""
     response.delete_cookie(
         key=settings.refresh_cookie_name,
         httponly=True,
         secure=settings.refresh_cookie_secure,
         samesite=settings.refresh_cookie_samesite,
         path=settings.refresh_cookie_path,
+        domain=None,
     )
 
 
 def _verify_cookie_csrf(request: Request, settings: Settings) -> None:
-    """Verify Origin allowlist or X-Requested-With header on cookie-authenticated POST routes."""
+    """Verify Origin allowlist (or X-Requested-With when Origin is absent) on cookie-authenticated POST routes."""
     origin = request.headers.get("origin")
+    if origin is not None:
+        normalized_origin = origin.strip().rstrip("/")
+        if normalized_origin in settings.cors_origins:
+            return
+        raise AuthorizationError("Cross-site cookie request rejected.")
+
     requested_with = request.headers.get("x-requested-with")
-    if origin and origin in settings.cors_origins:
-        return
     if requested_with == "XMLHttpRequest":
         return
     raise AuthorizationError("Cross-site cookie request rejected.")
+
+
+@auth_v1_router.post(
+    "/invites/accept",
+    response_model=UserSummary,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        400: {"model": ErrorEnvelope, "description": "Invalid invitation token"},
+        409: {"model": ErrorEnvelope, "description": "Invitation already used or account exists"},
+        410: {"model": ErrorEnvelope, "description": "Invitation expired"},
+        429: {"model": ErrorEnvelope, "description": "Rate limit exceeded"},
+    },
+    dependencies=[Depends(rate_limit_auth("accept_invite"))],
+    summary="Redeem a tenant onboarding invitation link and activate the initial user account",
+)
+async def accept_invite(
+    payload: AcceptInviteRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_auth_db_session),
+    service: TenantService = Depends(get_invite_acceptance_service),
+) -> UserSummary:
+    client_ip = request.client.host if request.client else None
+    result = await service.accept_invite(payload=payload, ip_address=client_ip)
+    await session.commit()
+    return result
 
 
 @auth_v1_router.post(
@@ -81,21 +211,34 @@ def _verify_cookie_csrf(request: Request, settings: Settings) -> None:
         429: {"model": ErrorEnvelope, "description": "Rate limit exceeded"},
     },
     dependencies=[Depends(rate_limit_auth("login"))],
-    summary="Sign in with email and password",
+    summary="Sign in with email and password (web httpOnly cookie or mobile response-body refresh token)",
 )
 async def login(
     payload: LoginRequest,
     request: Request,
     response: Response,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_auth_db_session),
     settings: Settings = Depends(get_settings),
     service: AuthService = Depends(get_auth_service),
 ) -> LoginResponse:
     client_ip = request.client.host if request.client else None
+    client_type, device_name, device_os, app_version, user_agent = _resolve_client_context(
+        request,
+        explicit_client_type=payload.client_type,
+        device_name=payload.device_name,
+        device_os=payload.device_os,
+        app_version=payload.app_version,
+    )
     try:
         issued = await service.login(
             email=str(payload.email),
             password=payload.password,
+            tenant_slug=payload.tenant_slug,
+            client_type=client_type,
+            device_name=device_name,
+            device_os=device_os,
+            app_version=app_version,
+            user_agent=user_agent,
             ip_address=client_ip,
         )
         await session.commit()
@@ -103,7 +246,7 @@ async def login(
         await session.commit()
         raise
 
-    if issued.refresh_token:
+    if issued.refresh_token and issued.client_type == ClientType.WEB:
         _set_refresh_cookie(response, issued.refresh_token, settings)
     assert isinstance(issued.response, LoginResponse)
     return issued.response
@@ -123,15 +266,27 @@ async def verify_mfa_login(
     payload: MfaVerifyLoginRequest,
     request: Request,
     response: Response,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_auth_db_session),
     settings: Settings = Depends(get_settings),
     service: AuthService = Depends(get_auth_service),
 ) -> LoginResponse:
     client_ip = request.client.host if request.client else None
+    client_type, device_name, device_os, app_version, user_agent = _resolve_client_context(
+        request,
+        explicit_client_type=payload.client_type,
+        device_name=payload.device_name,
+        device_os=payload.device_os,
+        app_version=payload.app_version,
+    )
     try:
         issued = await service.verify_mfa_login(
             mfa_challenge_token=payload.mfa_challenge_token,
             code=payload.code,
+            client_type=client_type,
+            device_name=device_name,
+            device_os=device_os,
+            app_version=app_version,
+            user_agent=user_agent,
             ip_address=client_ip,
         )
         await session.commit()
@@ -139,7 +294,66 @@ async def verify_mfa_login(
         await session.commit()
         raise
 
-    if issued.refresh_token:
+    if issued.refresh_token and issued.client_type == ClientType.WEB:
+        _set_refresh_cookie(response, issued.refresh_token, settings)
+    assert isinstance(issued.response, LoginResponse)
+    return issued.response
+
+
+@auth_v1_router.post(
+    "/oidc/pkce/start",
+    response_model=OidcPkceStartResponse,
+    responses={
+        400: {"model": ErrorEnvelope, "description": "Invalid redirect_uri or PKCE challenge"},
+        404: {"model": ErrorEnvelope, "description": "Tenant not found"},
+        429: {"model": ErrorEnvelope, "description": "Rate limit exceeded"},
+        503: {"model": ErrorEnvelope, "description": "OIDC PKCE provider not configured"},
+    },
+    dependencies=[Depends(rate_limit_auth("oidc_pkce_start"))],
+    summary="Begin an OIDC Authorization Code flow with PKCE (S256) for mobile or web clients",
+)
+async def start_oidc_pkce(
+    payload: OidcPkceStartRequest,
+    service: OidcPkceService = Depends(get_oidc_pkce_service),
+) -> OidcPkceStartResponse:
+    return await service.start_pkce_flow(payload=payload)
+
+
+@auth_v1_router.post(
+    "/oidc/pkce/exchange",
+    response_model=LoginResponse,
+    responses={
+        400: {"model": ErrorEnvelope, "description": "PKCE verification failed or redirect_uri mismatch"},
+        401: {"model": ErrorEnvelope, "description": "Invalid state, ID token, or unprovisioned user"},
+        429: {"model": ErrorEnvelope, "description": "Rate limit exceeded"},
+        502: {"model": ErrorEnvelope, "description": "Upstream OIDC provider error"},
+        503: {"model": ErrorEnvelope, "description": "OIDC PKCE provider not configured"},
+    },
+    dependencies=[Depends(rate_limit_auth("oidc_pkce_exchange"))],
+    summary="Exchange an OIDC authorization code and PKCE S256 verifier for Kavach tokens",
+)
+async def exchange_oidc_pkce(
+    payload: OidcPkceExchangeRequest,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_auth_db_session),
+    settings: Settings = Depends(get_settings),
+    service: OidcPkceService = Depends(get_oidc_pkce_service),
+) -> LoginResponse:
+    client_ip = request.client.host if request.client else None
+    user_agent = _trim_header(request.headers.get("user-agent"), max_length=255)
+    try:
+        issued = await service.exchange_code(
+            payload=payload,
+            ip_address=client_ip,
+            user_agent=user_agent,
+        )
+        await session.commit()
+    except Exception:
+        await session.commit()
+        raise
+
+    if issued.refresh_token and issued.client_type == ClientType.WEB:
         _set_refresh_cookie(response, issued.refresh_token, settings)
     assert isinstance(issued.response, LoginResponse)
     return issued.response
@@ -148,14 +362,15 @@ async def verify_mfa_login(
 @auth_v1_router.post(
     "/mfa/enroll",
     response_model=MfaEnrollResponse,
+    dependencies=[Depends(rate_limit_tenant("mfa_enroll"))],
     responses={401: {"model": ErrorEnvelope}},
     summary="Initiate TOTP MFA enrollment and generate single-use recovery codes",
 )
 async def enroll_mfa(
     request: Request,
     principal: Principal = Depends(get_current_principal),
-    session: AsyncSession = Depends(get_db_session),
-    service: AuthService = Depends(get_auth_service),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: AuthService = Depends(get_tenant_auth_service),
 ) -> MfaEnrollResponse:
     client_ip = request.client.host if request.client else None
     result = await service.enroll_mfa(principal=principal, ip_address=client_ip)
@@ -166,6 +381,7 @@ async def enroll_mfa(
 @auth_v1_router.post(
     "/mfa/confirm",
     response_model=MfaConfirmResponse,
+    dependencies=[Depends(rate_limit_tenant("mfa_confirm"))],
     responses={401: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}},
     summary="Confirm TOTP enrollment with a valid 6-digit authenticator code",
 )
@@ -173,8 +389,8 @@ async def confirm_mfa(
     payload: MfaConfirmRequest,
     request: Request,
     principal: Principal = Depends(get_current_principal),
-    session: AsyncSession = Depends(get_db_session),
-    service: AuthService = Depends(get_auth_service),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: AuthService = Depends(get_tenant_auth_service),
 ) -> MfaConfirmResponse:
     client_ip = request.client.host if request.client else None
     result = await service.confirm_mfa_enrollment(
@@ -190,35 +406,53 @@ async def confirm_mfa(
     "/refresh",
     response_model=TokenResponse,
     responses={
-        401: {"model": ErrorEnvelope, "description": "Invalid, expired, or reused refresh token"},
-        403: {"model": ErrorEnvelope, "description": "CSRF verification failed"},
+        401: {"model": ErrorEnvelope, "description": "Invalid, expired, revoked, or reused refresh token"},
+        403: {"model": ErrorEnvelope, "description": "CSRF verification failed on cookie refresh"},
         429: {"model": ErrorEnvelope, "description": "Rate limit exceeded"},
     },
     dependencies=[Depends(rate_limit_auth("refresh"))],
-    summary="Rotate httpOnly refresh cookie and issue a fresh 15-minute JWT access token",
+    summary="Rotate refresh token (web httpOnly cookie or mobile JSON body) with reuse detection",
 )
 async def refresh_token(
     request: Request,
     response: Response,
-    session: AsyncSession = Depends(get_db_session),
+    payload: RefreshRequest | None = Body(default=None),
+    session: AsyncSession = Depends(get_auth_db_session),
     settings: Settings = Depends(get_settings),
     service: AuthService = Depends(get_auth_service),
 ) -> TokenResponse:
-    _verify_cookie_csrf(request, settings)
-    raw_cookie = request.cookies.get(settings.refresh_cookie_name)
+    is_mobile_body = payload is not None and bool(payload.refresh_token)
+    if is_mobile_body:
+        assert payload is not None
+        raw_token = payload.refresh_token
+        client_type = ClientType.MOBILE
+        app_version = payload.app_version or _trim_header(
+            request.headers.get("x-app-version"), max_length=40
+        )
+    else:
+        _verify_cookie_csrf(request, settings)
+        raw_token = request.cookies.get(settings.refresh_cookie_name)
+        client_type = ClientType.WEB
+        app_version = _trim_header(request.headers.get("x-app-version"), max_length=40)
+
     client_ip = request.client.host if request.client else None
+    user_agent = _trim_header(request.headers.get("user-agent"), max_length=255)
     try:
         issued = await service.refresh_session(
-            raw_refresh_token=raw_cookie,
+            raw_refresh_token=raw_token,
+            client_type=client_type,
             ip_address=client_ip,
+            user_agent=user_agent,
+            app_version=app_version,
         )
         await session.commit()
     except Exception:
         await session.commit()
-        _clear_refresh_cookie(response, settings)
+        if not is_mobile_body:
+            _clear_refresh_cookie(response, settings)
         raise
 
-    if issued.refresh_token:
+    if issued.refresh_token and issued.client_type == ClientType.WEB:
         _set_refresh_cookie(response, issued.refresh_token, settings)
     assert isinstance(issued.response, TokenResponse)
     return issued.response
@@ -227,38 +461,47 @@ async def refresh_token(
 @auth_v1_router.post(
     "/logout",
     response_model=LogoutResponse,
-    summary="Revoke refresh token family and clear httpOnly cookie",
+    summary="Revoke refresh token family, mark device session revoked, and clear httpOnly cookie for web",
 )
 async def logout(
     request: Request,
     response: Response,
-    session: AsyncSession = Depends(get_db_session),
+    payload: LogoutRequest | None = Body(default=None),
+    session: AsyncSession = Depends(get_auth_db_session),
     settings: Settings = Depends(get_settings),
     service: AuthService = Depends(get_auth_service),
 ) -> LogoutResponse:
-    _verify_cookie_csrf(request, settings)
-    raw_cookie = request.cookies.get(settings.refresh_cookie_name)
+    is_mobile_body = payload is not None and bool(payload.refresh_token)
+    if is_mobile_body:
+        assert payload is not None
+        raw_token = payload.refresh_token
+    else:
+        _verify_cookie_csrf(request, settings)
+        raw_token = request.cookies.get(settings.refresh_cookie_name)
+
     client_ip = request.client.host if request.client else None
-    await service.logout(raw_refresh_token=raw_cookie, ip_address=client_ip)
+    await service.logout(raw_refresh_token=raw_token, ip_address=client_ip)
     await session.commit()
-    _clear_refresh_cookie(response, settings)
+    if not is_mobile_body:
+        _clear_refresh_cookie(response, settings)
     return LogoutResponse(revoked=True)
 
 
 @auth_v1_router.post(
     "/change-password",
     response_model=ChangePasswordResponse,
+    dependencies=[Depends(rate_limit_tenant("change_password"))],
     responses={401: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
-    summary="Change authenticated user's password and clear must_change_password",
+    summary="Change authenticated user's password and revoke all active device sessions",
 )
 async def change_password(
     payload: ChangePasswordRequest,
     request: Request,
     response: Response,
     principal: Principal = Depends(get_current_principal),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_tenant_db_session),
     settings: Settings = Depends(get_settings),
-    service: AuthService = Depends(get_auth_service),
+    service: AuthService = Depends(get_tenant_auth_service),
 ) -> ChangePasswordResponse:
     client_ip = request.client.host if request.client else None
     try:
@@ -277,13 +520,40 @@ async def change_password(
 
 
 @auth_v1_router.get(
+    "/session",
+    response_model=AuthSessionResponse,
+    dependencies=[Depends(rate_limit_tenant("auth_session"))],
+    responses={
+        304: {"description": "Not Modified (ETag matched If-None-Match)"},
+        401: {"model": ErrorEnvelope},
+    },
+    summary="Return the current authenticated user, tenant, and roles for frontend page loads",
+)
+async def get_auth_session(
+    request: Request,
+    response: Response,
+    principal: Principal = Depends(get_current_principal),
+    service: AuthService = Depends(get_tenant_auth_service),
+) -> AuthSessionResponse | Response:
+    result = await service.get_session_context(principal)
+    return apply_etag_or_304(request, response, result)
+
+
+@auth_v1_router.get(
     "/me",
     response_model=UserSummary,
-    responses={401: {"model": ErrorEnvelope}},
-    summary="Return the authenticated user's profile, role, and team memberships",
+    dependencies=[Depends(rate_limit_tenant("auth_me"))],
+    responses={
+        304: {"description": "Not Modified (ETag matched If-None-Match)"},
+        401: {"model": ErrorEnvelope},
+    },
+    summary="Return the authenticated user's profile, tenant, role, and domain/group memberships",
 )
 async def get_me(
+    request: Request,
+    response: Response,
     principal: Principal = Depends(get_current_principal),
-    service: AuthService = Depends(get_auth_service),
-) -> UserSummary:
-    return await service.get_current_user_summary(principal)
+    service: AuthService = Depends(get_tenant_auth_service),
+) -> UserSummary | Response:
+    result = await service.get_current_user_summary(principal)
+    return apply_etag_or_304(request, response, result)

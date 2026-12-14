@@ -11,12 +11,14 @@ from pydantic import ValidationError
 
 from app.core.errors import AuthorizationError, ConflictError, KavachError, NotFoundError
 from app.core.logging import request_id_ctx
-from app.core.security import Principal, Role, enforce_object_access_with_audit
+from app.core.pagination import encode_cursor
+from app.core.security import Principal, enforce_object_access_with_audit
 from app.models.asset import Asset, AssetType, Environment
 from app.repositories.asset_repository import AssetRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.iam_repository import IamRepository
 from app.schemas.asset import (
+    AssetBulkDeleteResponse,
     AssetCreateRequest,
     AssetDeleteResponse,
     AssetListResponse,
@@ -33,10 +35,14 @@ MAX_CSV_ROWS = 2000
 
 
 def _asset_to_response(asset: Asset) -> AssetResponse:
+    tenant_id = getattr(asset, "tenant_id", None) or getattr(asset, "organization_id")
+    owner_group_id = getattr(asset, "owner_group_id", None) or getattr(asset, "owner_team_id")
     return AssetResponse(
         id=asset.id,
-        organization_id=asset.organization_id,
-        owner_team_id=asset.owner_team_id,
+        tenant_id=tenant_id,
+        organization_id=tenant_id,
+        owner_group_id=owner_group_id,
+        owner_team_id=owner_group_id,
         name=asset.name,
         type=AssetType(asset.type),
         hostname=asset.hostname,
@@ -82,7 +88,7 @@ def _parse_tags_cell(raw: str | None) -> dict[str, str]:
 
 
 class AssetService:
-    """Business logic for Assets CRUD, filtering/sorting, CSV import, IDOR enforcement, and audit logs."""
+    """Tenant- and domain/group-scoped business logic for Assets CRUD, bulk delete, search, and CSV import."""
 
     def __init__(
         self,
@@ -111,16 +117,17 @@ class AssetService:
         sort_dir: SortDirection = SortDirection.DESC,
         page: int = 1,
         page_size: int = 20,
+        cursor: str | None = None,
     ) -> AssetListResponse:
-        team_scope = None if principal.role in (Role.ADMIN, Role.AUDITOR) else principal.team_ids
-        rows, total = await self._asset_repo.list_assets(
-            organization_id=principal.organization_id,
-            team_scope=team_scope,
+        group_scope = None if principal.has_tenant_wide_read else principal.group_ids
+        fetched, total = await self._asset_repo.list_assets(
+            tenant_id=principal.tenant_id,
+            group_scope=group_scope,
             asset_type=asset_type.value if asset_type else None,
             environment=environment.value if environment else None,
             criticality=criticality,
             internet_exposed=internet_exposed,
-            owner_team_id=owner_team_id,
+            owner_group_id=owner_team_id,
             tag_key=tag_key.strip() if tag_key and tag_key.strip() else None,
             tag_value=tag_value.strip() if tag_value and tag_value.strip() else None,
             search=search,
@@ -128,6 +135,19 @@ class AssetService:
             sort_dir=sort_dir,
             page=page,
             page_size=page_size,
+            cursor=cursor,
+        )
+        has_more = len(fetched) > page_size
+        rows = fetched[:page_size]
+        next_cursor = (
+            encode_cursor(
+                sort_by=sort_by.value,
+                sort_dir=sort_dir.value,
+                sort_value=getattr(rows[-1], sort_by.value),
+                item_id=rows[-1].id,
+            )
+            if has_more and rows
+            else None
         )
         total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
         return AssetListResponse(
@@ -136,6 +156,8 @@ class AssetService:
             page=page,
             page_size=page_size,
             total_pages=total_pages,
+            next_cursor=next_cursor,
+            has_more=has_more,
         )
 
     async def get_asset(
@@ -145,7 +167,11 @@ class AssetService:
         principal: Principal,
         ip_address: str | None = None,
     ) -> AssetResponse:
-        asset = await self._asset_repo.get_by_id(asset_id)
+        # Tenant-scoped fetch prevents cross-tenant ID enumeration (returns 404 identically to missing UUID)
+        asset = await self._asset_repo.get_by_id(
+            tenant_id=principal.tenant_id,
+            asset_id=asset_id,
+        )
         if asset is None:
             raise NotFoundError("Asset not found.")
 
@@ -166,22 +192,23 @@ class AssetService:
         principal: Principal,
         ip_address: str | None = None,
     ) -> AssetResponse:
-        await self._verify_team_write_access(
-            owner_team_id=payload.owner_team_id,
+        assert payload.owner_group_id is not None
+        await self._verify_group_write_access(
+            owner_group_id=payload.owner_group_id,
             principal=principal,
             ip_address=ip_address,
         )
 
-        duplicate = await self._asset_repo.get_active_by_name_in_org(
-            organization_id=principal.organization_id,
+        duplicate = await self._asset_repo.get_active_by_name_in_tenant(
+            tenant_id=principal.tenant_id,
             name=payload.name,
         )
         if duplicate is not None:
             raise ConflictError(f"An active asset named '{payload.name}' already exists.")
 
         created = await self._asset_repo.create_asset(
-            organization_id=principal.organization_id,
-            owner_team_id=payload.owner_team_id,
+            tenant_id=principal.tenant_id,
+            owner_group_id=payload.owner_group_id,
             name=payload.name,
             asset_type=payload.type.value,
             hostname=payload.hostname,
@@ -193,7 +220,7 @@ class AssetService:
         )
 
         await self._audit_repo.create_event(
-            organization_id=principal.organization_id,
+            tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
             action="asset.created",
@@ -207,7 +234,7 @@ class AssetService:
                 "type": created.type,
                 "environment": created.environment,
                 "criticality": created.criticality,
-                "owner_team_id": str(created.owner_team_id),
+                "owner_group_id": str(created.owner_group_id),
             },
         )
         return _asset_to_response(created)
@@ -220,7 +247,10 @@ class AssetService:
         principal: Principal,
         ip_address: str | None = None,
     ) -> AssetResponse:
-        asset = await self._asset_repo.get_by_id(asset_id)
+        asset = await self._asset_repo.get_by_id(
+            tenant_id=principal.tenant_id,
+            asset_id=asset_id,
+        )
         if asset is None:
             raise NotFoundError("Asset not found.")
 
@@ -232,21 +262,29 @@ class AssetService:
             record_denial=self._audit_repo.create_event,
             ip_address=ip_address,
         )
+        await self._verify_group_write_access(
+            owner_group_id=asset.owner_group_id,
+            principal=principal,
+            ip_address=ip_address,
+        )
 
         raw_updates = payload.model_dump(exclude_unset=True)
         if not raw_updates:
             return _asset_to_response(asset)
 
-        if "owner_team_id" in raw_updates and raw_updates["owner_team_id"] is not None:
-            await self._verify_team_write_access(
-                owner_team_id=raw_updates["owner_team_id"],
+        target_group_id = raw_updates.get("owner_group_id") or raw_updates.get("owner_team_id")
+        if target_group_id is not None:
+            await self._verify_group_write_access(
+                owner_group_id=target_group_id,
                 principal=principal,
                 ip_address=ip_address,
             )
+            raw_updates["owner_group_id"] = target_group_id
+            raw_updates.pop("owner_team_id", None)
 
         if "name" in raw_updates and raw_updates["name"] and raw_updates["name"] != asset.name:
-            duplicate = await self._asset_repo.get_active_by_name_in_org(
-                organization_id=principal.organization_id,
+            duplicate = await self._asset_repo.get_active_by_name_in_tenant(
+                tenant_id=principal.tenant_id,
                 name=raw_updates["name"],
             )
             if duplicate is not None and duplicate.id != asset.id:
@@ -270,7 +308,7 @@ class AssetService:
         updated = await self._asset_repo.update_asset(asset, normalized_updates)
 
         await self._audit_repo.create_event(
-            organization_id=principal.organization_id,
+            tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
             action="asset.updated",
@@ -290,7 +328,10 @@ class AssetService:
         principal: Principal,
         ip_address: str | None = None,
     ) -> AssetDeleteResponse:
-        asset = await self._asset_repo.get_by_id(asset_id)
+        asset = await self._asset_repo.get_by_id(
+            tenant_id=principal.tenant_id,
+            asset_id=asset_id,
+        )
         if asset is None:
             raise NotFoundError("Asset not found.")
 
@@ -307,7 +348,7 @@ class AssetService:
         assert deleted.deleted_at is not None
 
         await self._audit_repo.create_event(
-            organization_id=principal.organization_id,
+            tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
             action="asset.deleted",
@@ -318,11 +359,51 @@ class AssetService:
             outcome="success",
             details={
                 "name": deleted.name,
-                "owner_team_id": str(deleted.owner_team_id),
+                "owner_group_id": str(deleted.owner_group_id),
                 "soft_deleted": True,
             },
         )
         return AssetDeleteResponse(id=deleted.id, deleted=True, deleted_at=deleted.deleted_at)
+
+    async def bulk_soft_delete(
+        self,
+        *,
+        asset_ids: list[UUID],
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> AssetBulkDeleteResponse:
+        """Bulk soft-delete assets strictly inside caller's tenant and group scope."""
+        deduped_ids = list(dict.fromkeys(asset_ids))
+        group_scope = None if principal.is_tenant_admin else principal.group_ids
+        deleted_ids = await self._asset_repo.bulk_soft_delete(
+            tenant_id=principal.tenant_id,
+            asset_ids=deduped_ids,
+            group_scope=group_scope,
+        )
+        deleted_set = set(deleted_ids)
+        not_found_ids = [aid for aid in deduped_ids if aid not in deleted_set]
+
+        await self._audit_repo.create_event(
+            tenant_id=principal.tenant_id,
+            actor_user_id=principal.user_id,
+            actor_email=principal.email,
+            action="asset.bulk_deleted",
+            target_type="asset",
+            target_id=None,
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            outcome="success",
+            details={
+                "requested_count": len(deduped_ids),
+                "deleted_count": len(deleted_ids),
+                "not_found_count": len(not_found_ids),
+            },
+        )
+        return AssetBulkDeleteResponse(
+            deleted_ids=deleted_ids,
+            deleted_count=len(deleted_ids),
+            not_found_ids=not_found_ids,
+        )
 
     async def import_csv(
         self,
@@ -370,20 +451,21 @@ class AssetService:
                 message=f"CSV is missing required column(s): {', '.join(missing_base)}.",
                 status_code=422,
             )
-        if "owner_team_id" not in headers and "owner_team_slug" not in headers:
+        group_columns = {"owner_team_id", "owner_team_slug", "owner_group_id", "owner_group_slug"}
+        if not (headers & group_columns):
             raise KavachError(
                 code="MISSING_CSV_HEADERS",
-                message="CSV must include either 'owner_team_id' or 'owner_team_slug'.",
+                message="CSV must include 'owner_group_id', 'owner_group_slug', 'owner_team_id', or 'owner_team_slug'.",
                 status_code=422,
             )
 
-        # Preload organization teams once for O(1) lookup by ID or slug
-        org_teams = await self._iam_repo.list_teams_for_organization(
-            organization_id=principal.organization_id,
-            team_ids=None,
+        # Preload groups strictly inside caller's tenant for O(1) lookup by ID or slug
+        tenant_groups = await self._iam_repo.list_groups_for_tenant(
+            tenant_id=principal.tenant_id,
+            group_ids=None,
         )
-        teams_by_id = {t.id: t for t in org_teams}
-        teams_by_slug = {t.slug.lower(): t for t in org_teams}
+        groups_by_id = {g.id: g for g in tenant_groups}
+        groups_by_slug = {g.slug.lower(): g for g in tenant_groups}
 
         created_ids: list[UUID] = []
         errors: list[CsvImportRowError] = []
@@ -408,14 +490,14 @@ class AssetService:
 
             raw_name = row.get("name") or None
 
-            # Resolve owner team
-            resolved_team_id: UUID | None = None
-            raw_team_id = row.get("owner_team_id", "")
-            raw_team_slug = row.get("owner_team_slug", "").lower()
+            # Resolve owner group strictly inside caller's tenant
+            resolved_group_id: UUID | None = None
+            raw_group_id = row.get("owner_group_id") or row.get("owner_team_id", "")
+            raw_group_slug = (row.get("owner_group_slug") or row.get("owner_team_slug", "")).lower()
 
-            if raw_team_id:
+            if raw_group_id:
                 try:
-                    parsed_tid = UUID(raw_team_id)
+                    parsed_gid = UUID(raw_group_id)
                 except ValueError:
                     errors.append(
                         CsvImportRowError(
@@ -426,53 +508,56 @@ class AssetService:
                         )
                     )
                     continue
-                if parsed_tid not in teams_by_id:
+                if parsed_gid not in groups_by_id:
                     errors.append(
                         CsvImportRowError(
                             row_number=idx,
                             field="owner_team_id",
-                            message="Team not found in your organization.",
+                            message="Group not found in your tenant.",
                             raw_name=raw_name,
                         )
                     )
                     continue
-                resolved_team_id = parsed_tid
-            elif raw_team_slug:
-                team_match = teams_by_slug.get(raw_team_slug)
-                if team_match is None:
+                resolved_group_id = parsed_gid
+            elif raw_group_slug:
+                group_match = groups_by_slug.get(raw_group_slug)
+                if group_match is None:
                     errors.append(
                         CsvImportRowError(
                             row_number=idx,
                             field="owner_team_slug",
-                            message=f"Team slug '{raw_team_slug}' not found in your organization.",
+                            message=f"Group slug '{raw_group_slug}' not found in your tenant.",
                             raw_name=raw_name,
                         )
                     )
                     continue
-                resolved_team_id = team_match.id
+                resolved_group_id = group_match.id
             else:
                 errors.append(
                     CsvImportRowError(
                         row_number=idx,
                         field="owner_team_id",
-                        message="Either owner_team_id or owner_team_slug is required.",
+                        message="Either owner_group_id/owner_team_id or slug is required.",
                         raw_name=raw_name,
                     )
                 )
                 continue
 
-            if principal.role != Role.ADMIN and resolved_team_id not in principal.team_ids:
+            matched_group = groups_by_id[resolved_group_id]
+            if not principal.has_group_write_role(
+                resolved_group_id,
+                domain_id=getattr(matched_group, "domain_id", None),
+            ):
                 errors.append(
                     CsvImportRowError(
                         row_number=idx,
                         field="owner_team_id",
-                        message="You are not authorized to import assets into this team.",
+                        message="You are not authorized to import assets into this group.",
                         raw_name=raw_name,
                     )
                 )
                 continue
 
-            # Parse criticality, boolean, and tags cleanly before Pydantic validation
             try:
                 crit_raw = row.get("criticality", "")
                 criticality = int(crit_raw) if crit_raw != "" else 3
@@ -522,7 +607,7 @@ class AssetService:
                     environment=row.get("environment", "").lower(),  # type: ignore[arg-type]
                     criticality=criticality,
                     internet_exposed=internet_exposed,
-                    owner_team_id=resolved_team_id,
+                    owner_group_id=resolved_group_id,
                     tags=tags,
                 )
             except ValidationError as exc:
@@ -550,8 +635,8 @@ class AssetService:
                 )
                 continue
 
-            existing = await self._asset_repo.get_active_by_name_in_org(
-                organization_id=principal.organization_id,
+            existing = await self._asset_repo.get_active_by_name_in_tenant(
+                tenant_id=principal.tenant_id,
                 name=validated.name,
             )
             if existing is not None:
@@ -565,9 +650,10 @@ class AssetService:
                 )
                 continue
 
+            assert validated.owner_group_id is not None
             created = await self._asset_repo.create_asset(
-                organization_id=principal.organization_id,
-                owner_team_id=validated.owner_team_id,
+                tenant_id=principal.tenant_id,
+                owner_group_id=validated.owner_group_id,
                 name=validated.name,
                 asset_type=validated.type.value,
                 hostname=validated.hostname,
@@ -581,7 +667,7 @@ class AssetService:
             created_ids.append(created.id)
 
         await self._audit_repo.create_event(
-            organization_id=principal.organization_id,
+            tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
             action="asset.bulk_imported",
@@ -605,42 +691,35 @@ class AssetService:
             errors=errors,
         )
 
-    async def _verify_team_write_access(
+    async def _verify_group_write_access(
         self,
         *,
-        owner_team_id: UUID,
+        owner_group_id: UUID,
         principal: Principal,
         ip_address: str | None,
     ) -> None:
-        team = await self._iam_repo.get_team_by_id(owner_team_id)
-        if team is None or team.organization_id != principal.organization_id:
-            if team is not None and team.organization_id != principal.organization_id:
-                await self._audit_repo.create_event(
-                    organization_id=principal.organization_id,
-                    actor_user_id=principal.user_id,
-                    actor_email=principal.email,
-                    action="permission.denied",
-                    target_type="team",
-                    target_id=str(owner_team_id),
-                    request_id=request_id_ctx.get(),
-                    ip_address=ip_address,
-                    outcome="denied",
-                    details={"reason": "cross_organization_idor", "caller_role": principal.role.value},
-                )
-                raise AuthorizationError("Cannot assign an asset to a team outside your organization.")
-            raise NotFoundError("Owner team was not found in your organization.")
+        # Tenant-scoped lookup: cross-tenant group UUIDs return 404 (no enumeration!)
+        group = await self._iam_repo.get_group_by_id(
+            tenant_id=principal.tenant_id,
+            group_id=owner_group_id,
+        )
+        if group is None:
+            raise NotFoundError("Owner group was not found in your tenant.")
 
-        if principal.role != Role.ADMIN and owner_team_id not in principal.team_ids:
+        if not principal.has_group_write_role(
+            owner_group_id,
+            domain_id=getattr(group, "domain_id", None),
+        ):
             await self._audit_repo.create_event(
-                organization_id=principal.organization_id,
+                tenant_id=principal.tenant_id,
                 actor_user_id=principal.user_id,
                 actor_email=principal.email,
                 action="permission.denied",
-                target_type="team",
-                target_id=str(owner_team_id),
+                target_type="group",
+                target_id=str(owner_group_id),
                 request_id=request_id_ctx.get(),
                 ip_address=ip_address,
                 outcome="denied",
-                details={"reason": "cross_team_idor", "caller_role": principal.role.value},
+                details={"reason": "cross_group_idor", "caller_role": principal.role.value},
             )
-            raise AuthorizationError("You can only manage assets belonging to your assigned teams.")
+            raise AuthorizationError("You can only manage assets belonging to your assigned groups.")

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.core.security import Role
 from app.schemas.auth import UserSummary
+from app.schemas.tenant import MembershipRoleEntry
 
 _PASSWORD_UPPER_RE = re.compile(r"[A-Z]")
 _PASSWORD_LOWER_RE = re.compile(r"[a-z]")
@@ -17,12 +18,16 @@ _PASSWORD_SYMBOL_RE = re.compile(r"[^A-Za-z0-9]")
 
 
 class UserCreateRequest(BaseModel):
+    """Create a user inside the caller's JWT tenant (client-supplied tenant_id is forbidden)."""
+
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=160)
     password: str = Field(min_length=12, max_length=128)
     role: Role = Role.REMEDIATOR
+    domain_ids: list[UUID] = Field(default_factory=list)
+    group_ids: list[UUID] = Field(default_factory=list)
     team_ids: list[UUID] = Field(default_factory=list)
 
     @field_validator("password")
@@ -66,17 +71,21 @@ class TeamCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$")
     description: str | None = Field(default=None, max_length=400)
+    domain_id: UUID | None = None
 
 
 class TeamResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: UUID
+    tenant_id: UUID
     organization_id: UUID
+    domain_id: UUID
     name: str
     slug: str
     description: str | None = None
     member_ids: list[UUID] = Field(default_factory=list)
+    members: list[MembershipRoleEntry] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -91,13 +100,15 @@ class TeamMemberAssignRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     user_id: UUID
+    role: Role = Role.REMEDIATOR
 
 
 class AuditLogResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: UUID
-    organization_id: UUID | None
+    tenant_id: UUID
+    organization_id: UUID
     actor_user_id: UUID | None
     actor_email: str | None
     action: str
@@ -115,3 +126,6 @@ class AuditLogListResponse(BaseModel):
 
     items: list[AuditLogResponse]
     total: int
+    limit: int = 50
+    next_cursor: str | None = None
+    has_more: bool = False

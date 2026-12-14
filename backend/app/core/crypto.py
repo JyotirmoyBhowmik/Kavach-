@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import secrets
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -52,7 +53,7 @@ def generate_opaque_token(num_bytes: int = 48) -> str:
 
 
 def hash_opaque_token(raw_token: str) -> str:
-    """Return hex SHA-256 digest for storing refresh tokens safely at rest."""
+    """Return hex SHA-256 digest for storing refresh/invite tokens safely at rest."""
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
@@ -110,24 +111,41 @@ def verify_totp_code(secret: str, code: str) -> bool:
 def create_access_token(
     *,
     user_id: UUID,
-    organization_id: UUID,
+    tenant_id: UUID | None = None,
+    organization_id: UUID | None = None,
     email: str,
     role: str,
-    team_ids: tuple[UUID, ...],
+    group_ids: tuple[UUID, ...] = (),
+    team_ids: tuple[UUID, ...] = (),
+    domain_ids: tuple[UUID, ...] = (),
+    group_roles: Mapping[UUID, str] | None = None,
+    domain_roles: Mapping[UUID, str] | None = None,
     mfa_verified: bool,
     settings: Settings,
 ) -> tuple[str, int]:
-    """Sign a 15-minute HS256 JWT access token and return (token, expires_in_seconds)."""
+    """Sign a 15-minute HS256 JWT access token with server-set tenant_id and hierarchy claims."""
+    resolved_tenant_id = tenant_id or organization_id
+    if resolved_tenant_id is None:
+        raise ValueError("tenant_id is required when minting an access token.")
+
+    resolved_group_ids = tuple(dict.fromkeys((*group_ids, *team_ids)))
+    resolved_domain_ids = tuple(dict.fromkeys(domain_ids))
+
     now = datetime.now(UTC)
     expires_delta = timedelta(minutes=settings.access_token_expire_minutes)
     exp = now + expires_delta
     payload: dict[str, Any] = {
         "iss": settings.jwt_issuer,
         "sub": str(user_id),
-        "org_id": str(organization_id),
+        "tenant_id": str(resolved_tenant_id),
+        "org_id": str(resolved_tenant_id),
         "email": email,
         "role": role,
-        "team_ids": [str(tid) for tid in team_ids],
+        "domain_ids": [str(did) for did in resolved_domain_ids],
+        "group_ids": [str(gid) for gid in resolved_group_ids],
+        "team_ids": [str(gid) for gid in resolved_group_ids],
+        "domain_roles": {str(k): str(v) for k, v in (domain_roles or {}).items()},
+        "group_roles": {str(k): str(v) for k, v in (group_roles or {}).items()},
         "mfa_verified": mfa_verified,
         "type": "access",
         "jti": str(uuid4()),
@@ -141,17 +159,23 @@ def create_access_token(
 def create_mfa_challenge_token(
     *,
     user_id: UUID,
-    organization_id: UUID,
+    tenant_id: UUID | None = None,
+    organization_id: UUID | None = None,
     settings: Settings,
 ) -> tuple[str, int]:
-    """Sign a short-lived MFA challenge token returned when password succeeds and TOTP is required."""
+    """Sign a short-lived MFA challenge token binding user_id and server-set tenant_id."""
+    resolved_tenant_id = tenant_id or organization_id
+    if resolved_tenant_id is None:
+        raise ValueError("tenant_id is required when minting an MFA challenge token.")
+
     now = datetime.now(UTC)
     expires_delta = timedelta(minutes=settings.mfa_challenge_expire_minutes)
     exp = now + expires_delta
     payload: dict[str, Any] = {
         "iss": settings.jwt_issuer,
         "sub": str(user_id),
-        "org_id": str(organization_id),
+        "tenant_id": str(resolved_tenant_id),
+        "org_id": str(resolved_tenant_id),
         "type": "mfa_challenge",
         "jti": str(uuid4()),
         "iat": int(now.timestamp()),
@@ -167,14 +191,14 @@ def decode_jwt_token(
     expected_type: str,
     settings: Settings,
 ) -> dict[str, Any]:
-    """Decode and validate a Kavach HS256 JWT ensuring algorithm, issuer, expiry, and token type."""
+    """Decode and validate a Kavach HS256 JWT ensuring algorithm, issuer, expiry, and tenant_id."""
     try:
         payload: dict[str, Any] = jwt.decode(
             token,
             settings.secret_key.get_secret_value(),
             algorithms=["HS256"],
             issuer=settings.jwt_issuer,
-            options={"require": ["exp", "iat", "sub", "org_id", "type"]},
+            options={"require": ["exp", "iat", "sub", "tenant_id", "type"]},
         )
     except jwt.ExpiredSignatureError as exc:
         raise AuthenticationError("Token has expired.") from exc
@@ -184,3 +208,103 @@ def decode_jwt_token(
     if payload.get("type") != expected_type:
         raise AuthenticationError("Invalid token type for this operation.")
     return payload
+
+
+def compute_pkce_s256_challenge(code_verifier: str) -> str:
+    """Compute RFC 7636 S256 code_challenge = BASE64URL-ENCODE(SHA256(ASCII(code_verifier)))."""
+    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
+def verify_pkce_s256(code_verifier: str, expected_code_challenge: str) -> bool:
+    """Verify an RFC 7636 S256 PKCE code_verifier against its code_challenge in constant time."""
+    if not (43 <= len(code_verifier) <= 128):
+        return False
+    try:
+        computed = compute_pkce_s256_challenge(code_verifier)
+    except UnicodeEncodeError:
+        return False
+    return hmac.compare_digest(computed, expected_code_challenge.strip())
+
+
+def create_oidc_pkce_state_token(
+    *,
+    tenant_id: UUID,
+    tenant_slug: str,
+    code_challenge: str,
+    redirect_uri: str,
+    nonce: str,
+    client_type: str,
+    settings: Settings,
+) -> tuple[str, int]:
+    """Sign a short-lived stateless PKCE state JWT preventing CSRF and parameter tampering."""
+    now = datetime.now(UTC)
+    expires_delta = timedelta(minutes=settings.oidc_pkce_state_expire_minutes)
+    exp = now + expires_delta
+    payload: dict[str, Any] = {
+        "iss": settings.jwt_issuer,
+        "sub": tenant_slug,
+        "tenant_id": str(tenant_id),
+        "tenant_slug": tenant_slug,
+        "code_challenge": code_challenge,
+        "redirect_uri": redirect_uri,
+        "nonce": nonce,
+        "client_type": client_type,
+        "type": "oidc_pkce_state",
+        "jti": str(uuid4()),
+        "iat": int(now.timestamp()),
+        "exp": int(exp.timestamp()),
+    }
+    encoded = jwt.encode(payload, settings.secret_key.get_secret_value(), algorithm="HS256")
+    return encoded, int(expires_delta.total_seconds())
+
+
+def decode_oidc_pkce_state_token(token: str, *, settings: Settings) -> dict[str, Any]:
+    """Decode and verify a signed OIDC PKCE state token."""
+    return decode_jwt_token(token, expected_type="oidc_pkce_state", settings=settings)
+
+
+def validate_external_https_url(url: str, *, field_name: str = "OIDC endpoint") -> str:
+    """Enforce HTTPS and reject loopback/private/link-local hosts to prevent SSRF."""
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    from app.core.errors import ErrorCode, OidcPkceError
+
+    parsed = urlsplit(url.strip())
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise OidcPkceError(
+            f"{field_name} must be a valid https:// URL.",
+            code=ErrorCode.OIDC_EXCHANGE_FAILED,
+            status_code=502,
+        )
+
+    host = parsed.hostname.lower().rstrip(".")
+    if host in ("localhost", "localhost.localdomain") or host.endswith(".local") or host.endswith(".internal"):
+        raise OidcPkceError(
+            f"{field_name} host is not permitted.",
+            code=ErrorCode.OIDC_EXCHANGE_FAILED,
+            status_code=502,
+        )
+
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+
+    if ip is not None and (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    ):
+        raise OidcPkceError(
+            f"{field_name} cannot target private or link-local IP ranges.",
+            code=ErrorCode.OIDC_EXCHANGE_FAILED,
+            status_code=502,
+        )
+
+    return url.strip()
+

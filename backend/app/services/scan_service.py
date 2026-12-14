@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Any
 from uuid import UUID, uuid4
 
 from app.core.errors import AuthorizationError, KavachError, NotFoundError
 from app.core.logging import request_id_ctx
-from app.core.security import Principal, Role, enforce_object_access_with_audit
+from app.core.pagination import encode_cursor
+from app.core.security import Principal, enforce_object_access_with_audit
 from app.models.asset import Environment
 from app.models.scan import FindingStatus, Scan, ScannerType, ScanStatus, ScanType, Severity
 from app.repositories.asset_repository import AssetRepository
@@ -21,27 +22,17 @@ from app.schemas.scan import (
     ScanListResponse,
     ScanResponse,
 )
+from app.services.jobs import (
+    InlineScanTaskDispatcher,
+    ScanTaskDispatcher,
+)
 from app.services.parsers import ParserRegistry, build_default_parser_registry
-from app.services.scan_storage import ScanFileStorage, validate_scan_upload
-
-
-class ScanTaskDispatcher(Protocol):
-    """Abstraction over Celery .delay() so tests and workers remain decoupled."""
-
-    def dispatch_scan_ingestion(self, scan_id: UUID) -> str: ...
-
-
-class CeleryScanTaskDispatcher:
-    """Production dispatcher sending scan IDs to the Celery worker queue."""
-
-    def dispatch_scan_ingestion(self, scan_id: UUID) -> str:
-        from app.workers.tasks import ingest_scan_task
-
-        async_result = ingest_scan_task.delay(str(scan_id))
-        return str(async_result.id)
+from app.services.scan_storage import validate_scan_upload
 
 
 def _scan_to_response(scan: Scan) -> ScanResponse:
+    tenant_id = getattr(scan, "tenant_id", None) or getattr(scan, "organization_id")
+    owner_group_id = getattr(scan, "owner_group_id", None) or getattr(scan, "owner_team_id")
     error_entries = [
         ScanErrorEntryResponse(
             record_index=int(entry.get("record_index", 0)),
@@ -53,8 +44,10 @@ def _scan_to_response(scan: Scan) -> ScanResponse:
     ]
     return ScanResponse(
         id=scan.id,
-        organization_id=scan.organization_id,
-        owner_team_id=scan.owner_team_id,
+        tenant_id=tenant_id,
+        organization_id=tenant_id,
+        owner_group_id=owner_group_id,
+        owner_team_id=owner_group_id,
         uploaded_by_user_id=scan.uploaded_by_user_id,
         scanner=ScannerType(scan.scanner),
         scan_type=ScanType(scan.scan_type),
@@ -80,7 +73,7 @@ def _scan_to_response(scan: Scan) -> ScanResponse:
 
 
 class ScanService:
-    """Coordinates safe scan upload, parser plugins, asset matching, and finding deduplication."""
+    """Tenant-scoped in-memory scan validation, parser plugins, asset matching, and finding deduplication."""
 
     def __init__(
         self,
@@ -89,7 +82,6 @@ class ScanService:
         asset_repo: AssetRepository,
         iam_repo: IamRepository,
         audit_repo: AuditRepository,
-        storage: ScanFileStorage,
         max_upload_bytes: int,
         parser_registry: ParserRegistry | None = None,
         task_dispatcher: ScanTaskDispatcher | None = None,
@@ -98,10 +90,9 @@ class ScanService:
         self._asset_repo = asset_repo
         self._iam_repo = iam_repo
         self._audit_repo = audit_repo
-        self._storage = storage
         self._max_upload_bytes = max_upload_bytes
         self._parsers = parser_registry or build_default_parser_registry()
-        self._dispatcher = task_dispatcher or CeleryScanTaskDispatcher()
+        self._dispatcher = task_dispatcher or InlineScanTaskDispatcher()
 
     async def upload_scan(
         self,
@@ -115,13 +106,13 @@ class ScanService:
         principal: Principal,
         ip_address: str | None = None,
     ) -> ScanResponse:
-        await self._verify_team_write_access(
-            owner_team_id=owner_team_id,
+        await self._verify_group_write_access(
+            owner_group_id=owner_team_id,
             principal=principal,
             ip_address=ip_address,
         )
 
-        safe_name, ext = validate_scan_upload(
+        validated = validate_scan_upload(
             filename=filename,
             raw_bytes=raw_bytes,
             scanner=scanner,
@@ -129,34 +120,33 @@ class ScanService:
         )
 
         scan_id = uuid4()
-        stored = self._storage.save(
-            organization_id=principal.organization_id,
-            scan_id=scan_id,
-            original_filename=safe_name,
-            extension=ext,
-            raw_bytes=raw_bytes,
-        )
-
         scan = await self._scan_repo.create_scan(
             scan_id=scan_id,
-            organization_id=principal.organization_id,
-            owner_team_id=owner_team_id,
+            tenant_id=principal.tenant_id,
+            owner_group_id=owner_team_id,
             uploaded_by_user_id=principal.user_id,
             scanner=scanner.value,
             scan_type=scan_type.value,
             default_environment=default_environment.value,
-            original_filename=stored.original_filename,
-            stored_path=stored.stored_path,
-            file_sha256=stored.sha256,
-            file_size_bytes=stored.size_bytes,
+            original_filename=validated.original_filename,
+            stored_path=None,
+            file_sha256=validated.sha256,
+            file_size_bytes=validated.size_bytes,
         )
 
-        task_id = self._dispatcher.dispatch_scan_ingestion(scan.id)
-        scan.celery_task_id = task_id
+        async def _tenant_bound_runner(sid: UUID, payload_bytes: bytes) -> Any:
+            return await self.process_scan(sid, payload_bytes, tenant_id=principal.tenant_id)
+
+        dispatch = await self._dispatcher.dispatch_scan_ingestion(
+            scan.id,
+            raw_bytes=raw_bytes,
+            runner=_tenant_bound_runner,
+        )
+        scan.celery_task_id = dispatch.job_id
         await self._scan_repo.save_scan(scan)
 
         await self._audit_repo.create_event(
-            organization_id=principal.organization_id,
+            tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
             action="scan.uploaded",
@@ -168,18 +158,25 @@ class ScanService:
             details={
                 "scanner": scanner.value,
                 "scan_type": scan_type.value,
-                "owner_team_id": str(owner_team_id),
-                "filename": stored.original_filename,
-                "sha256": stored.sha256,
-                "size_bytes": stored.size_bytes,
-                "celery_task_id": task_id,
+                "owner_group_id": str(owner_team_id),
+                "filename": validated.original_filename,
+                "sha256": validated.sha256,
+                "size_bytes": validated.size_bytes,
+                "jobs_mode": dispatch.mode,
+                "celery_task_id": dispatch.job_id,
             },
         )
         return _scan_to_response(scan)
 
-    async def process_scan(self, scan_id: UUID) -> ScanResponse:
-        """Execute parsing, asset matching/creation, finding deduplication, and reconciliation."""
-        scan = await self._scan_repo.get_scan_by_id(scan_id)
+    async def process_scan(
+        self,
+        scan_id: UUID,
+        raw_bytes: bytes | None = None,
+        *,
+        tenant_id: UUID,
+    ) -> ScanResponse:
+        """Parse validated scan bytes in memory and persist normalized assets and findings inside tenant_id."""
+        scan = await self._scan_repo.get_scan_by_id(tenant_id=tenant_id, scan_id=scan_id)
         if scan is None:
             raise NotFoundError("Scan record not found.")
 
@@ -189,7 +186,15 @@ class ScanService:
         await self._scan_repo.save_scan(scan)
 
         try:
-            raw_bytes = self._storage.read(scan.stored_path)
+            if raw_bytes is None:
+                raise KavachError(
+                    code="SCAN_PAYLOAD_UNAVAILABLE",
+                    message=(
+                        "Raw scan bytes are not stored on local disk. "
+                        "Use JOBS_MODE=inline or configure external object storage for async workers."
+                    ),
+                    status_code=422,
+                )
             plugin = self._parsers.get(ScannerType(scan.scanner))
             parsed = plugin.parse(raw_bytes)
         except KavachError as exc:
@@ -223,7 +228,7 @@ class ScanService:
                 return asset_cache[cache_key]
 
             existing_asset = await self._scan_repo.find_matching_asset(
-                organization_id=scan.organization_id,
+                tenant_id=scan.tenant_id,
                 name=asset_ref.name,
                 hostname=asset_ref.hostname,
                 ip=asset_ref.ip,
@@ -234,8 +239,8 @@ class ScanService:
                 return existing_asset.id
 
             created_asset = await self._asset_repo.create_asset(
-                organization_id=scan.organization_id,
-                owner_team_id=scan.owner_team_id,
+                tenant_id=scan.tenant_id,
+                owner_group_id=scan.owner_group_id,
                 name=asset_ref.name,
                 asset_type=asset_ref.asset_type.value,
                 hostname=asset_ref.hostname,
@@ -254,7 +259,6 @@ class ScanService:
             scanned_asset_ids.add(created_asset.id)
             return created_asset.id
 
-        # Ensure even scanned hosts with zero vulnerabilities are tracked for full-scan reconciliation
         for scanned_ref in parsed.scanned_assets:
             await resolve_or_create_asset(scanned_ref)
 
@@ -269,7 +273,7 @@ class ScanService:
             try:
                 asset_id = await resolve_or_create_asset(record.asset)
                 vuln = await self._scan_repo.upsert_vulnerability(
-                    organization_id=scan.organization_id,
+                    tenant_id=scan.tenant_id,
                     external_id=record.vulnerability_external_id,
                     title=record.title,
                     severity=record.severity.value,
@@ -282,18 +286,18 @@ class ScanService:
 
                 dedup_key = (asset_id, vuln.id, scan.scanner)
                 if dedup_key in seen_dedup_keys:
-                    # Deduplicate duplicate occurrences within the same scan artifact
                     continue
                 seen_dedup_keys.add(dedup_key)
 
                 existing_finding = await self._scan_repo.get_finding_by_dedup_key(
+                    tenant_id=scan.tenant_id,
                     asset_id=asset_id,
                     vulnerability_id=vuln.id,
                     scanner=scan.scanner,
                 )
                 if existing_finding is None:
                     created_finding = await self._scan_repo.create_finding(
-                        organization_id=scan.organization_id,
+                        tenant_id=scan.tenant_id,
                         asset_id=asset_id,
                         vulnerability_id=vuln.id,
                         scanner=scan.scanner,
@@ -343,7 +347,7 @@ class ScanService:
         possibly_fixed_count = 0
         if scan.scan_type == ScanType.FULL.value and scanned_asset_ids:
             possibly_fixed_count = await self._scan_repo.mark_unseen_findings_possibly_fixed(
-                organization_id=scan.organization_id,
+                tenant_id=scan.tenant_id,
                 asset_ids=scanned_asset_ids,
                 scanner=scan.scanner,
                 seen_finding_ids=seen_finding_ids,
@@ -387,16 +391,30 @@ class ScanService:
         owner_team_id: UUID | None = None,
         page: int = 1,
         page_size: int = 20,
+        cursor: str | None = None,
     ) -> ScanListResponse:
-        team_scope = None if principal.role in (Role.ADMIN, Role.AUDITOR) else principal.team_ids
-        rows, total = await self._scan_repo.list_scans(
-            organization_id=principal.organization_id,
-            team_scope=team_scope,
+        group_scope = None if principal.has_tenant_wide_read else principal.group_ids
+        fetched, total = await self._scan_repo.list_scans(
+            tenant_id=principal.tenant_id,
+            group_scope=group_scope,
             scanner=scanner.value if scanner else None,
             status=status.value if status else None,
-            owner_team_id=owner_team_id,
+            owner_group_id=owner_team_id,
             page=page,
             page_size=page_size,
+            cursor=cursor,
+        )
+        has_more = len(fetched) > page_size
+        rows = fetched[:page_size]
+        next_cursor = (
+            encode_cursor(
+                sort_by="created_at",
+                sort_dir="desc",
+                sort_value=rows[-1].created_at,
+                item_id=rows[-1].id,
+            )
+            if has_more and rows
+            else None
         )
         total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
         return ScanListResponse(
@@ -405,6 +423,8 @@ class ScanService:
             page=page,
             page_size=page_size,
             total_pages=total_pages,
+            next_cursor=next_cursor,
+            has_more=has_more,
         )
 
     async def get_scan(
@@ -414,7 +434,10 @@ class ScanService:
         principal: Principal,
         ip_address: str | None = None,
     ) -> ScanResponse:
-        scan = await self._scan_repo.get_scan_by_id(scan_id)
+        scan = await self._scan_repo.get_scan_by_id(
+            tenant_id=principal.tenant_id,
+            scan_id=scan_id,
+        )
         if scan is None:
             raise NotFoundError("Scan record not found.")
 
@@ -435,7 +458,10 @@ class ScanService:
         principal: Principal,
         ip_address: str | None = None,
     ) -> ScanFindingsResponse:
-        scan = await self._scan_repo.get_scan_by_id(scan_id)
+        scan = await self._scan_repo.get_scan_by_id(
+            tenant_id=principal.tenant_id,
+            scan_id=scan_id,
+        )
         if scan is None:
             raise NotFoundError("Scan record not found.")
 
@@ -449,7 +475,7 @@ class ScanService:
         )
 
         rows = await self._scan_repo.list_findings_for_scan(
-            organization_id=scan.organization_id,
+            tenant_id=principal.tenant_id,
             scan_id=scan.id,
         )
         items = [
@@ -476,7 +502,7 @@ class ScanService:
 
     async def _record_scan_processed_audit(self, scan: Scan, *, outcome: str) -> None:
         await self._audit_repo.create_event(
-            organization_id=scan.organization_id,
+            tenant_id=scan.tenant_id,
             actor_user_id=scan.uploaded_by_user_id,
             actor_email=None,
             action="scan.processed",
@@ -497,42 +523,34 @@ class ScanService:
             },
         )
 
-    async def _verify_team_write_access(
+    async def _verify_group_write_access(
         self,
         *,
-        owner_team_id: UUID,
+        owner_group_id: UUID,
         principal: Principal,
         ip_address: str | None,
     ) -> None:
-        team = await self._iam_repo.get_team_by_id(owner_team_id)
-        if team is None or team.organization_id != principal.organization_id:
-            if team is not None and team.organization_id != principal.organization_id:
-                await self._audit_repo.create_event(
-                    organization_id=principal.organization_id,
-                    actor_user_id=principal.user_id,
-                    actor_email=principal.email,
-                    action="permission.denied",
-                    target_type="team",
-                    target_id=str(owner_team_id),
-                    request_id=request_id_ctx.get(),
-                    ip_address=ip_address,
-                    outcome="denied",
-                    details={"reason": "cross_organization_idor", "caller_role": principal.role.value},
-                )
-                raise AuthorizationError("Cannot upload scans for a team outside your organization.")
-            raise NotFoundError("Owner team was not found in your organization.")
+        group = await self._iam_repo.get_group_by_id(
+            tenant_id=principal.tenant_id,
+            group_id=owner_group_id,
+        )
+        if group is None:
+            raise NotFoundError("Owner group was not found in your tenant.")
 
-        if principal.role != Role.ADMIN and owner_team_id not in principal.team_ids:
+        if not principal.has_group_write_role(
+            owner_group_id,
+            domain_id=getattr(group, "domain_id", None),
+        ):
             await self._audit_repo.create_event(
-                organization_id=principal.organization_id,
+                tenant_id=principal.tenant_id,
                 actor_user_id=principal.user_id,
                 actor_email=principal.email,
                 action="permission.denied",
-                target_type="team",
-                target_id=str(owner_team_id),
+                target_type="group",
+                target_id=str(owner_group_id),
                 request_id=request_id_ctx.get(),
                 ip_address=ip_address,
                 outcome="denied",
-                details={"reason": "cross_team_idor", "caller_role": principal.role.value},
+                details={"reason": "cross_group_idor", "caller_role": principal.role.value},
             )
-            raise AuthorizationError("You can only upload scans for your assigned teams.")
+            raise AuthorizationError("You can only upload scans for your assigned groups.")

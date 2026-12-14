@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from enum import StrEnum
 from typing import Any
 
 from fastapi import FastAPI, Request, status
@@ -14,8 +15,37 @@ from app.core.logging import request_id_ctx
 logger = logging.getLogger("kavach.errors")
 
 
+class ErrorCode(StrEnum):
+    """Canonical machine-readable error codes exported in the OpenAPI contract for SDKs."""
+
+    AUTHENTICATION_REQUIRED = "AUTHENTICATION_REQUIRED"
+    TOKEN_EXPIRED = "TOKEN_EXPIRED"
+    TOKEN_REUSE_DETECTED = "TOKEN_REUSE_DETECTED"
+    SESSION_REVOKED = "SESSION_REVOKED"
+    OIDC_NOT_CONFIGURED = "OIDC_NOT_CONFIGURED"
+    OIDC_PKCE_INVALID = "OIDC_PKCE_INVALID"
+    OIDC_REDIRECT_URI_INVALID = "OIDC_REDIRECT_URI_INVALID"
+    OIDC_EXCHANGE_FAILED = "OIDC_EXCHANGE_FAILED"
+    FORBIDDEN = "FORBIDDEN"
+    ACCOUNT_LOCKED = "ACCOUNT_LOCKED"
+    RATE_LIMIT_EXCEEDED = "RATE_LIMIT_EXCEEDED"
+    NOT_FOUND = "NOT_FOUND"
+    CONFLICT = "CONFLICT"
+    VALIDATION_ERROR = "VALIDATION_ERROR"
+    INVALID_CURSOR = "INVALID_CURSOR"
+    INVALID_CSV = "INVALID_CSV"
+    INVALID_CSV_ENCODING = "INVALID_CSV_ENCODING"
+    MISSING_CSV_HEADERS = "MISSING_CSV_HEADERS"
+    CSV_TOO_LARGE = "CSV_TOO_LARGE"
+    CSV_ROW_LIMIT_EXCEEDED = "CSV_ROW_LIMIT_EXCEEDED"
+    SCAN_FILE_TOO_LARGE = "SCAN_FILE_TOO_LARGE"
+    SCAN_PAYLOAD_UNAVAILABLE = "SCAN_PAYLOAD_UNAVAILABLE"
+    SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
+    INTERNAL_SERVER_ERROR = "INTERNAL_SERVER_ERROR"
+
+
 class ErrorBody(BaseModel):
-    code: str
+    code: ErrorCode | str
     message: str
     request_id: str | None = None
     details: list[dict[str, Any]] = Field(default_factory=list)
@@ -31,14 +61,14 @@ class KavachError(Exception):
     def __init__(
         self,
         *,
-        code: str,
+        code: ErrorCode | str,
         message: str,
         status_code: int = status.HTTP_400_BAD_REQUEST,
         details: list[dict[str, Any]] | None = None,
         headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
-        self.code = code
+        self.code = code.value if isinstance(code, ErrorCode) else code
         self.message = message
         self.status_code = status_code
         self.details = details or []
@@ -46,18 +76,79 @@ class KavachError(Exception):
 
 
 class AuthenticationError(KavachError):
-    def __init__(self, message: str = "Authentication required.") -> None:
+    def __init__(
+        self,
+        message: str = "Authentication required.",
+        *,
+        code: ErrorCode = ErrorCode.AUTHENTICATION_REQUIRED,
+    ) -> None:
         super().__init__(
-            code="AUTHENTICATION_REQUIRED",
+            code=code,
             message=message,
             status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+
+class TokenReuseDetectedError(KavachError):
+    def __init__(
+        self,
+        message: str = "Refresh token reuse detected. Device session has been revoked.",
+    ) -> None:
+        super().__init__(
+            code=ErrorCode.TOKEN_REUSE_DETECTED,
+            message=message,
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+
+class SessionRevokedError(KavachError):
+    def __init__(self, message: str = "Device session has been revoked.") -> None:
+        super().__init__(
+            code=ErrorCode.SESSION_REVOKED,
+            message=message,
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+
+class InvalidCursorError(KavachError):
+    def __init__(self, message: str = "Pagination cursor is malformed or invalid.") -> None:
+        super().__init__(
+            code=ErrorCode.INVALID_CURSOR,
+            message=message,
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class OidcNotConfiguredError(KavachError):
+    def __init__(
+        self, message: str = "OIDC Authorization Code with PKCE is not configured on this server."
+    ) -> None:
+        super().__init__(
+            code=ErrorCode.OIDC_NOT_CONFIGURED,
+            message=message,
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+
+class OidcPkceError(KavachError):
+    def __init__(
+        self,
+        message: str = "OIDC PKCE validation failed.",
+        *,
+        code: ErrorCode = ErrorCode.OIDC_PKCE_INVALID,
+        status_code: int = status.HTTP_400_BAD_REQUEST,
+    ) -> None:
+        super().__init__(
+            code=code,
+            message=message,
+            status_code=status_code,
         )
 
 
 class AuthorizationError(KavachError):
     def __init__(self, message: str = "Insufficient permissions for this resource.") -> None:
         super().__init__(
-            code="FORBIDDEN",
+            code=ErrorCode.FORBIDDEN,
             message=message,
             status_code=status.HTTP_403_FORBIDDEN,
         )
@@ -71,7 +162,7 @@ class AccountLockedError(KavachError):
     ) -> None:
         headers = {"Retry-After": str(retry_after_seconds)} if retry_after_seconds else {}
         super().__init__(
-            code="ACCOUNT_LOCKED",
+            code=ErrorCode.ACCOUNT_LOCKED,
             message=message,
             status_code=status.HTTP_423_LOCKED,
             headers=headers,
@@ -85,7 +176,7 @@ class RateLimitError(KavachError):
         retry_after_seconds: int = 60,
     ) -> None:
         super().__init__(
-            code="RATE_LIMIT_EXCEEDED",
+            code=ErrorCode.RATE_LIMIT_EXCEEDED,
             message=message,
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             headers={"Retry-After": str(retry_after_seconds)},
@@ -95,7 +186,7 @@ class RateLimitError(KavachError):
 class NotFoundError(KavachError):
     def __init__(self, message: str = "Requested resource was not found.") -> None:
         super().__init__(
-            code="NOT_FOUND",
+            code=ErrorCode.NOT_FOUND,
             message=message,
             status_code=status.HTTP_404_NOT_FOUND,
         )
@@ -104,7 +195,7 @@ class NotFoundError(KavachError):
 class ConflictError(KavachError):
     def __init__(self, message: str = "Resource conflict detected.") -> None:
         super().__init__(
-            code="CONFLICT",
+            code=ErrorCode.CONFLICT,
             message=message,
             status_code=status.HTTP_409_CONFLICT,
         )
@@ -117,7 +208,7 @@ class ServiceUnavailableError(KavachError):
         details: list[dict[str, Any]] | None = None,
     ) -> None:
         super().__init__(
-            code="SERVICE_UNAVAILABLE",
+            code=ErrorCode.SERVICE_UNAVAILABLE,
             message=message,
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             details=details,

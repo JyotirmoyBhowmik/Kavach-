@@ -10,10 +10,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.health import probe_router
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
-from app.core.database import dispose_engine, get_session_factory
+from app.core.database import dispose_engine, get_session_factory, set_rls_context
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
-from app.core.middleware import RequestContextLoggingMiddleware, SecurityHeadersMiddleware
+from app.core.middleware import (
+    API_VERSION_HEADER,
+    ApiVersionMiddleware,
+    RequestContextLoggingMiddleware,
+    SecurityHeadersMiddleware,
+)
+from app.core.openapi import OPENAPI_TAGS, configure_openapi, generate_stable_operation_id
 from app.core.redis import close_redis_client
 from app.core.security import AuditDenialCallback, get_denial_audit_recorder
 from app.repositories.audit_repository import AuditRepository
@@ -28,8 +34,11 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 def _build_db_denial_recorder() -> AuditDenialCallback:
     async def _record(**kwargs: Any) -> None:
+        tenant_id = kwargs.get("tenant_id") or kwargs.get("organization_id")
         session_factory = get_session_factory()
         async with session_factory() as session:
+            if tenant_id is not None:
+                await set_rls_context(session, tenant_id=tenant_id)
             repo = AuditRepository(session)
             await repo.create_event(**kwargs)
             await session.commit()
@@ -48,16 +57,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=f"{cfg.api_v1_prefix}/openapi.json",
         docs_url=f"{cfg.api_v1_prefix}/docs",
         redoc_url=f"{cfg.api_v1_prefix}/redoc",
+        openapi_tags=OPENAPI_TAGS,
+        generate_unique_id_function=generate_stable_operation_id,
         lifespan=_lifespan,
     )
 
+    # Starlette executes the last-added middleware outermost:
+    # RequestContextLogging -> SecurityHeaders -> CORS -> ApiVersion -> routes.
+    # This ensures preflight OPTIONS and error responses carry security + CORS headers.
+    application.add_middleware(ApiVersionMiddleware, api_version=cfg.api_version)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Requested-With"],
-        expose_headers=["X-Request-ID", "Retry-After"],
+        allow_headers=[
+            "Accept",
+            "Authorization",
+            "Content-Type",
+            "If-None-Match",
+            "X-Request-ID",
+            "X-Requested-With",
+            "X-Client-Type",
+            "X-Device-Name",
+            "X-Device-OS",
+            "X-App-Version",
+        ],
+        expose_headers=[
+            "ETag",
+            API_VERSION_HEADER,
+            "X-Request-ID",
+            "Retry-After",
+        ],
+        max_age=600,
     )
     application.add_middleware(SecurityHeadersMiddleware)
     application.add_middleware(RequestContextLoggingMiddleware)
@@ -68,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application.include_router(probe_router)
     application.include_router(api_v1_router, prefix=cfg.api_v1_prefix)
+    configure_openapi(application, cfg)
 
     return application
 

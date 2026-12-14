@@ -10,9 +10,12 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     SmallInteger,
     String,
+    UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -38,10 +41,17 @@ class Environment(StrEnum):
 
 
 class Asset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Tenant- and team-scoped technical asset with soft-delete support."""
+    """Tenant- and group-scoped technical asset with soft-delete support and composite tenant FK."""
 
     __tablename__ = "assets"
     __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_assets_tenant_id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "owner_group_id"],
+            ["groups.tenant_id", "groups.id"],
+            name="fk_assets_tenant_group",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint("criticality >= 1 AND criticality <= 5", name="ck_assets_criticality_range"),
         CheckConstraint(
             "type IN ('host', 'application', 'container', 'cloud_resource')",
@@ -51,21 +61,25 @@ class Asset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "environment IN ('prod', 'staging', 'dev')",
             name="ck_assets_environment_valid",
         ),
-        Index("ix_assets_org_active", "organization_id", "deleted_at"),
-        Index("ix_assets_org_team", "organization_id", "owner_team_id"),
-        Index("ix_assets_org_env_crit", "organization_id", "environment", "criticality"),
+        Index("ix_assets_tenant_id", "tenant_id"),
+        Index("ix_assets_tenant_active", "tenant_id", "deleted_at"),
+        Index("ix_assets_tenant_group", "tenant_id", "owner_group_id"),
+        Index("ix_assets_tenant_env_crit", "tenant_id", "environment", "criticality"),
+        Index(
+            "ux_assets_tenant_active_name",
+            "tenant_id",
+            "name",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
     )
 
-    organization_id: Mapped[uuid.UUID] = mapped_column(
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True),
-        ForeignKey("organizations.id", ondelete="CASCADE"),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
         nullable=False,
     )
-    owner_team_id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True),
-        ForeignKey("teams.id", ondelete="RESTRICT"),
-        nullable=False,
-    )
+    owner_group_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     type: Mapped[str] = mapped_column(String(32), nullable=False)
     hostname: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -75,3 +89,11 @@ class Asset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     internet_exposed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     tags: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def organization_id(self) -> uuid.UUID:
+        return self.tenant_id
+
+    @property
+    def owner_team_id(self) -> uuid.UUID:
+        return self.owner_group_id

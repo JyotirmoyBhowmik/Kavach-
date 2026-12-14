@@ -86,19 +86,55 @@ export interface ScopedResourceContext {
 
 export interface UserSummary {
   id: string;
+  tenant_id?: string;
   organization_id: string;
   email: string;
   full_name: string;
   role: Role;
   team_ids: string[];
+  domain_ids?: string[];
+  group_ids?: string[];
   mfa_enabled: boolean;
+  mfa_enrollment_required?: boolean;
+  must_change_password?: boolean;
   is_active: boolean;
   auth_provider: 'local' | 'oidc';
   last_login_at: string | null;
 }
 
+export interface SessionTenantSummary {
+  id: string;
+  name: string;
+  slug: string;
+  is_active: boolean;
+}
+
+export interface AuthSessionResponse {
+  authenticated: true;
+  user: UserSummary;
+  tenant: SessionTenantSummary;
+  role: Role;
+  roles: Role[];
+  domain_roles: Record<string, Role>;
+  group_roles: Record<string, Role>;
+  mfa_enabled: boolean;
+  mfa_enrollment_required: boolean;
+  must_change_password: boolean;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  refresh_token?: string | null;
+  session_id?: string | null;
+  token_type: 'bearer';
+  expires_in: number;
+  user: UserSummary;
+}
+
 export interface LoginResponse {
   mfa_required: boolean;
+  mfa_enrollment_required?: boolean;
+  must_change_password?: boolean;
   mfa_challenge_token: string | null;
   access_token: string | null;
   token_type: 'bearer';

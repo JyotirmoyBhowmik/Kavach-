@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hmac
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -23,39 +24,65 @@ from app.core.crypto import (
     verify_password,
     verify_totp_code,
 )
-from app.core.errors import AccountLockedError, AuthenticationError, ConflictError, KavachError
+from app.core.errors import (
+    AccountLockedError,
+    AuthenticationError,
+    ConflictError,
+    KavachError,
+    SessionRevokedError,
+    TokenReuseDetectedError,
+)
 from app.core.logging import request_id_ctx
 from app.core.security import Principal, Role
 from app.models.iam import User
+from app.models.mobile import ClientType
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.auth_repository import AuthRepository
+from app.repositories.notification_repository import NotificationRepository
+from app.repositories.session_repository import SessionRepository
 from app.schemas.auth import (
+    AuthSessionResponse,
     ChangePasswordResponse,
     LoginResponse,
     MfaConfirmResponse,
     MfaEnrollResponse,
+    SessionTenantSummary,
     TokenResponse,
     UserSummary,
 )
+
+logger = logging.getLogger("kavach.auth")
 
 
 @dataclass(frozen=True, slots=True)
 class IssuedSession:
     response: LoginResponse | TokenResponse
     refresh_token: str | None = None
+    client_type: ClientType = ClientType.WEB
+    session_id: UUID | None = None
 
 
 def user_to_summary(user: User) -> UserSummary:
     mfa_enrollment_required = bool(
         getattr(user, "mfa_enrollment_required", False) and not user.mfa_enabled
     )
+    tenant_id = getattr(user, "tenant_id", None) or getattr(user, "organization_id")
+    domain_ids = list(getattr(user, "domain_ids", ()))
+    group_ids = list(getattr(user, "group_ids", None) or getattr(user, "team_ids", ()))
+    domain_roles_raw = getattr(user, "domain_roles", {}) or {}
+    group_roles_raw = getattr(user, "group_roles", {}) or {}
     return UserSummary(
         id=user.id,
-        organization_id=user.organization_id,
+        tenant_id=tenant_id,
+        organization_id=tenant_id,
         email=user.email,
         full_name=user.full_name,
         role=Role(user.role_name),
-        team_ids=list(user.team_ids),
+        domain_ids=domain_ids,
+        group_ids=group_ids,
+        team_ids=group_ids,
+        domain_roles={k: Role(v) for k, v in domain_roles_raw.items()},
+        group_roles={k: Role(v) for k, v in group_roles_raw.items()},
         mfa_enabled=user.mfa_enabled,
         mfa_enrollment_required=mfa_enrollment_required,
         must_change_password=bool(getattr(user, "must_change_password", False)),
@@ -66,7 +93,7 @@ def user_to_summary(user: User) -> UserSummary:
 
 
 class AuthService:
-    """Orchestrates Argon2id login, lockout, TOTP MFA, rotating refresh tokens, and audit logging."""
+    """Orchestrates Argon2id login, lockout, TOTP MFA, device sessions, and web/mobile refresh rotation."""
 
     def __init__(
         self,
@@ -74,42 +101,56 @@ class AuthService:
         auth_repo: AuthRepository,
         audit_repo: AuditRepository,
         settings: Settings,
+        session_repo: SessionRepository | None = None,
+        notification_repo: NotificationRepository | None = None,
     ) -> None:
         self._auth_repo = auth_repo
         self._audit_repo = audit_repo
         self._settings = settings
+        self._session_repo = session_repo
+        self._notification_repo = notification_repo
 
     async def login(
         self,
         *,
         email: str,
         password: str,
+        tenant_slug: str | None = None,
+        client_type: ClientType = ClientType.WEB,
+        device_name: str | None = None,
+        device_os: str | None = None,
+        app_version: str | None = None,
+        user_agent: str | None = None,
         ip_address: str | None = None,
     ) -> IssuedSession:
         normalized_email = email.strip().lower()
-        user = await self._auth_repo.get_user_by_email(normalized_email)
+        target_tenant_id: UUID | None = None
+        if tenant_slug:
+            tenant = await self._auth_repo.get_tenant_by_slug(tenant_slug)
+            if tenant is None or not tenant.is_active:
+                verify_password(password, None)
+                raise AuthenticationError("Invalid email or password.")
+            target_tenant_id = tenant.id
+
+        user = await self._auth_repo.get_user_by_email(
+            normalized_email,
+            tenant_id=target_tenant_id,
+        )
         now = datetime.now(UTC)
 
         if user is None:
             # Constant-time dummy Argon2id verification mitigates email enumeration timing attacks
             verify_password(password, None)
-            await self._audit_repo.create_event(
-                organization_id=None,
-                actor_user_id=None,
-                actor_email=normalized_email,
-                action="auth.login.failed",
-                target_type="session",
-                request_id=request_id_ctx.get(),
-                ip_address=ip_address,
-                outcome="failure",
-                details={"reason": "invalid_credentials"},
+            logger.warning(
+                "Login failed for unknown account",
+                extra={"actor_email": normalized_email, "ip_address": ip_address},
             )
             raise AuthenticationError("Invalid email or password.")
 
         if not user.is_active:
             verify_password(password, None)
             await self._audit_repo.create_event(
-                organization_id=user.organization_id,
+                tenant_id=user.tenant_id,
                 actor_user_id=user.id,
                 actor_email=user.email,
                 action="auth.login.failed",
@@ -125,7 +166,7 @@ class AuthService:
         if user.locked_until is not None and user.locked_until > now:
             remaining = max(1, int((user.locked_until - now).total_seconds()))
             await self._audit_repo.create_event(
-                organization_id=user.organization_id,
+                tenant_id=user.tenant_id,
                 actor_user_id=user.id,
                 actor_email=user.email,
                 action="auth.login.locked",
@@ -146,7 +187,7 @@ class AuthService:
                 locked_now = True
             await self._auth_repo.save_user(user)
             await self._audit_repo.create_event(
-                organization_id=user.organization_id,
+                tenant_id=user.tenant_id,
                 actor_user_id=user.id,
                 actor_email=user.email,
                 action="auth.login.locked" if locked_now else "auth.login.failed",
@@ -176,11 +217,11 @@ class AuthService:
         if user.mfa_enabled:
             challenge_token, challenge_ttl = create_mfa_challenge_token(
                 user_id=user.id,
-                organization_id=user.organization_id,
+                tenant_id=user.tenant_id,
                 settings=self._settings,
             )
             await self._audit_repo.create_event(
-                organization_id=user.organization_id,
+                tenant_id=user.tenant_id,
                 actor_user_id=user.id,
                 actor_email=user.email,
                 action="auth.mfa.challenged",
@@ -197,11 +238,17 @@ class AuthService:
                     expires_in=challenge_ttl,
                 ),
                 refresh_token=None,
+                client_type=client_type,
             )
 
-        return await self._issue_full_session(
+        return await self.issue_authenticated_session(
             user=user,
             mfa_verified=False,
+            client_type=client_type,
+            device_name=device_name,
+            device_os=device_os,
+            app_version=app_version,
+            user_agent=user_agent,
             ip_address=ip_address,
             audit_action="auth.login.succeeded",
         )
@@ -211,6 +258,11 @@ class AuthService:
         *,
         mfa_challenge_token: str,
         code: str,
+        client_type: ClientType = ClientType.WEB,
+        device_name: str | None = None,
+        device_os: str | None = None,
+        app_version: str | None = None,
+        user_agent: str | None = None,
         ip_address: str | None = None,
     ) -> IssuedSession:
         claims = decode_jwt_token(
@@ -219,7 +271,8 @@ class AuthService:
             settings=self._settings,
         )
         user_id = UUID(str(claims["sub"]))
-        user = await self._auth_repo.get_user_by_id(user_id)
+        tenant_id = UUID(str(claims["tenant_id"]))
+        user = await self._auth_repo.get_user_by_id(tenant_id=tenant_id, user_id=user_id)
         if user is None or not user.is_active or not user.mfa_enabled or not user.mfa_secret_encrypted:
             raise AuthenticationError("MFA verification could not be completed.")
 
@@ -229,9 +282,11 @@ class AuthService:
 
         verified = verify_totp_code(totp_secret, code)
         if not verified:
-            # Check single-use recovery codes
             candidate_hash = hash_recovery_code(code, user_id=user.id, secret_key=secret_key)
-            unused_codes = await self._auth_repo.list_unused_recovery_codes(user.id)
+            unused_codes = await self._auth_repo.list_unused_recovery_codes(
+                tenant_id=user.tenant_id,
+                user_id=user.id,
+            )
             for rec in unused_codes:
                 if hmac.compare_digest(rec.code_hash, candidate_hash):
                     await self._auth_repo.mark_recovery_code_used(rec)
@@ -241,7 +296,7 @@ class AuthService:
 
         if not verified:
             await self._audit_repo.create_event(
-                organization_id=user.organization_id,
+                tenant_id=user.tenant_id,
                 actor_user_id=user.id,
                 actor_email=user.email,
                 action="auth.mfa.failed",
@@ -253,9 +308,14 @@ class AuthService:
             )
             raise AuthenticationError("Invalid MFA verification code.")
 
-        return await self._issue_full_session(
+        return await self.issue_authenticated_session(
             user=user,
             mfa_verified=True,
+            client_type=client_type,
+            device_name=device_name,
+            device_os=device_os,
+            app_version=app_version,
+            user_agent=user_agent,
             ip_address=ip_address,
             audit_action="auth.login.succeeded",
             extra_audit={"mfa_method": "recovery_code" if used_recovery else "totp"},
@@ -267,7 +327,10 @@ class AuthService:
         principal: Principal,
         ip_address: str | None = None,
     ) -> MfaEnrollResponse:
-        user = await self._auth_repo.get_user_by_id(principal.user_id)
+        user = await self._auth_repo.get_user_by_id(
+            tenant_id=principal.tenant_id,
+            user_id=principal.user_id,
+        )
         if user is None or not user.is_active:
             raise AuthenticationError("Authenticated user not found.")
 
@@ -281,10 +344,14 @@ class AuthService:
         user.mfa_secret_encrypted = encrypt_totp_secret(totp_secret, secret_key=secret_key)
         user.mfa_enabled = False
         await self._auth_repo.save_user(user)
-        await self._auth_repo.replace_recovery_codes(user_id=user.id, code_hashes=recovery_hashes)
+        await self._auth_repo.replace_recovery_codes(
+            tenant_id=user.tenant_id,
+            user_id=user.id,
+            code_hashes=recovery_hashes,
+        )
 
         await self._audit_repo.create_event(
-            organization_id=user.organization_id,
+            tenant_id=user.tenant_id,
             actor_user_id=user.id,
             actor_email=user.email,
             action="auth.mfa.enrollment_started",
@@ -308,7 +375,10 @@ class AuthService:
         code: str,
         ip_address: str | None = None,
     ) -> MfaConfirmResponse:
-        user = await self._auth_repo.get_user_by_id(principal.user_id)
+        user = await self._auth_repo.get_user_by_id(
+            tenant_id=principal.tenant_id,
+            user_id=principal.user_id,
+        )
         if user is None or not user.mfa_secret_encrypted:
             raise ConflictError("MFA enrollment has not been initiated.")
 
@@ -323,7 +393,7 @@ class AuthService:
         user.mfa_enrollment_required = False
         await self._auth_repo.save_user(user)
         await self._audit_repo.create_event(
-            organization_id=user.organization_id,
+            tenant_id=user.tenant_id,
             actor_user_id=user.id,
             actor_email=user.email,
             action="auth.mfa.enrolled",
@@ -343,13 +413,16 @@ class AuthService:
         new_password: str,
         ip_address: str | None = None,
     ) -> ChangePasswordResponse:
-        user = await self._auth_repo.get_user_by_id(principal.user_id)
+        user = await self._auth_repo.get_user_by_id(
+            tenant_id=principal.tenant_id,
+            user_id=principal.user_id,
+        )
         if user is None or not user.is_active:
             raise AuthenticationError("Authenticated user not found.")
 
         if not verify_password(current_password, user.password_hash):
             await self._audit_repo.create_event(
-                organization_id=user.organization_id,
+                tenant_id=user.tenant_id,
                 actor_user_id=user.id,
                 actor_email=user.email,
                 action="auth.password.change_failed",
@@ -388,10 +461,16 @@ class AuthService:
         user.failed_login_attempts = 0
         user.locked_until = None
         await self._auth_repo.save_user(user)
-        await self._auth_repo.revoke_all_user_tokens(user.id)
+        await self._auth_repo.revoke_all_user_tokens(tenant_id=user.tenant_id, user_id=user.id)
+        if self._session_repo is not None:
+            await self._session_repo.revoke_all_user_sessions(
+                tenant_id=user.tenant_id,
+                user_id=user.id,
+                reason="password_changed",
+            )
 
         await self._audit_repo.create_event(
-            organization_id=user.organization_id,
+            tenant_id=user.tenant_id,
             actor_user_id=user.id,
             actor_email=user.email,
             action="auth.password.changed",
@@ -408,10 +487,13 @@ class AuthService:
         self,
         *,
         raw_refresh_token: str | None,
+        client_type: ClientType = ClientType.WEB,
         ip_address: str | None = None,
+        user_agent: str | None = None,
+        app_version: str | None = None,
     ) -> IssuedSession:
         if not raw_refresh_token:
-            raise AuthenticationError("Refresh token cookie is missing.")
+            raise AuthenticationError("Refresh token is missing.")
 
         token_hash = hash_opaque_token(raw_refresh_token)
         stored = await self._auth_repo.get_refresh_token_by_hash(token_hash)
@@ -420,11 +502,42 @@ class AuthService:
         if stored is None:
             raise AuthenticationError("Invalid refresh token.")
 
+        device_session = None
+        if self._session_repo is not None:
+            if getattr(stored, "device_session_id", None) is not None:
+                device_session = await self._session_repo.get_by_id(
+                    tenant_id=stored.tenant_id,
+                    session_id=stored.device_session_id,
+                )
+            if device_session is None:
+                device_session = await self._session_repo.get_by_family_id(
+                    tenant_id=stored.tenant_id,
+                    family_id=stored.family_id,
+                )
+
+        effective_client_type = (
+            ClientType(device_session.client_type) if device_session is not None else client_type
+        )
+
+        # Replay / reuse detection: revoke entire token family AND its device session
         if stored.revoked_at is not None:
-            # Refresh token replay detected: revoke the entire token family immediately
-            await self._auth_repo.revoke_token_family(stored.family_id)
+            await self._auth_repo.revoke_token_family(
+                tenant_id=stored.tenant_id,
+                family_id=stored.family_id,
+            )
+            if self._session_repo is not None:
+                revoked_sess = await self._session_repo.revoke_by_family_id(
+                    tenant_id=stored.tenant_id,
+                    family_id=stored.family_id,
+                    reason="token_reuse_detected",
+                )
+                if revoked_sess is not None and self._notification_repo is not None:
+                    await self._notification_repo.deactivate_tokens_for_session(
+                        tenant_id=stored.tenant_id,
+                        device_session_id=revoked_sess.id,
+                    )
             await self._audit_repo.create_event(
-                organization_id=stored.organization_id,
+                tenant_id=stored.tenant_id,
                 actor_user_id=stored.user_id,
                 actor_email=None,
                 action="auth.refresh.reuse_detected",
@@ -433,45 +546,90 @@ class AuthService:
                 request_id=request_id_ctx.get(),
                 ip_address=ip_address,
                 outcome="denied",
-                details={"revoked_family_id": str(stored.family_id)},
+                details={
+                    "revoked_family_id": str(stored.family_id),
+                    "client_type": effective_client_type.value,
+                },
             )
-            raise AuthenticationError("Refresh token reuse detected. Session revoked.")
+            raise TokenReuseDetectedError()
+
+        if device_session is not None and device_session.revoked_at is not None:
+            await self._auth_repo.revoke_token_family(
+                tenant_id=stored.tenant_id,
+                family_id=stored.family_id,
+            )
+            raise SessionRevokedError()
 
         if stored.expires_at <= now:
             await self._auth_repo.revoke_refresh_token(stored)
+            if device_session is not None and self._session_repo is not None:
+                await self._session_repo.revoke_session(device_session, reason="expired")
             raise AuthenticationError("Refresh token has expired.")
 
-        user = await self._auth_repo.get_user_by_id(stored.user_id)
+        user = await self._auth_repo.get_user_by_id(
+            tenant_id=stored.tenant_id,
+            user_id=stored.user_id,
+        )
         if user is None or not user.is_active:
-            await self._auth_repo.revoke_token_family(stored.family_id)
+            await self._auth_repo.revoke_token_family(
+                tenant_id=stored.tenant_id,
+                family_id=stored.family_id,
+            )
+            if device_session is not None and self._session_repo is not None:
+                await self._session_repo.revoke_session(device_session, reason="account_inactive")
             raise AuthenticationError("Account is inactive.")
+
+        if device_session is not None and self._session_repo is not None:
+            await self._session_repo.touch_session(
+                device_session,
+                ip_address=ip_address,
+                user_agent=user_agent,
+                app_version=app_version,
+            )
 
         new_raw_refresh = generate_opaque_token()
         new_record = await self._auth_repo.create_refresh_token(
-            organization_id=user.organization_id,
+            tenant_id=user.tenant_id,
             user_id=user.id,
             family_id=stored.family_id,
             token_hash=hash_opaque_token(new_raw_refresh),
             expires_at=now + timedelta(days=self._settings.refresh_token_expire_days),
+            device_session_id=device_session.id if device_session is not None else None,
         )
         await self._auth_repo.revoke_refresh_token(stored, replaced_by_token_id=new_record.id)
 
+        effective_group_ids = await self._auth_repo.resolve_effective_group_ids(
+            tenant_id=user.tenant_id,
+            direct_group_ids=user.group_ids,
+            domain_ids=user.domain_ids,
+        )
         access_token, expires_in = create_access_token(
             user_id=user.id,
-            organization_id=user.organization_id,
+            tenant_id=user.tenant_id,
             email=user.email,
             role=user.role_name,
-            team_ids=user.team_ids,
+            domain_ids=user.domain_ids,
+            group_ids=effective_group_ids,
+            domain_roles=user.domain_roles,
+            group_roles=user.group_roles,
             mfa_verified=user.mfa_enabled,
             settings=self._settings,
         )
+
+        # Only mobile clients receive refresh_token in the JSON body; web clients use HttpOnly cookies only
+        body_refresh = new_raw_refresh if effective_client_type == ClientType.MOBILE else None
+        session_id = device_session.id if device_session is not None else None
         return IssuedSession(
             response=TokenResponse(
                 access_token=access_token,
+                refresh_token=body_refresh,
+                session_id=session_id,
                 expires_in=expires_in,
                 user=user_to_summary(user),
             ),
             refresh_token=new_raw_refresh,
+            client_type=effective_client_type,
+            session_id=session_id,
         )
 
     async def logout(
@@ -486,9 +644,23 @@ class AuthService:
                 hash_opaque_token(raw_refresh_token)
             )
             if stored is not None:
-                await self._auth_repo.revoke_token_family(stored.family_id)
+                await self._auth_repo.revoke_token_family(
+                    tenant_id=stored.tenant_id,
+                    family_id=stored.family_id,
+                )
+                if self._session_repo is not None:
+                    revoked_sess = await self._session_repo.revoke_by_family_id(
+                        tenant_id=stored.tenant_id,
+                        family_id=stored.family_id,
+                        reason="logout",
+                    )
+                    if revoked_sess is not None and self._notification_repo is not None:
+                        await self._notification_repo.deactivate_tokens_for_session(
+                            tenant_id=stored.tenant_id,
+                            device_session_id=revoked_sess.id,
+                        )
                 await self._audit_repo.create_event(
-                    organization_id=stored.organization_id,
+                    tenant_id=stored.tenant_id,
                     actor_user_id=stored.user_id,
                     actor_email=principal.email if principal else None,
                     action="auth.logout",
@@ -500,41 +672,115 @@ class AuthService:
                 )
 
     async def get_current_user_summary(self, principal: Principal) -> UserSummary:
-        user = await self._auth_repo.get_user_by_id(principal.user_id)
+        user = await self._auth_repo.get_user_by_id(
+            tenant_id=principal.tenant_id,
+            user_id=principal.user_id,
+        )
         if user is None or not user.is_active:
             raise AuthenticationError("Authenticated user is inactive or missing.")
         return user_to_summary(user)
 
-    async def _issue_full_session(
+    async def get_session_context(self, principal: Principal) -> AuthSessionResponse:
+        user = await self._auth_repo.get_user_by_id(
+            tenant_id=principal.tenant_id,
+            user_id=principal.user_id,
+        )
+        if user is None or not user.is_active:
+            raise AuthenticationError("Authenticated user is inactive or missing.")
+
+        tenant = await self._auth_repo.get_tenant_by_id(user.tenant_id)
+        if tenant is None or not tenant.is_active:
+            raise AuthenticationError("Authenticated tenant is inactive or missing.")
+
+        summary = user_to_summary(user)
+        unique_roles: list[Role] = []
+        for candidate_role in (
+            summary.role,
+            *summary.domain_roles.values(),
+            *summary.group_roles.values(),
+        ):
+            if candidate_role not in unique_roles:
+                unique_roles.append(candidate_role)
+
+        return AuthSessionResponse(
+            authenticated=True,
+            user=summary,
+            tenant=SessionTenantSummary(
+                id=tenant.id,
+                name=tenant.name,
+                slug=tenant.slug,
+                is_active=tenant.is_active,
+            ),
+            role=summary.role,
+            roles=unique_roles,
+            domain_roles=summary.domain_roles,
+            group_roles=summary.group_roles,
+            mfa_enabled=summary.mfa_enabled,
+            mfa_enrollment_required=summary.mfa_enrollment_required,
+            must_change_password=summary.must_change_password,
+        )
+
+    async def issue_authenticated_session(
         self,
         *,
         user: User,
         mfa_verified: bool,
-        ip_address: str | None,
-        audit_action: str,
+        client_type: ClientType = ClientType.WEB,
+        device_name: str | None = None,
+        device_os: str | None = None,
+        app_version: str | None = None,
+        user_agent: str | None = None,
+        ip_address: str | None = None,
+        audit_action: str = "auth.login.succeeded",
         extra_audit: dict[str, object] | None = None,
     ) -> IssuedSession:
         now = datetime.now(UTC)
         user.last_login_at = now
         await self._auth_repo.save_user(user)
 
+        effective_group_ids = await self._auth_repo.resolve_effective_group_ids(
+            tenant_id=user.tenant_id,
+            direct_group_ids=user.group_ids,
+            domain_ids=user.domain_ids,
+        )
+
         access_token, expires_in = create_access_token(
             user_id=user.id,
-            organization_id=user.organization_id,
+            tenant_id=user.tenant_id,
             email=user.email,
             role=user.role_name,
-            team_ids=user.team_ids,
+            domain_ids=user.domain_ids,
+            group_ids=effective_group_ids,
+            domain_roles=user.domain_roles,
+            group_roles=user.group_roles,
             mfa_verified=mfa_verified,
             settings=self._settings,
         )
 
+        family_id = uuid4()
+        session_id: UUID | None = None
+        if self._session_repo is not None:
+            device_session = await self._session_repo.create_session(
+                tenant_id=user.tenant_id,
+                user_id=user.id,
+                family_id=family_id,
+                client_type=client_type.value,
+                device_name=device_name,
+                device_os=device_os,
+                app_version=app_version,
+                user_agent=user_agent,
+                ip_address=ip_address,
+            )
+            session_id = device_session.id
+
         raw_refresh = generate_opaque_token()
         await self._auth_repo.create_refresh_token(
-            organization_id=user.organization_id,
+            tenant_id=user.tenant_id,
             user_id=user.id,
-            family_id=uuid4(),
+            family_id=family_id,
             token_hash=hash_opaque_token(raw_refresh),
             expires_at=now + timedelta(days=self._settings.refresh_token_expire_days),
+            device_session_id=session_id,
         )
 
         must_change_password = bool(getattr(user, "must_change_password", False))
@@ -543,12 +789,14 @@ class AuthService:
         )
         audit_details: dict[str, object] = {
             **(extra_audit or {"mfa_verified": mfa_verified}),
+            "client_type": client_type.value,
+            "session_id": str(session_id) if session_id else None,
             "must_change_password": must_change_password,
             "mfa_enrollment_required": mfa_enrollment_required,
         }
 
         await self._audit_repo.create_event(
-            organization_id=user.organization_id,
+            tenant_id=user.tenant_id,
             actor_user_id=user.id,
             actor_email=user.email,
             action=audit_action,
@@ -560,14 +808,20 @@ class AuthService:
             details=audit_details,
         )
 
+        # Web clients NEVER receive refresh_token in the JSON body; mobile clients store it in Keychain/Keystore
+        body_refresh = raw_refresh if client_type == ClientType.MOBILE else None
         return IssuedSession(
             response=LoginResponse(
                 mfa_required=False,
                 mfa_enrollment_required=mfa_enrollment_required,
                 must_change_password=must_change_password,
                 access_token=access_token,
+                refresh_token=body_refresh,
+                session_id=session_id,
                 expires_in=expires_in,
                 user=user_to_summary(user),
             ),
             refresh_token=raw_refresh,
+            client_type=client_type,
+            session_id=session_id,
         )
