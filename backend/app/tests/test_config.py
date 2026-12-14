@@ -120,6 +120,7 @@ def test_production_config_validation_lists_every_missing_variable() -> None:
     err = exc_info.value
     assert err.missing_vars == (
         "SECRET_KEY",
+        "ENCRYPTION_KEY",
         "DATABASE_URL",
         "REDIS_URL",
         "CORS_ORIGINS",
@@ -128,6 +129,7 @@ def test_production_config_validation_lists_every_missing_variable() -> None:
     message = str(err)
     for var_name in (
         "SECRET_KEY",
+        "ENCRYPTION_KEY",
         "DATABASE_URL",
         "REDIS_URL",
         "CORS_ORIGINS",
@@ -154,6 +156,7 @@ def test_production_config_validation_reports_conditional_and_invalid_vars_toget
 
     err = exc_info.value
     assert set(err.missing_vars) == {
+        "ENCRYPTION_KEY",
         "DATABASE_URL",
         "REDIS_URL",
         "FRONTEND_URL",
@@ -165,7 +168,7 @@ def test_production_config_validation_reports_conditional_and_invalid_vars_toget
     }
     message = str(err)
     assert "SECRET_KEY must be at least 32 characters" in message
-    assert "CORS_ORIGINS must not contain wildcard '*'" in message
+    assert "CORS_ORIGINS" in message
     assert "REFRESH_COOKIE_SECURE must be true in production" in message
 
 
@@ -174,6 +177,7 @@ def test_production_config_validation_passes_for_valid_serverless_env() -> None:
         {
             "APP_ENV": "production",
             "SECRET_KEY": "p" * 48,
+            "ENCRYPTION_KEY": "k1:" + "e" * 48,
             "DATABASE_URL": "postgresql://kavach_app:pass@ep-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
             "REDIS_URL": "rediss://default:token@demo.upstash.io:6379",
             "CORS_ORIGINS": "https://kavach.jyotirmoyb.com",

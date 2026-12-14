@@ -13,6 +13,7 @@ from httpx import ASGITransport, AsyncClient
 
 os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("SECRET_KEY", "test-only-secret-key-with-at-least-32-chars!!")
+os.environ.setdefault("ENCRYPTION_KEY", "k1:test-only-connector-encryption-key-32-chars!!")
 os.environ.setdefault(
     "DATABASE_URL",
     "postgresql+asyncpg://kavach_app:test@localhost:5432/kavach_test",
@@ -33,14 +34,18 @@ from app.api.auth import (
     get_oidc_pkce_service,
     get_tenant_auth_service,
 )
+from app.api.connectors import get_connector_service
+from app.api.webhooks import get_webhook_connector_service, get_webhook_db_session
 from app.api.health import get_health_service
 from app.api.iam import get_iam_service
 from app.api.notifications import get_notification_service
 from app.api.scans import get_scan_service
 from app.api.sessions import get_session_service
 from app.api.tenants import get_platform_tenant_service, get_tenant_service
+from app.connectors.base import NormalizedAsset, NormalizedAssetIdentifier, NormalizedFinding
 from app.core.config import Settings, get_settings
 from app.core.crypto import create_access_token, hash_password
+from app.core.encryption import CredentialEncryptionService
 from app.core.database import (
     get_auth_db_session,
     get_db_session,
@@ -51,12 +56,18 @@ from app.core.pagination import decode_cursor, encode_cursor
 from app.core.rate_limit import AuthRateLimiter, get_auth_rate_limiter
 from app.core.security import Principal, Role, get_current_principal, get_denial_audit_recorder
 from app.main import create_app
+from app.models.connector import (
+    ConnectorStatus,
+    FindingSourceState,
+    SyncRunStatus,
+)
 from app.models.mobile import ClientType, DigestFrequency
 from app.models.scan import FindingStatus
 from app.repositories.health_repository import ProbeResult
 from app.schemas.asset import AssetSortField, SortDirection
 from app.services.asset_service import AssetService
 from app.services.auth_service import AuthService
+from app.services.connector_service import ConnectorService
 from app.services.health_service import HealthService
 from app.services.iam_service import IamService
 from app.services.jobs import JobDispatchResult, ScanJobRunner
@@ -497,6 +508,10 @@ class InMemoryStore:
         self.vulnerabilities: dict[UUID, FakeVulnerability] = {}
         self.scans: dict[UUID, FakeScan] = {}
         self.findings: dict[UUID, FakeFinding] = {}
+        self.connectors: dict[UUID, FakeConnectorRecord] = {}
+        self.sync_runs: dict[UUID, FakeSyncRunRecord] = {}
+        self.asset_identifiers: dict[UUID, FakeAssetIdentifierRecord] = {}
+        self.finding_sources: dict[UUID, FakeFindingSourceRecord] = {}
         self.refresh_tokens: dict[str, FakeRefreshToken] = {}
         self.device_sessions: dict[UUID, FakeDeviceSession] = {}
         self.push_tokens: dict[UUID, FakePushToken] = {}
@@ -532,6 +547,596 @@ class InMemoryStore:
         )
         self.domains[domain.id] = domain
         return domain
+
+
+@dataclass
+class FakeConnectorRecord:
+    id: UUID
+    tenant_id: UUID
+    owner_group_id: UUID
+    type: str
+    name: str
+    config: dict[str, Any]
+    credentials_encrypted: str
+    credentials_key_id: str = "primary"
+    status: str = ConnectorStatus.ACTIVE.value
+    schedule: str = "manual"
+    last_success_at: datetime | None = None
+    last_error: str | None = None
+    created_by_user_id: UUID | None = None
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    @property
+    def organization_id(self) -> UUID:
+        return self.tenant_id
+
+    @property
+    def owner_team_id(self) -> UUID:
+        return self.owner_group_id
+
+
+@dataclass
+class FakeSyncRunRecord:
+    id: UUID
+    tenant_id: UUID
+    connector_id: UUID
+    triggered_by_user_id: UUID | None = None
+    status: str = SyncRunStatus.RUNNING.value
+    started_at: datetime | None = field(default_factory=lambda: datetime.now(UTC))
+    finished_at: datetime | None = None
+    cursor: dict[str, Any] | None = None
+    new_count: int = 0
+    updated_count: int = 0
+    closed_count: int = 0
+    failed_count: int = 0
+    error_summary: str | None = None
+    last_payload_sha256: str | None = None
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+@dataclass
+class FakeAssetIdentifierRecord:
+    id: UUID
+    tenant_id: UUID
+    asset_id: UUID
+    kind: str
+    value: str
+    source: str
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+@dataclass
+class FakeFindingSourceRecord:
+    id: UUID
+    tenant_id: UUID
+    finding_id: UUID
+    connector_id: UUID | None
+    source: str
+    source_finding_id: str
+    source_severity: str
+    source_score: float | None
+    first_seen: datetime
+    last_seen: datetime
+    state: str
+    payload_sha256: str
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+class FakeConnectorRepository:
+    def __init__(self, store: InMemoryStore) -> None:
+        self._store = store
+
+    async def create_connector(
+        self,
+        *,
+        tenant_id: UUID,
+        owner_group_id: UUID,
+        connector_type: str,
+        name: str,
+        config: dict[str, Any],
+        credentials_encrypted: str,
+        credentials_key_id: str,
+        schedule: str,
+        created_by_user_id: UUID | None,
+    ) -> FakeConnectorRecord:
+        record = FakeConnectorRecord(
+            id=uuid4(),
+            tenant_id=tenant_id,
+            owner_group_id=owner_group_id,
+            type=connector_type,
+            name=name,
+            config=dict(config),
+            credentials_encrypted=credentials_encrypted,
+            credentials_key_id=credentials_key_id,
+            schedule=schedule,
+            created_by_user_id=created_by_user_id,
+        )
+        self._store.connectors[record.id] = record
+        return record
+
+    async def get_connector_by_id(
+        self,
+        *,
+        tenant_id: UUID,
+        connector_id: UUID,
+    ) -> FakeConnectorRecord | None:
+        item = self._store.connectors.get(connector_id)
+        if item is None or item.tenant_id != tenant_id:
+            return None
+        return item
+
+    async def get_connector_by_name(
+        self,
+        *,
+        tenant_id: UUID,
+        name: str,
+    ) -> FakeConnectorRecord | None:
+        target = name.strip().lower()
+        return next(
+            (
+                item
+                for item in self._store.connectors.values()
+                if item.tenant_id == tenant_id and item.name.strip().lower() == target
+            ),
+            None,
+        )
+
+    async def list_connectors(
+        self,
+        *,
+        tenant_id: UUID,
+        allowed_group_ids: set[UUID] | None = None,
+        connector_type: str | None = None,
+        status_filter: ConnectorStatus | None = None,
+        limit: int = 25,
+        cursor: str | None = None,
+    ) -> tuple[list[FakeConnectorRecord], int, bool]:
+        items = [c for c in self._store.connectors.values() if c.tenant_id == tenant_id]
+        if allowed_group_ids is not None:
+            items = [c for c in items if c.owner_group_id in allowed_group_ids]
+        if connector_type is not None:
+            items = [c for c in items if c.type == connector_type.strip().lower()]
+        if status_filter is not None:
+            items = [c for c in items if c.status == status_filter.value]
+
+        items.sort(key=lambda c: (c.created_at, c.id), reverse=True)
+        total = len(items)
+        if cursor:
+            decoded = decode_cursor(
+                cursor,
+                expected_sort_by="created_at",
+                expected_sort_dir="desc",
+                value_type=datetime,
+            )
+            items = [c for c in items if (c.created_at, c.id) < (decoded.sort_value, decoded.item_id)]
+        has_more = len(items) > limit
+        return items[:limit], total, has_more
+
+    async def list_all_connectors_for_tenant(self, *, tenant_id: UUID) -> list[FakeConnectorRecord]:
+        return [c for c in self._store.connectors.values() if c.tenant_id == tenant_id]
+
+    async def save_connector(self, connector: FakeConnectorRecord) -> FakeConnectorRecord:
+        connector.updated_at = datetime.now(UTC)
+        self._store.connectors[connector.id] = connector
+        return connector
+
+    async def create_sync_run(
+        self,
+        *,
+        tenant_id: UUID,
+        connector_id: UUID,
+        triggered_by_user_id: UUID | None,
+        initial_cursor: dict[str, Any] | None = None,
+    ) -> FakeSyncRunRecord:
+        run = FakeSyncRunRecord(
+            id=uuid4(),
+            tenant_id=tenant_id,
+            connector_id=connector_id,
+            triggered_by_user_id=triggered_by_user_id,
+            cursor=dict(initial_cursor) if initial_cursor else None,
+        )
+        self._store.sync_runs[run.id] = run
+        return run
+
+    async def get_sync_run_by_id(
+        self,
+        *,
+        tenant_id: UUID,
+        connector_id: UUID,
+        run_id: UUID,
+    ) -> FakeSyncRunRecord | None:
+        run = self._store.sync_runs.get(run_id)
+        if run is None or run.tenant_id != tenant_id or run.connector_id != connector_id:
+            return None
+        return run
+
+    async def get_latest_partial_sync_run(
+        self,
+        *,
+        tenant_id: UUID,
+        connector_id: UUID,
+    ) -> FakeSyncRunRecord | None:
+        matches = [
+            r
+            for r in self._store.sync_runs.values()
+            if r.tenant_id == tenant_id
+            and r.connector_id == connector_id
+            and r.status == SyncRunStatus.PARTIAL.value
+            and r.cursor is not None
+        ]
+        matches.sort(key=lambda r: (r.created_at, r.id), reverse=True)
+        return matches[0] if matches else None
+
+    async def get_active_running_sync_run(
+        self,
+        *,
+        tenant_id: UUID,
+        connector_id: UUID,
+    ) -> FakeSyncRunRecord | None:
+        matches = [
+            r
+            for r in self._store.sync_runs.values()
+            if r.tenant_id == tenant_id
+            and r.connector_id == connector_id
+            and r.status == SyncRunStatus.RUNNING.value
+        ]
+        matches.sort(key=lambda r: (r.created_at, r.id), reverse=True)
+        return matches[0] if matches else None
+
+    async def list_sync_runs(
+        self,
+        *,
+        tenant_id: UUID,
+        connector_id: UUID,
+        status_filter: SyncRunStatus | None = None,
+        limit: int = 25,
+        cursor: str | None = None,
+    ) -> tuple[list[FakeSyncRunRecord], int, bool]:
+        items = [
+            r
+            for r in self._store.sync_runs.values()
+            if r.tenant_id == tenant_id and r.connector_id == connector_id
+        ]
+        if status_filter is not None:
+            items = [r for r in items if r.status == status_filter.value]
+        items.sort(key=lambda r: (r.created_at, r.id), reverse=True)
+        total = len(items)
+        if cursor:
+            decoded = decode_cursor(
+                cursor,
+                expected_sort_by="created_at",
+                expected_sort_dir="desc",
+                value_type=datetime,
+            )
+            items = [r for r in items if (r.created_at, r.id) < (decoded.sort_value, decoded.item_id)]
+        has_more = len(items) > limit
+        return items[:limit], total, has_more
+
+    async def save_sync_run(self, run: FakeSyncRunRecord) -> FakeSyncRunRecord:
+        run.updated_at = datetime.now(UTC)
+        self._store.sync_runs[run.id] = run
+        return run
+
+    async def resolve_or_create_asset(
+        self,
+        *,
+        tenant_id: UUID,
+        owner_group_id: UUID,
+        source: str,
+        normalized_asset: NormalizedAsset,
+    ) -> FakeAsset:
+        matched: FakeAsset | None = None
+        if normalized_asset.identifiers:
+            pairs = {(i.kind.value, i.value.strip()) for i in normalized_asset.identifiers if i.value.strip()}
+            for ident in self._store.asset_identifiers.values():
+                if ident.tenant_id == tenant_id and (ident.kind, ident.value) in pairs:
+                    candidate = self._store.assets.get(ident.asset_id)
+                    if candidate is not None and candidate.tenant_id == tenant_id and candidate.deleted_at is None:
+                        matched = candidate
+                        break
+
+        if matched is None:
+            name_lower = normalized_asset.name.strip().lower()
+            host_lower = (normalized_asset.hostname or "").strip().lower()
+            ip_clean = (normalized_asset.ip_address or "").strip()
+            for asset in self._store.assets.values():
+                if asset.tenant_id != tenant_id or asset.deleted_at is not None:
+                    continue
+                if (
+                    asset.name.strip().lower() == name_lower
+                    or (host_lower and (asset.hostname or "").strip().lower() == host_lower)
+                    or (ip_clean and asset.ip == ip_clean)
+                ):
+                    matched = asset
+                    break
+
+        resolved_criticality = (
+            max(1, min(5, int(normalized_asset.criticality)))
+            if normalized_asset.criticality is not None
+            else 3
+        )
+        incoming_tags: dict[str, str] = {"source": f"connector:{source}"}
+        for tag_key, tag_val in normalized_asset.tags:
+            cleaned_key = str(tag_key).strip()[:64]
+            cleaned_val = str(tag_val).strip()[:160]
+            if cleaned_key and cleaned_val:
+                incoming_tags[cleaned_key] = cleaned_val
+
+        if matched is None:
+            matched = FakeAsset(
+                id=uuid4(),
+                tenant_id=tenant_id,
+                owner_group_id=owner_group_id,
+                name=normalized_asset.name.strip()[:160],
+                type=normalized_asset.asset_type.value,
+                environment=normalized_asset.environment.value,
+                ip=normalized_asset.ip_address,
+                hostname=normalized_asset.hostname,
+                criticality=resolved_criticality,
+                tags=incoming_tags,
+            )
+            self._store.assets[matched.id] = matched
+        else:
+            if normalized_asset.hostname and not matched.hostname:
+                matched.hostname = normalized_asset.hostname
+            if normalized_asset.ip_address and not matched.ip:
+                matched.ip = normalized_asset.ip_address
+            if normalized_asset.criticality is not None:
+                matched.criticality = resolved_criticality
+            merged_tags = dict(matched.tags or {})
+            merged_tags.update(incoming_tags)
+            matched.tags = merged_tags
+            matched.updated_at = datetime.now(UTC)
+
+        await self.upsert_asset_identifiers(
+            tenant_id=tenant_id,
+            asset_id=matched.id,
+            source=source,
+            identifiers=normalized_asset.identifiers,
+        )
+        return matched
+
+    async def upsert_asset_identifiers(
+        self,
+        *,
+        tenant_id: UUID,
+        asset_id: UUID,
+        source: str,
+        identifiers: tuple[NormalizedAssetIdentifier, ...] | list[NormalizedAssetIdentifier],
+    ) -> list[FakeAssetIdentifierRecord]:
+        saved: list[FakeAssetIdentifierRecord] = []
+        for ident in identifiers:
+            val = ident.value.strip()
+            if not val:
+                continue
+            existing = next(
+                (
+                    row
+                    for row in self._store.asset_identifiers.values()
+                    if row.tenant_id == tenant_id
+                    and row.kind == ident.kind.value
+                    and row.value == val
+                    and row.source == source
+                ),
+                None,
+            )
+            if existing is not None:
+                existing.asset_id = asset_id
+                existing.updated_at = datetime.now(UTC)
+                saved.append(existing)
+            else:
+                row = FakeAssetIdentifierRecord(
+                    id=uuid4(),
+                    tenant_id=tenant_id,
+                    asset_id=asset_id,
+                    kind=ident.kind.value,
+                    value=val,
+                    source=source,
+                )
+                self._store.asset_identifiers[row.id] = row
+                saved.append(row)
+        return saved
+
+    async def upsert_normalized_finding(
+        self,
+        *,
+        tenant_id: UUID,
+        connector_id: UUID,
+        source: str,
+        asset: FakeAsset,
+        normalized: NormalizedFinding,
+    ) -> str:
+        if normalized.plugin_id and normalized.plugin_id.strip():
+            ext_vuln = f"{source}:plugin:{normalized.plugin_id.strip()}"[:160]
+        elif normalized.cve_id and normalized.cve_id.strip():
+            ext_vuln = normalized.cve_id.strip().upper()[:160]
+        else:
+            ext_vuln = f"{source}:{normalized.source_finding_id}"[:160]
+
+        references: list[str] = []
+        for raw_cve in (*normalized.cve_list, *((normalized.cve_id,) if normalized.cve_id else ())):
+            cleaned_cve = raw_cve.strip().upper()
+            if cleaned_cve and cleaned_cve not in references:
+                references.append(cleaned_cve)
+        if normalized.plugin_id and normalized.plugin_id.strip():
+            plugin_ref = f"{source}:plugin:{normalized.plugin_id.strip()}"
+            if plugin_ref not in references:
+                references.append(plugin_ref)
+        if normalized.vpr_score is not None:
+            vpr_ref = f"vpr:{normalized.vpr_score:.1f}"
+            if vpr_ref not in references:
+                references.append(vpr_ref)
+        for extra_ref in normalized.extra_references:
+            cleaned_extra = str(extra_ref).strip()[:160]
+            if cleaned_extra and cleaned_extra not in references:
+                references.append(cleaned_extra)
+
+        vuln = next(
+            (
+                v
+                for v in self._store.vulnerabilities.values()
+                if v.tenant_id == tenant_id and v.external_id == ext_vuln
+            ),
+            None,
+        )
+        if vuln is None:
+            vuln = FakeVulnerability(
+                id=uuid4(),
+                tenant_id=tenant_id,
+                external_id=ext_vuln,
+                title=normalized.title,
+                severity=normalized.severity.value,
+                description=normalized.description,
+                cvss_score=normalized.cvss_score,
+                remediation=normalized.remediation,
+                references=references,
+            )
+            self._store.vulnerabilities[vuln.id] = vuln
+        else:
+            vuln.title = normalized.title
+            vuln.severity = normalized.severity.value
+            if normalized.description:
+                vuln.description = normalized.description
+            if normalized.cvss_score is not None:
+                vuln.cvss_score = normalized.cvss_score
+            if normalized.remediation:
+                vuln.remediation = normalized.remediation
+            if references:
+                vuln.references = list(dict.fromkeys([*(vuln.references or []), *references]))
+            vuln.updated_at = datetime.now(UTC)
+
+        finding = next(
+            (
+                f
+                for f in self._store.findings.values()
+                if f.tenant_id == tenant_id
+                and f.asset_id == asset.id
+                and f.vulnerability_id == vuln.id
+                and f.scanner == source[:32]
+            ),
+            None,
+        )
+        if normalized.state in (FindingSourceState.FIXED, FindingSourceState.CLOSED):
+            target_status = FindingStatus.FIXED.value
+        elif normalized.state == FindingSourceState.SUPPRESSED:
+            target_status = FindingStatus.ACCEPTED_RISK.value
+        elif normalized.state == FindingSourceState.REOPENED:
+            target_status = FindingStatus.REOPENED.value
+        else:
+            target_status = FindingStatus.OPEN.value
+
+        if finding is None:
+            finding = FakeFinding(
+                id=uuid4(),
+                tenant_id=tenant_id,
+                asset_id=asset.id,
+                vulnerability_id=vuln.id,
+                scanner=source[:32],
+                status=target_status,
+                severity=normalized.severity.value,
+                port=normalized.port,
+                protocol=normalized.protocol,
+                location=normalized.location,
+                evidence=normalized.evidence,
+                first_seen_at=normalized.first_seen,
+                last_seen_at=normalized.last_seen,
+                last_scan_id=None,
+                reopened_count=1 if target_status == FindingStatus.REOPENED.value else 0,
+            )
+            self._store.findings[finding.id] = finding
+            outcome = "closed" if target_status == FindingStatus.FIXED.value else "new"
+        else:
+            if target_status == FindingStatus.FIXED.value:
+                finding.status = FindingStatus.FIXED.value
+                outcome = "closed"
+            elif target_status == FindingStatus.ACCEPTED_RISK.value:
+                finding.status = FindingStatus.ACCEPTED_RISK.value
+                outcome = "updated"
+            elif target_status == FindingStatus.REOPENED.value:
+                if finding.status != FindingStatus.REOPENED.value:
+                    finding.reopened_count += 1
+                finding.status = FindingStatus.REOPENED.value
+                outcome = "updated"
+            elif finding.status == FindingStatus.FIXED.value:
+                finding.status = FindingStatus.REOPENED.value
+                finding.reopened_count += 1
+                outcome = "updated"
+            else:
+                outcome = "updated"
+            finding.severity = normalized.severity.value
+            finding.last_seen_at = max(finding.last_seen_at, normalized.last_seen)
+            if normalized.evidence:
+                finding.evidence = normalized.evidence
+            finding.updated_at = datetime.now(UTC)
+
+        existing_source = next(
+            (
+                fs
+                for fs in self._store.finding_sources.values()
+                if fs.tenant_id == tenant_id
+                and fs.source == source
+                and fs.source_finding_id == normalized.source_finding_id
+            ),
+            None,
+        )
+        if existing_source is None:
+            fs = FakeFindingSourceRecord(
+                id=uuid4(),
+                tenant_id=tenant_id,
+                finding_id=finding.id,
+                connector_id=connector_id,
+                source=source,
+                source_finding_id=normalized.source_finding_id,
+                source_severity=normalized.source_severity,
+                source_score=normalized.source_score,
+                first_seen=normalized.first_seen,
+                last_seen=normalized.last_seen,
+                state=normalized.state.value,
+                payload_sha256=normalized.payload_sha256,
+            )
+            self._store.finding_sources[fs.id] = fs
+        else:
+            existing_source.finding_id = finding.id
+            existing_source.connector_id = connector_id
+            existing_source.source_severity = normalized.source_severity
+            existing_source.source_score = normalized.source_score
+            existing_source.last_seen = max(existing_source.last_seen, normalized.last_seen)
+            existing_source.state = normalized.state.value
+            existing_source.payload_sha256 = normalized.payload_sha256
+            existing_source.updated_at = datetime.now(UTC)
+
+        return outcome
+
+    async def close_finding_sources(
+        self,
+        *,
+        tenant_id: UUID,
+        source: str,
+        source_finding_ids: Any,
+    ) -> int:
+        ids = {str(item).strip() for item in source_finding_ids if str(item).strip()}
+        now = datetime.now(UTC)
+        closed = 0
+        for row in self._store.finding_sources.values():
+            if (
+                row.tenant_id == tenant_id
+                and row.source == source
+                and row.source_finding_id in ids
+                and row.state != FindingSourceState.CLOSED.value
+            ):
+                row.state = FindingSourceState.CLOSED.value
+                row.last_seen = now
+                row.updated_at = now
+                finding = self._store.findings.get(row.finding_id)
+                if finding is not None and finding.tenant_id == tenant_id:
+                    finding.status = FindingStatus.FIXED.value
+                    finding.updated_at = now
+                closed += 1
+        return closed
 
 
 class FakeAuditRepository:
@@ -2247,6 +2852,18 @@ def app(
         audit_repo=audit_repo,  # type: ignore[arg-type]
     )
     application.dependency_overrides[get_scan_service] = lambda: scan_service
+    def _make_connector_service() -> ConnectorService:
+        return ConnectorService(
+            connector_repo=FakeConnectorRepository(store),  # type: ignore[arg-type]
+            iam_repo=iam_repo,  # type: ignore[arg-type]
+            audit_repo=audit_repo,  # type: ignore[arg-type]
+            encryption_service=CredentialEncryptionService.from_settings(test_settings),
+            time_budget_seconds=test_settings.connector_time_budget_seconds,
+        )
+
+    application.dependency_overrides[get_connector_service] = _make_connector_service
+    application.dependency_overrides[get_webhook_connector_service] = _make_connector_service
+    application.dependency_overrides[get_webhook_db_session] = _fake_db_session
     return application
 
 

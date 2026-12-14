@@ -5,6 +5,7 @@ export type AppRouteId =
   | 'executive'
   | 'assets'
   | 'scans'
+  | 'connectors'
   | 'users-teams'
   | 'audit-logs'
   | 'access-control'
@@ -86,19 +87,55 @@ export interface ScopedResourceContext {
 
 export interface UserSummary {
   id: string;
+  tenant_id?: string;
   organization_id: string;
   email: string;
   full_name: string;
   role: Role;
   team_ids: string[];
+  domain_ids?: string[];
+  group_ids?: string[];
   mfa_enabled: boolean;
+  mfa_enrollment_required?: boolean;
+  must_change_password?: boolean;
   is_active: boolean;
   auth_provider: 'local' | 'oidc';
   last_login_at: string | null;
 }
 
+export interface SessionTenantSummary {
+  id: string;
+  name: string;
+  slug: string;
+  is_active: boolean;
+}
+
+export interface AuthSessionResponse {
+  authenticated: true;
+  user: UserSummary;
+  tenant: SessionTenantSummary;
+  role: Role;
+  roles: Role[];
+  domain_roles: Record<string, Role>;
+  group_roles: Record<string, Role>;
+  mfa_enabled: boolean;
+  mfa_enrollment_required: boolean;
+  must_change_password: boolean;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  refresh_token?: string | null;
+  session_id?: string | null;
+  token_type: 'bearer';
+  expires_in: number;
+  user: UserSummary;
+}
+
 export interface LoginResponse {
   mfa_required: boolean;
+  mfa_enrollment_required?: boolean;
+  must_change_password?: boolean;
   mfa_challenge_token: string | null;
   access_token: string | null;
   token_type: 'bearer';
@@ -255,3 +292,83 @@ export interface IngestedFindingSummary {
   last_scan_id: string | null;
   reopened_count: number;
 }
+
+export type ConnectorStatus = 'active' | 'disabled' | 'error';
+
+export type SyncRunStatus = 'queued' | 'running' | 'partial' | 'completed' | 'failed';
+
+export type ConnectorSchedule = 'manual' | 'hourly' | 'every_6h' | 'every_12h' | 'daily' | 'weekly';
+
+export interface ConnectorDescriptor {
+  type: string;
+  display_name: string;
+  description: string;
+  allowed_hosts: string[];
+  required_credential_fields: string[];
+  optional_config_fields: string[];
+  read_only_guidance: string;
+  implemented: boolean;
+}
+
+export interface ConnectorRecord {
+  id: string;
+  tenant_id: string;
+  owner_group_id: string;
+  type: string;
+  name: string;
+  config: Record<string, unknown>;
+  has_credentials: boolean;
+  credentials_key_id: string;
+  status: ConnectorStatus;
+  schedule: ConnectorSchedule;
+  last_success_at: string | null;
+  last_error: string | null;
+  created_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConnectorFormValues {
+  type: string;
+  name: string;
+  owner_group_id: string;
+  schedule: ConnectorSchedule;
+  api_token: string;
+  access_key: string;
+  secret_key: string;
+  external_id: string;
+  webhook_secret: string;
+  entra_tenant_id: string;
+  entra_client_id: string;
+  entra_client_secret: string;
+  configJson: string;
+}
+
+export interface ConnectorTestResult {
+  connector_id: string;
+  ok: boolean;
+  message: string;
+  checked_host: string | null;
+  latency_ms: number;
+  tested_at: string;
+}
+
+export interface SyncRunRecord {
+  id: string;
+  tenant_id: string;
+  connector_id: string;
+  triggered_by_user_id: string | null;
+  status: SyncRunStatus;
+  started_at: string | null;
+  finished_at: string | null;
+  cursor: Record<string, unknown> | null;
+  new_count: number;
+  updated_count: number;
+  closed_count: number;
+  failed_count: number;
+  error_summary: string | null;
+  last_payload_sha256: string | null;
+  created_at: string;
+  updated_at: string;
+}
+

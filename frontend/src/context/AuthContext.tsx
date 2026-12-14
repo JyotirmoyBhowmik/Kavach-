@@ -22,12 +22,22 @@ import {
   ingestParsedScan,
   validateScanFileInput,
 } from '../lib/scanDomain';
+import {
+  buildConnectorMutationPayload,
+  canManageConnectors,
+  DEFAULT_CONNECTOR_DESCRIPTORS,
+  validateConnectorForm,
+} from '../lib/connectorDomain';
 import type { DemoAccountSeed } from '../lib/demoFixtures';
 import type {
   AssetEnvironment,
   AssetFormValues,
   AssetRecord,
   AuditLogEntry,
+  ConnectorDescriptor,
+  ConnectorFormValues,
+  ConnectorRecord,
+  ConnectorTestResult,
   CsvImportResult,
   IngestedFindingSummary,
   LoginResponse,
@@ -37,6 +47,7 @@ import type {
   ScanRecord,
   ScanType,
   SessionTenantSummary,
+  SyncRunRecord,
   TeamRecord,
   UserSummary,
 } from '../types/api';
@@ -69,6 +80,9 @@ interface AuthContextValue {
   assets: AssetRecord[];
   scans: ScanRecord[];
   findings: IngestedFindingSummary[];
+  connectors: ConnectorRecord[];
+  connectorDescriptors: readonly ConnectorDescriptor[];
+  syncRuns: SyncRunRecord[];
   auditLogs: AuditLogEntry[];
   demoAccounts: readonly DemoAccountSeed[];
   login: (email: string, password: string) => Promise<{ mfaRequired: boolean }>;
@@ -103,6 +117,16 @@ interface AuthContextValue {
     },
     onProgress?: (progress: { percent: number; stage: string }) => void,
   ) => Promise<ScanRecord>;
+  refreshConnectors: () => Promise<void>;
+  loadConnectorRuns: (connectorId: string) => Promise<SyncRunRecord[]>;
+  createConnector: (values: ConnectorFormValues) => Promise<ConnectorRecord>;
+  updateConnector: (connectorId: string, values: ConnectorFormValues) => Promise<ConnectorRecord>;
+  testConnector: (connectorId: string) => Promise<ConnectorTestResult>;
+  toggleConnectorStatus: (connectorId: string, disable: boolean) => Promise<ConnectorRecord>;
+  triggerConnectorSync: (
+    connectorId: string,
+    options?: { resumeRunId?: string; sources?: string[] },
+  ) => Promise<SyncRunRecord>;
   recordPermissionDenial: (routeId: string, requiredRoles: readonly Role[]) => void;
 }
 
@@ -135,11 +159,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [scans, setScans] = useState<ScanRecord[]>([]);
   const [findings, setFindings] = useState<IngestedFindingSummary[]>([]);
+  const [connectors, setConnectors] = useState<ConnectorRecord[]>([]);
+  const [connectorDescriptors, setConnectorDescriptors] = useState<readonly ConnectorDescriptor[]>(
+    DEFAULT_CONNECTOR_DESCRIPTORS,
+  );
+  const [syncRuns, setSyncRuns] = useState<SyncRunRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [demoAccounts, setDemoAccounts] = useState<readonly DemoAccountSeed[]>([]);
   const [failedAttempts, setFailedAttempts] = useState<Record<string, number>>({});
   const [usedRecoveryCodes, setUsedRecoveryCodes] = useState<string[]>([]);
   const demoConfigRef = useRef<DemoRuntimeConfig | null>(null);
+  const demoConnectorCredsRef = useRef<Record<string, Record<string, string>>>({});
 
   const apiClient = useMemo(
     () =>
@@ -208,6 +238,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAssets(mod.DEMO_ASSETS);
       setScans(mod.DEMO_SCANS);
       setFindings(mod.DEMO_FINDINGS);
+      setConnectors(mod.DEMO_CONNECTORS);
+      setSyncRuns(mod.DEMO_SYNC_RUNS);
       setAuditLogs(mod.DEMO_AUDIT_LOGS);
       setDemoAccounts(mod.DEMO_ACCOUNTS);
     });
@@ -1199,6 +1231,462 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [apiClient, appendAudit, assets, findings, user],
   );
 
+  const refreshConnectors = useCallback(async (): Promise<void> => {
+    if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
+      return;
+    }
+    const [listResp, typesResp] = await Promise.all([
+      apiClient.requestJson<{ items: ConnectorRecord[] }>('/api/v1/connectors?limit=100'),
+      apiClient
+        .requestJson<ConnectorDescriptor[]>('/api/v1/connectors/types')
+        .catch(() => [...DEFAULT_CONNECTOR_DESCRIPTORS]),
+    ]);
+    setConnectors(listResp.items);
+    if (typesResp.length > 0) {
+      setConnectorDescriptors(typesResp);
+    }
+    if (teams.length === 0) {
+      void apiClient
+        .requestJson<{ items?: TeamRecord[] } | TeamRecord[]>('/api/v1/teams')
+        .then((res) => {
+          const teamItems = Array.isArray(res) ? res : (res?.items ?? []);
+          if (teamItems.length > 0) {
+            setTeams(teamItems);
+          }
+        })
+        .catch(() => undefined);
+    }
+  }, [apiBase, apiClient, teams.length]);
+
+  const loadConnectorRuns = useCallback(
+    async (connectorId: string): Promise<SyncRunRecord[]> => {
+      if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
+        return syncRuns.filter((run) => run.connector_id === connectorId);
+      }
+      const resp = await apiClient.requestJson<{ items: SyncRunRecord[] }>(
+        `/api/v1/connectors/${connectorId}/runs?limit=50`,
+      );
+      setSyncRuns((prev) => [
+        ...resp.items,
+        ...prev.filter((item) => item.connector_id !== connectorId),
+      ]);
+      return resp.items;
+    },
+    [apiBase, apiClient, syncRuns],
+  );
+
+  const createConnector = useCallback(
+    async (values: ConnectorFormValues): Promise<ConnectorRecord> => {
+      const payload = buildConnectorMutationPayload(values, false);
+
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const created = await apiClient.requestJson<ConnectorRecord>('/api/v1/connectors', {
+          method: 'POST',
+          json: payload,
+        });
+        setConnectors((prev) => [created, ...prev]);
+        return created;
+      }
+
+      if (!user || !canManageConnectors(user.role)) {
+        throw new Error('Only administrators can create connectors.');
+      }
+      const errors = validateConnectorForm(values, connectors, null);
+      const firstErr = Object.values(errors)[0];
+      if (firstErr) {
+        throw new Error(firstErr);
+      }
+
+      const now = new Date().toISOString();
+      const id =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `conn-${Date.now().toString(36)}`;
+
+      const created: ConnectorRecord = {
+        id,
+        tenant_id: user.organization_id,
+        owner_group_id: payload.owner_group_id,
+        type: payload.type ?? 'fake',
+        name: payload.name,
+        config: payload.config,
+        has_credentials: true,
+        credentials_key_id: 'k-2026-q4',
+        status: 'active',
+        schedule: payload.schedule,
+        last_success_at: null,
+        last_error: null,
+        created_by_user_id: user.id,
+        created_at: now,
+        updated_at: now,
+      };
+      if (payload.credentials) {
+        demoConnectorCredsRef.current[id] = payload.credentials;
+      }
+      setConnectors((prev) => [created, ...prev]);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'connector.created',
+        target_type: 'connector',
+        target_id: created.id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          connector_type: created.type,
+          name: created.name,
+          schedule: created.schedule,
+          credentials_key_id: created.credentials_key_id,
+        },
+      });
+      return created;
+    },
+    [apiClient, appendAudit, connectors, user],
+  );
+
+  const updateConnector = useCallback(
+    async (connectorId: string, values: ConnectorFormValues): Promise<ConnectorRecord> => {
+      const payload = buildConnectorMutationPayload(values, true);
+
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<ConnectorRecord>(
+          `/api/v1/connectors/${connectorId}`,
+          {
+            method: 'PATCH',
+            json: payload,
+          },
+        );
+        setConnectors((prev) => prev.map((item) => (item.id === connectorId ? updated : item)));
+        return updated;
+      }
+
+      if (!user || !canManageConnectors(user.role)) {
+        throw new Error('Only administrators can edit connectors.');
+      }
+      const existing = connectors.find((item) => item.id === connectorId);
+      if (!existing) {
+        throw new Error('Connector not found.');
+      }
+      const errors = validateConnectorForm(values, connectors, connectorId);
+      const firstErr = Object.values(errors)[0];
+      if (firstErr) {
+        throw new Error(firstErr);
+      }
+
+      if (payload.credentials) {
+        demoConnectorCredsRef.current[connectorId] = payload.credentials;
+      }
+      const updated: ConnectorRecord = {
+        ...existing,
+        name: payload.name,
+        owner_group_id: payload.owner_group_id,
+        schedule: payload.schedule,
+        config: payload.config,
+        credentials_key_id: payload.credentials ? 'k-2026-q4' : existing.credentials_key_id,
+        updated_at: new Date().toISOString(),
+      };
+      setConnectors((prev) => prev.map((item) => (item.id === connectorId ? updated : item)));
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'connector.updated',
+        target_type: 'connector',
+        target_id: updated.id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          name: updated.name,
+          schedule: updated.schedule,
+          credentials_replaced: Boolean(payload.credentials),
+        },
+      });
+      return updated;
+    },
+    [apiClient, appendAudit, connectors, user],
+  );
+
+  const testConnector = useCallback(
+    async (connectorId: string): Promise<ConnectorTestResult> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const result = await apiClient.requestJson<ConnectorTestResult>(
+          `/api/v1/connectors/${connectorId}/test`,
+          { method: 'POST' },
+        );
+        await refreshConnectors().catch(() => undefined);
+        return result;
+      }
+
+      if (!user || !canManageConnectors(user.role)) {
+        throw new Error('Only administrators can test connectors.');
+      }
+      const existing = connectors.find((item) => item.id === connectorId);
+      if (!existing) {
+        throw new Error('Connector not found.');
+      }
+      const savedCreds = demoConnectorCredsRef.current[connectorId];
+      const isTenable = existing.type === 'tenable';
+      const isMicrosoftDefender = existing.type === 'microsoft_defender';
+      let ok = true;
+      let checkedHost = 'fake.connector.invalid';
+      let message = 'Read-only credentials validated successfully.';
+      if (isMicrosoftDefender) {
+        checkedHost = 'management.azure.com, api.security.microsoft.com';
+        const secret = savedCreds?.client_secret ?? 'demo_entra_secret';
+        ok = Boolean(secret) && !secret.toLowerCase().startsWith('invalid');
+        message = ok
+          ? 'Microsoft Entra ID client credentials verified for Defender for Cloud (ARM/ARG) and Defender Vulnerability Management.'
+          : 'Microsoft Entra ID token acquisition failed (HTTP 401: invalid_client).';
+      } else if (isTenable) {
+        checkedHost = 'cloud.tenable.com';
+        const ak = savedCreds?.access_key ?? 'demo_access_key';
+        const sk = savedCreds?.secret_key ?? 'demo_secret_key';
+        ok =
+          Boolean(ak && sk) &&
+          !ak.toLowerCase().startsWith('invalid') &&
+          !sk.toLowerCase().startsWith('invalid');
+        message = ok
+          ? 'Tenable.io X-ApiKeys validated via GET /server/status.'
+          : 'Tenable.io rejected the supplied API key pair (HTTP 401).';
+      } else {
+        const token = savedCreds?.api_token ?? 'ro_demo_valid';
+        ok = !token.toLowerCase().startsWith('invalid') && !token.toLowerCase().startsWith('write_');
+        message = ok
+          ? 'Read-only credentials validated successfully.'
+          : 'Remote authentication rejected the supplied API token.';
+      }
+      const now = new Date().toISOString();
+      const result: ConnectorTestResult = {
+        connector_id: connectorId,
+        ok,
+        message,
+        checked_host: checkedHost,
+        latency_ms: ok ? 18 : 24,
+        tested_at: now,
+      };
+      setConnectors((prev) =>
+        prev.map((item) =>
+          item.id === connectorId
+            ? {
+                ...item,
+                status: ok
+                  ? item.status === 'error'
+                    ? 'active'
+                    : item.status
+                  : item.status === 'disabled'
+                    ? 'disabled'
+                    : 'error',
+                last_error: ok ? null : result.message,
+                updated_at: now,
+              }
+            : item,
+        ),
+      );
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'connector.tested',
+        target_type: 'connector',
+        target_id: connectorId,
+        ip_address: '127.0.0.1',
+        outcome: ok ? 'success' : 'failure',
+        details: { ok, latency_ms: result.latency_ms, checked_host: result.checked_host },
+      });
+      return result;
+    },
+    [apiClient, appendAudit, connectors, refreshConnectors, user],
+  );
+
+  const toggleConnectorStatus = useCallback(
+    async (connectorId: string, disable: boolean): Promise<ConnectorRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<ConnectorRecord>(
+          `/api/v1/connectors/${connectorId}/${disable ? 'disable' : 'enable'}`,
+          { method: 'POST' },
+        );
+        setConnectors((prev) => prev.map((item) => (item.id === connectorId ? updated : item)));
+        return updated;
+      }
+
+      if (!user || !canManageConnectors(user.role)) {
+        throw new Error('Only administrators can change connector status.');
+      }
+      const existing = connectors.find((item) => item.id === connectorId);
+      if (!existing) {
+        throw new Error('Connector not found.');
+      }
+      const now = new Date().toISOString();
+      const updated: ConnectorRecord = {
+        ...existing,
+        status: disable ? 'disabled' : 'active',
+        last_error: disable ? existing.last_error : null,
+        updated_at: now,
+      };
+      setConnectors((prev) => prev.map((item) => (item.id === connectorId ? updated : item)));
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: disable ? 'connector.disabled' : 'connector.enabled',
+        target_type: 'connector',
+        target_id: connectorId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { status: updated.status },
+      });
+      return updated;
+    },
+    [apiClient, appendAudit, connectors, user],
+  );
+
+  const triggerConnectorSync = useCallback(
+    async (
+      connectorId: string,
+      options?: { resumeRunId?: string; sources?: string[] },
+    ): Promise<SyncRunRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const body: Record<string, unknown> = {};
+        if (options?.resumeRunId) {
+          body.resume_run_id = options.resumeRunId;
+        }
+        if (options?.sources && options.sources.length > 0) {
+          body.sources = options.sources;
+        }
+        const run = await apiClient.requestJson<SyncRunRecord>(
+          `/api/v1/connectors/${connectorId}/runs`,
+          {
+            method: 'POST',
+            json: body,
+          },
+        );
+        setSyncRuns((prev) => {
+          const exists = prev.some((item) => item.id === run.id);
+          return exists ? prev.map((item) => (item.id === run.id ? run : item)) : [run, ...prev];
+        });
+        await refreshConnectors().catch(() => undefined);
+        return run;
+      }
+
+      if (!user || !canManageConnectors(user.role)) {
+        throw new Error('Only administrators can trigger connector sync runs.');
+      }
+      const existing = connectors.find((item) => item.id === connectorId);
+      if (!existing) {
+        throw new Error('Connector not found.');
+      }
+      if (existing.status === 'disabled') {
+        throw new Error('Cannot run a disabled connector. Enable it first.');
+      }
+
+      const now = new Date().toISOString();
+      const pageSize = Number(existing.config.page_size ?? 2) || 2;
+      const totalPages = Number(existing.config.total_pages ?? 2) || 2;
+
+      if (options?.resumeRunId) {
+        const prevRun = syncRuns.find(
+          (item) => item.id === options.resumeRunId && item.connector_id === connectorId,
+        );
+        if (!prevRun) {
+          throw new Error('Sync run to resume was not found.');
+        }
+        const completedRun: SyncRunRecord = {
+          ...prevRun,
+          status: 'completed',
+          finished_at: now,
+          cursor: null,
+          new_count: prevRun.new_count + pageSize,
+          updated_count: prevRun.updated_count + 1,
+          error_summary: null,
+          updated_at: now,
+        };
+        setSyncRuns((prev) =>
+          prev.map((item) => (item.id === completedRun.id ? completedRun : item)),
+        );
+        setConnectors((prev) =>
+          prev.map((item) =>
+            item.id === connectorId
+              ? { ...item, status: 'active', last_success_at: now, last_error: null, updated_at: now }
+              : item,
+          ),
+        );
+        appendAudit({
+          organization_id: user.organization_id,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          action: 'connector.sync_resumed',
+          target_type: 'connector',
+          target_id: connectorId,
+          ip_address: '127.0.0.1',
+          outcome: 'success',
+          details: {
+            sync_run_id: completedRun.id,
+            status: completedRun.status,
+            new_count: completedRun.new_count,
+            updated_count: completedRun.updated_count,
+          },
+        });
+        return completedRun;
+      }
+
+      const shouldInterrupt = Boolean(existing.config.interrupt_after_pages) && totalPages > 1;
+      const runId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `run-${Date.now().toString(36)}`;
+      const newRun: SyncRunRecord = {
+        id: runId,
+        tenant_id: user.organization_id,
+        connector_id: connectorId,
+        triggered_by_user_id: user.id,
+        status: shouldInterrupt ? 'partial' : 'completed',
+        started_at: now,
+        finished_at: shouldInterrupt ? null : now,
+        cursor: shouldInterrupt ? { next_page: 2, total_pages: totalPages } : null,
+        new_count: shouldInterrupt ? pageSize : pageSize * totalPages,
+        updated_count: shouldInterrupt ? 0 : 1,
+        closed_count: shouldInterrupt ? 0 : 1,
+        failed_count: 0,
+        error_summary: shouldInterrupt
+          ? 'Checkpoint saved before invocation limit; resume to ingest remaining pages.'
+          : null,
+        last_payload_sha256: 'a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0',
+        created_at: now,
+        updated_at: now,
+      };
+      setSyncRuns((prev) => [newRun, ...prev]);
+      if (!shouldInterrupt) {
+        setConnectors((prev) =>
+          prev.map((item) =>
+            item.id === connectorId
+              ? { ...item, status: 'active', last_success_at: now, last_error: null, updated_at: now }
+              : item,
+          ),
+        );
+      }
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'connector.sync_run',
+        target_type: 'connector',
+        target_id: connectorId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          sync_run_id: newRun.id,
+          status: newRun.status,
+          new_count: newRun.new_count,
+          updated_count: newRun.updated_count,
+          closed_count: newRun.closed_count,
+        },
+      });
+      return newRun;
+    },
+    [apiClient, appendAudit, connectors, refreshConnectors, syncRuns, user],
+  );
+
   const recordPermissionDenial = useCallback(
     (routeId: string, requiredRoles: readonly Role[]) => {
       if (!user) return;
@@ -1231,6 +1719,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       assets,
       scans,
       findings,
+      connectors,
+      connectorDescriptors,
+      syncRuns,
       auditLogs,
       demoAccounts,
       login,
@@ -1248,6 +1739,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       softDeleteAsset,
       importAssetsCsv,
       uploadAndIngestScan,
+      refreshConnectors,
+      loadConnectorRuns,
+      createConnector,
+      updateConnector,
+      testConnector,
+      toggleConnectorStatus,
+      triggerConnectorSync,
       recordPermissionDenial,
     }),
     [
@@ -1257,23 +1755,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authMode,
       cancelMfa,
       confirmMfaEnrollment,
+      connectorDescriptors,
+      connectors,
       createAsset,
+      createConnector,
       createUser,
       demoAccounts,
       enrollMfa,
       findings,
       importAssetsCsv,
       isBootstrapping,
+      loadConnectorRuns,
       login,
       logout,
       pendingMfa,
       recordPermissionDenial,
       refreshAccessToken,
+      refreshConnectors,
       scans,
       softDeleteAsset,
+      syncRuns,
       teams,
       tenant,
+      testConnector,
+      toggleConnectorStatus,
+      triggerConnectorSync,
       updateAsset,
+      updateConnector,
       updateUserRole,
       updateUserStatus,
       uploadAndIngestScan,

@@ -29,6 +29,10 @@ OPENAPI_TAGS: list[dict[str, str]] = [
     {"name": "iam", "description": "Tenant-scoped users, roles, teams, and immutable audit logs."},
     {"name": "assets", "description": "Technical asset inventory, search, bulk operations, and CSV import."},
     {"name": "scans", "description": "In-memory vulnerability scan ingestion and finding deduplication."},
+    {
+        "name": "connectors",
+        "description": "Tenant-scoped external connectors with encrypted write-only credentials and resumable sync runs.",
+    },
 ]
 
 _NON_ALNUM_RE = re.compile(r"[^a-zA-Z0-9]+")

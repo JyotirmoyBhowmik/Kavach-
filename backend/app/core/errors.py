@@ -40,6 +40,11 @@ class ErrorCode(StrEnum):
     CSV_ROW_LIMIT_EXCEEDED = "CSV_ROW_LIMIT_EXCEEDED"
     SCAN_FILE_TOO_LARGE = "SCAN_FILE_TOO_LARGE"
     SCAN_PAYLOAD_UNAVAILABLE = "SCAN_PAYLOAD_UNAVAILABLE"
+    CONNECTOR_AUTH_FAILED = "CONNECTOR_AUTH_FAILED"
+    CONNECTOR_HOST_NOT_ALLOWED = "CONNECTOR_HOST_NOT_ALLOWED"
+    CONNECTOR_SYNC_FAILED = "CONNECTOR_SYNC_FAILED"
+    UNSUPPORTED_CONNECTOR_TYPE = "UNSUPPORTED_CONNECTOR_TYPE"
+    ENCRYPTION_ERROR = "ENCRYPTION_ERROR"
     SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
     INTERNAL_SERVER_ERROR = "INTERNAL_SERVER_ERROR"
 
@@ -211,6 +216,41 @@ class ServiceUnavailableError(KavachError):
             code=ErrorCode.SERVICE_UNAVAILABLE,
             message=message,
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            details=details,
+        )
+
+
+class EncryptionError(KavachError):
+    def __init__(self, message: str = "Connector credential encryption operation failed.") -> None:
+        super().__init__(
+            code=ErrorCode.ENCRYPTION_ERROR,
+            message=message,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
+class ConnectorHostNotAllowedError(KavachError):
+    def __init__(self, message: str = "Outbound request target is not on the vendor allowlist.") -> None:
+        super().__init__(
+            code=ErrorCode.CONNECTOR_HOST_NOT_ALLOWED,
+            message=message,
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class ConnectorError(KavachError):
+    def __init__(
+        self,
+        message: str = "Connector operation failed.",
+        *,
+        code: ErrorCode = ErrorCode.CONNECTOR_SYNC_FAILED,
+        status_code: int = status.HTTP_502_BAD_GATEWAY,
+        details: list[dict[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(
+            code=code,
+            message=message,
+            status_code=status_code,
             details=details,
         )
 

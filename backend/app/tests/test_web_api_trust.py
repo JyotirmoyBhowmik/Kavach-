@@ -437,6 +437,7 @@ def test_cors_and_frontend_url_validation_rejects_wildcards_and_insecure_product
             {
                 "APP_ENV": "production",
                 "SECRET_KEY": "a" * 48,
+                "ENCRYPTION_KEY": "k1:" + "b" * 48,
                 "DATABASE_URL": "postgresql://kavach_app:secret@ep.neon.tech/neondb?sslmode=require",
                 "REDIS_URL": "rediss://default:secret@example.upstash.io:6379",
                 "CORS_ORIGINS": "http://kavach.jyotirmoyb.com",

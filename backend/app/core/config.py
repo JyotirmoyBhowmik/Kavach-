@@ -28,6 +28,7 @@ ASYNCPG_ALLOWED_QUERY_PARAMS: frozenset[str] = frozenset(
 
 PRODUCTION_REQUIRED_ENV_VARS: tuple[str, ...] = (
     "SECRET_KEY",
+    "ENCRYPTION_KEY",
     "DATABASE_URL",
     "REDIS_URL",
     "CORS_ORIGINS",
@@ -171,6 +172,12 @@ def validate_production_env(env: Mapping[str, str] | None = None) -> None:
     if secret_key and len(secret_key) < 32:
         invalid.append("SECRET_KEY must be at least 32 characters")
 
+    encryption_key = source.get("ENCRYPTION_KEY", "").strip()
+    if encryption_key:
+        secret_part = encryption_key.split(":", 1)[1].strip() if ":" in encryption_key else encryption_key
+        if len(secret_part) < 32:
+            invalid.append("ENCRYPTION_KEY secret must be at least 32 characters")
+
     cors_raw = source.get("CORS_ORIGINS", "").strip()
     if cors_raw:
         try:
@@ -229,6 +236,15 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(default="INFO")
 
     secret_key: SecretStr = Field(min_length=32)
+    encryption_key: SecretStr | None = Field(default=None)
+    encryption_previous_keys: list[str] = Field(default_factory=list)
+    connector_time_budget_seconds: float = Field(default=40.0, ge=5.0, le=55.0)
+    # Optional platform AWS STS credentials used to AssumeRole into customer cross-account IAM roles
+    aws_access_key_id: SecretStr | None = Field(default=None)
+    aws_secret_access_key: SecretStr | None = Field(default=None)
+    aws_session_token: SecretStr | None = Field(default=None)
+    aws_kavach_principal_arn: str | None = Field(default=None)
+    aws_sts_default_region: str = Field(default="ap-southeast-1")
     database_url: str = Field(min_length=1)
     # Optional owner-role DB URL used exclusively by manual Alembic migrations (app connects as non-owner RLS role)
     migration_database_url: str | None = Field(default=None)
@@ -311,6 +327,7 @@ class Settings(BaseSettings):
         "oidc_jwks_url",
         "oidc_authorize_url",
         "oidc_token_url",
+        "aws_kavach_principal_arn",
         mode="before",
     )
     @classmethod
@@ -324,14 +341,27 @@ class Settings(BaseSettings):
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
         return parse_and_validate_cors_origins(value)
 
-    @field_validator("oidc_redirect_uris", mode="before")
+    @field_validator("oidc_redirect_uris", "encryption_previous_keys", mode="before")
     @classmethod
-    def parse_oidc_redirect_uris(cls, value: str | list[str] | None) -> list[str]:
+    def parse_comma_separated_list(cls, value: str | list[str] | None) -> list[str]:
         if value is None:
             return []
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return [item.strip() for item in value if item.strip()]
+
+    @field_validator(
+        "encryption_key",
+        "aws_access_key_id",
+        "aws_secret_access_key",
+        "aws_session_token",
+        mode="before",
+    )
+    @classmethod
+    def empty_encryption_key_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @model_validator(mode="after")
     def validate_production_constraints(self) -> Settings:
@@ -341,6 +371,13 @@ class Settings(BaseSettings):
         missing: list[str] = []
         invalid: list[str] = []
 
+        if self.encryption_key is None or not self.encryption_key.get_secret_value().strip():
+            missing.append("ENCRYPTION_KEY")
+        else:
+            raw_enc = self.encryption_key.get_secret_value().strip()
+            secret_part = raw_enc.split(":", 1)[1].strip() if ":" in raw_enc else raw_enc
+            if len(secret_part) < 32:
+                invalid.append("ENCRYPTION_KEY secret must be at least 32 characters")
         if not self.redis_url:
             missing.append("REDIS_URL")
         if not self.cors_origins:

@@ -8,6 +8,7 @@ import {
   Layers,
   LogOut,
   Menu,
+  Plug,
   ScanSearch,
   Server,
   ShieldCheck,
@@ -19,6 +20,7 @@ import { AccessControlSection } from './components/AccessControlSection';
 import { ArchitectureSection } from './components/ArchitectureSection';
 import { AssetsSection } from './components/AssetsSection';
 import { AuditLogsSection } from './components/AuditLogsSection';
+import { ConnectorsSection } from './components/ConnectorsSection';
 import { ExecutiveDashboardSection } from './components/ExecutiveDashboardSection';
 import { LoginPage } from './components/LoginPage';
 import { MfaSetupSection } from './components/MfaSetupSection';
@@ -41,6 +43,7 @@ const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
   overview: Activity,
   assets: Server,
   scans: ScanSearch,
+  connectors: Plug,
   'users-teams': Users,
   'audit-logs': FileClock,
   'access-control': ShieldCheck,
@@ -309,6 +312,7 @@ export default function App() {
                 )}
                 {resolvedSection === 'assets' && <AssetsSection />}
                 {resolvedSection === 'scans' && <ScansSection />}
+                {resolvedSection === 'connectors' && <ConnectorsSection />}
                 {resolvedSection === 'users-teams' && <UsersTeamsSection />}
                 {resolvedSection === 'audit-logs' && <AuditLogsSection />}
                 {resolvedSection === 'access-control' && <AccessControlSection />}

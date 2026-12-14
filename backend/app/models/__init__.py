@@ -2,6 +2,16 @@
 
 from app.models.asset import Asset, AssetType, Environment
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.connector import (
+    AssetIdentifier,
+    AssetIdentifierKind,
+    Connector,
+    ConnectorStatus,
+    FindingSource,
+    FindingSourceState,
+    SyncRun,
+    SyncRunStatus,
+)
 from app.models.iam import (
     AuditLog,
     Domain,
@@ -40,16 +50,22 @@ from app.models.scan import (
 
 __all__ = [
     "Asset",
+    "AssetIdentifier",
+    "AssetIdentifierKind",
     "AssetType",
     "AuditLog",
     "Base",
     "ClientType",
+    "Connector",
+    "ConnectorStatus",
     "DeviceSession",
     "DigestFrequency",
     "Domain",
     "DomainMembership",
     "Environment",
     "Finding",
+    "FindingSource",
+    "FindingSourceState",
     "FindingStatus",
     "Group",
     "GroupMembership",
@@ -66,6 +82,8 @@ __all__ = [
     "ScanType",
     "ScannerType",
     "Severity",
+    "SyncRun",
+    "SyncRunStatus",
     "Team",
     "TeamMembership",
     "Tenant",
