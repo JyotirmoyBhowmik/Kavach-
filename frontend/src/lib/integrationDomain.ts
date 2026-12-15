@@ -114,6 +114,7 @@ function isBlockedPrivateIpv4(host: string): boolean {
   const octets = match.slice(1).map((v) => Number.parseInt(v, 10));
   if (octets.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
   const [a, b] = octets;
+  if (a === undefined || b === undefined) return true;
   if (a === 10 || a === 127 || a === 0) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;

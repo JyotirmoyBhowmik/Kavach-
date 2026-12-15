@@ -129,7 +129,9 @@ export function moveSourcePriority(
   }
   const next = [...order];
   const [moved] = next.splice(index, 1);
-  next.splice(target, 0, moved);
+  if (moved !== undefined) {
+    next.splice(target, 0, moved);
+  }
   return next;
 }
 
@@ -185,6 +187,19 @@ export function reconcileFindingSourcesClient(
     if (rankDiff !== 0) return rankDiff;
     return parseIsoMs(b.last_seen) - parseIsoMs(a.last_seen);
   });
+
+  const firstOrdered = ordered[0];
+  if (!firstOrdered) {
+    return {
+      status: 'open',
+      severity: 'info',
+      winning_source: 'unknown',
+      seen_sources: [],
+      seen_by_label: 'Seen by unknown source',
+      has_source_conflict: false,
+      conflict_summary: null,
+    };
+  }
 
   const seenSources: string[] = [];
   for (const row of ordered) {
@@ -243,13 +258,13 @@ export function reconcileFindingSourcesClient(
   } else if (bestFix) {
     status = 'fixed';
     winner = bestFix;
-  } else if (suppressedSources.length > 0) {
+  } else if (suppressedSources[0]) {
     status = 'accepted_risk';
     winner = suppressedSources[0];
   } else {
     // Stale sources NEVER close a finding by themselves
     status = 'stale';
-    winner = staleSources[0] ?? ordered[0];
+    winner = staleSources[0] ?? firstOrdered;
   }
 
   const hasConflict = openSources.length > 0 && fixedSources.length > 0;
@@ -260,7 +275,7 @@ export function reconcileFindingSourcesClient(
     conflictSummary = `Conflict: ${openNames} reports open; ${fixedNames} reports fixed`;
   }
 
-  const rawSev = (ordered[0].source_severity || 'info').toLowerCase() as Severity;
+  const rawSev = (firstOrdered.source_severity || 'info').toLowerCase() as Severity;
   const severity: Severity = VALID_SEVERITIES.has(rawSev) ? rawSev : 'info';
 
   return {

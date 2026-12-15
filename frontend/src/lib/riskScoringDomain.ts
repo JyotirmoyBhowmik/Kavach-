@@ -104,9 +104,10 @@ export function normalizeVendorScoreClient(item: VendorScoreRawInput): {
   let numeric: number;
   if (typeof raw === 'string') {
     const cleaned = raw.trim().toUpperCase();
-    if (cleaned in EXPRT_SCORE_MAP) {
+    const exprtMapped = EXPRT_SCORE_MAP[cleaned];
+    if (exprtMapped !== undefined) {
       return {
-        normalized: EXPRT_SCORE_MAP[cleaned],
+        normalized: exprtMapped,
         formatted: `${item.label} ${cleaned}`,
       };
     }

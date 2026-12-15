@@ -3152,7 +3152,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       affectedFindings.sort((a, b) => b.risk_score - a.risk_score);
-      const maxScore = affectedFindings.length > 0 ? affectedFindings[0].risk_score : 0;
+      const maxScore = affectedFindings[0]?.risk_score ?? 0;
 
       return {
         id: seed.id,

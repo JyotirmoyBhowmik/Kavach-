@@ -56,9 +56,11 @@ export function sanitizeCsvCellClient(value: unknown): string {
   const str = value === null || value === undefined ? '' : String(value);
   if (!str) return str;
   const trimmedLeft = str.replace(/^ +/, '');
+  const firstChar = str[0];
+  const firstTrimmedChar = trimmedLeft[0];
   if (
-    ['=', '+', '-', '@', '\t', '\r', '\n'].includes(str[0]) ||
-    (trimmedLeft.length > 0 && ['=', '+', '-', '@'].includes(trimmedLeft[0]))
+    (firstChar !== undefined && ['=', '+', '-', '@', '\t', '\r', '\n'].includes(firstChar)) ||
+    (firstTrimmedChar !== undefined && ['=', '+', '-', '@'].includes(firstTrimmedChar))
   ) {
     return `'${str}`;
   }
@@ -88,7 +90,22 @@ export function computeDashboardMetricsClient(input: {
   const assetsById = new Map(activeAssets.map((a) => [a.id, a]));
 
   // 1. Open findings by severity
-  const sevCounts: Record<string, number> = {
+  type SeverityBucketKey = (typeof SEVERITY_ORDER)[number];
+  const toSeverityBucketKey = (raw: string): SeverityBucketKey => {
+    const normalized = raw.toLowerCase();
+    if (
+      normalized === 'critical' ||
+      normalized === 'high' ||
+      normalized === 'medium' ||
+      normalized === 'low' ||
+      normalized === 'info'
+    ) {
+      return normalized;
+    }
+    return 'info';
+  };
+
+  const sevCounts: Record<SeverityBucketKey, number> = {
     critical: 0,
     high: 0,
     medium: 0,
@@ -99,13 +116,12 @@ export function computeDashboardMetricsClient(input: {
   for (const f of input.findings) {
     if (OPEN_METRIC_STATUSES.has(f.status)) {
       openFindings.push(f);
-      const sev = f.severity.toLowerCase();
-      sevCounts[sev in sevCounts ? sev : 'info'] += 1;
+      sevCounts[toSeverityBucketKey(f.severity)] += 1;
     }
   }
 
   // 2. MTTR by severity
-  const mttrBuckets: Record<string, number[]> = {
+  const mttrBuckets: Record<SeverityBucketKey, number[]> = {
     critical: [],
     high: [],
     medium: [],
@@ -121,8 +137,7 @@ export function computeDashboardMetricsClient(input: {
     const endMs = new Date(resolvedIso).getTime();
     if (Number.isNaN(startMs) || Number.isNaN(endMs)) continue;
     const hours = Math.max(0, (endMs - startMs) / 3_600_000);
-    const sev = f.severity.toLowerCase();
-    mttrBuckets[sev in mttrBuckets ? sev : 'info'].push(hours);
+    mttrBuckets[toSeverityBucketKey(f.severity)].push(hours);
     allMttr.push(hours);
   }
 

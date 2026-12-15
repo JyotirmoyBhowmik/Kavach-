@@ -203,7 +203,8 @@ export function VulnerabilitiesSection() {
     if (!detail || detail.affected_findings.length === 0) return null;
     return (
       detail.affected_findings.find((f) => f.finding_id === selectedFindingId) ??
-      detail.affected_findings[0]
+      detail.affected_findings[0] ??
+      null
     );
   }, [detail, selectedFindingId]);
 

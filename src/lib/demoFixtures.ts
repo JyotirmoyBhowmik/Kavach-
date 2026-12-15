@@ -1106,7 +1106,7 @@ export const DEMO_MATCH_CANDIDATES: AssetMatchCandidateRecord[] = [
       ip: '203.0.113.10',
       environment: 'prod',
       owner_group_id: DEMO_TEAM_PLATFORM_ID,
-      identifiers: [DEMO_ASSET_IDENTIFIERS[5]],
+      identifiers: DEMO_ASSET_IDENTIFIERS.slice(5, 6),
     },
     target_asset: {
       id: '33333333-3333-4333-8333-333333333301',
