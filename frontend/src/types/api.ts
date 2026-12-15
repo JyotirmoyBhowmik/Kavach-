@@ -3,11 +3,14 @@ export type Role = 'admin' | 'analyst' | 'remediator' | 'auditor' | 'executive';
 export type AppRouteId =
   | 'overview'
   | 'executive'
+  | 'analyst-dashboard'
   | 'assets'
   | 'scans'
+  | 'findings'
   | 'vulnerabilities'
   | 'connectors'
   | 'collectors'
+  | 'integrations'
   | 'users-teams'
   | 'audit-logs'
   | 'access-control'
@@ -235,11 +238,14 @@ export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
 export type FindingStatus =
   | 'open'
+  | 'assigned'
   | 'in_progress'
   | 'fixed'
+  | 'verified'
   | 'reopened'
   | 'possibly_fixed'
   | 'stale'
+  | 'risk_accepted'
   | 'accepted_risk'
   | 'false_positive';
 
@@ -849,7 +855,678 @@ export interface EnrichmentSyncStepResult {
   last_sync_at: string | null;
 }
 
+export type ExceptionType = 'risk_accepted' | 'false_positive';
 
+export type ExceptionStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'revoked';
 
+export type SlaStatus = 'ok' | 'approaching' | 'overdue' | 'closed' | 'none';
 
+export interface FindingSourceEvidence {
+  id: string;
+  source: string;
+  source_finding_id: string;
+  state: string;
+  severity: string;
+  scanner_status: string | null;
+  source_score: number | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  verified_fix_at: string | null;
+}
 
+export interface FindingComment {
+  id: string;
+  tenant_id: string;
+  finding_id: string;
+  author_user_id: string | null;
+  author_email: string;
+  body: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FindingAttachment {
+  id: string;
+  tenant_id: string;
+  finding_id: string;
+  uploaded_by_user_id: string | null;
+  uploaded_by_email: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  sha256: string;
+  download_url: string;
+  created_at: string;
+}
+
+export interface FindingActivity {
+  id: string;
+  tenant_id: string;
+  finding_id: string;
+  actor_user_id: string | null;
+  actor_email: string | null;
+  event_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  summary: string;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface FindingException {
+  id: string;
+  tenant_id: string;
+  finding_id: string;
+  exception_type: ExceptionType;
+  status: ExceptionStatus;
+  reason: string;
+  requested_by_user_id: string;
+  requested_by_email: string;
+  approved_by_user_id: string | null;
+  approved_by_email: string | null;
+  decision_note: string | null;
+  decided_at: string | null;
+  expires_at: string;
+  expired_reopened_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FindingListItem {
+  id: string;
+  tenant_id: string;
+  asset_id: string;
+  asset_name: string;
+  asset_environment: string;
+  asset_criticality: number;
+  internet_exposed: boolean;
+  owner_group_id: string;
+  vulnerability_id: string;
+  external_id: string;
+  cve_id: string | null;
+  title: string;
+  severity: Severity;
+  status: FindingStatus;
+  scanner: string;
+  seen_sources: string[];
+  seen_by_label: string;
+  has_source_conflict: boolean;
+  conflict_summary: string | null;
+  risk_score: number;
+  risk_tier: RiskTier | string;
+  sla_due: string | null;
+  sla_status: SlaStatus;
+  is_overdue: boolean;
+  hours_remaining: number | null;
+  assigned_to_user_id: string | null;
+  assigned_to_email: string | null;
+  assigned_to_group_id: string | null;
+  assigned_to_group_name: string | null;
+  assigned_at: string | null;
+  fixed_at: string | null;
+  verified_at: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  reopened_count: number;
+  port: number | null;
+  protocol: string | null;
+  location: string | null;
+  is_kev: boolean;
+  epss_score: number | null;
+  cvss_score: number | null;
+  comments_count: number;
+  attachments_count: number;
+  pending_exceptions_count: number;
+  allowed_transitions: FindingStatus[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FindingListResponse {
+  items: FindingListItem[];
+  total: number;
+  overdue_count: number;
+  approaching_count: number;
+  by_status: Record<string, number>;
+}
+
+export interface FindingDetail extends FindingListItem {
+  vulnerability_description: string | null;
+  cvss_vector: string | null;
+  cwe: string | null;
+  references: string[];
+  kev_due_date: string | null;
+  evidence: string | null;
+  risk_breakdown: RiskScoreBreakdown | null;
+  sources: FindingSourceEvidence[];
+  comments: FindingComment[];
+  attachments: FindingAttachment[];
+  exceptions: FindingException[];
+  activities: FindingActivity[];
+  can_comment: boolean;
+  can_assign: boolean;
+  can_request_exception: boolean;
+  can_decide_exception: boolean;
+}
+
+export interface TenantSlaPolicy {
+  tenant_id: string;
+  critical_days: number;
+  high_days: number;
+  medium_days: number;
+  low_days: number;
+  info_days: number;
+  approaching_threshold_hours: number;
+  kev_sla_override: boolean;
+  is_custom: boolean;
+  updated_at: string | null;
+}
+
+export interface TenantSlaPolicyUpdate {
+  critical_days: number;
+  high_days: number;
+  medium_days: number;
+  low_days: number;
+  info_days: number;
+  approaching_threshold_hours: number;
+  kev_sla_override: boolean;
+}
+
+export interface FindingFilterCriteria {
+  search?: string;
+  statuses?: FindingStatus[];
+  severities?: Severity[];
+  assigned_to_user_id?: string;
+  assigned_to_group_id?: string;
+  unassigned_only?: boolean;
+  overdue_only?: boolean;
+  is_kev?: boolean | null;
+  scanner?: string;
+}
+
+export interface FindingSavedFilter {
+  id: string;
+  tenant_id: string;
+  owner_user_id: string;
+  name: string;
+  is_shared: boolean;
+  filters: FindingFilterCriteria;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FindingBulkActionInput {
+  finding_ids: string[];
+  action: 'transition' | 'assign';
+  status?: FindingStatus;
+  assigned_to_user_id?: string | null;
+  assigned_to_group_id?: string | null;
+  note?: string | null;
+}
+
+export interface FindingBulkActionItemResult {
+  finding_id: string;
+  success: boolean;
+  status: string | null;
+  error: string | null;
+}
+
+export interface FindingBulkActionResponse {
+  action: string;
+  requested_count: number;
+  succeeded_count: number;
+  failed_count: number;
+  results: FindingBulkActionItemResult[];
+}
+
+export interface InAppNotification {
+  id: string;
+  tenant_id: string;
+  user_id: string | null;
+  finding_id: string | null;
+  event_type: string;
+  title: string;
+  body: string;
+  severity: string;
+  read_at: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface InAppNotificationListResponse {
+  items: InAppNotification[];
+  total: number;
+  unread_count: number;
+}
+
+export interface TenantNotificationChannel {
+  tenant_id: string;
+  in_app_enabled: boolean;
+  email_enabled: boolean;
+  slack_enabled: boolean;
+  slack_webhook_configured: boolean;
+  slack_webhook_masked: string | null;
+  slack_channel_label: string | null;
+  notify_on_assignment: boolean;
+  notify_on_sla_approaching: boolean;
+  notify_on_sla_breach: boolean;
+  notify_on_exception_expiry: boolean;
+  updated_at: string | null;
+}
+
+export interface TenantNotificationChannelUpdate {
+  in_app_enabled: boolean;
+  email_enabled: boolean;
+  slack_enabled: boolean;
+  slack_webhook_url?: string | null;
+  clear_slack_webhook?: boolean;
+  slack_channel_label?: string | null;
+  notify_on_assignment: boolean;
+  notify_on_sla_approaching: boolean;
+  notify_on_sla_breach: boolean;
+  notify_on_exception_expiry: boolean;
+}
+
+export interface RemediationSweepSummary {
+  tenants_swept: number;
+  expired_exceptions_reopened: number;
+  sla_approaching_notified: number;
+  sla_breached_notified: number;
+}
+
+export type DigestFrequency = 'realtime' | 'daily' | 'weekly' | 'off';
+
+export interface NotificationPreferences {
+  id: string;
+  tenant_id: string;
+  user_id: string;
+  push_enabled: boolean;
+  email_enabled: boolean;
+  slack_enabled: boolean;
+  slack_handle: string | null;
+  slack_dm_enabled: boolean;
+  critical_findings_enabled: boolean;
+  high_findings_enabled: boolean;
+  scan_completed_enabled: boolean;
+  remediation_assigned_enabled: boolean;
+  digest_frequency: DigestFrequency;
+  quiet_hours_start: string | null;
+  quiet_hours_end: string | null;
+  timezone: string;
+  updated_at: string;
+}
+
+export interface NotificationPreferencesUpdate {
+  push_enabled?: boolean;
+  email_enabled?: boolean;
+  slack_enabled?: boolean;
+  slack_handle?: string | null;
+  slack_dm_enabled?: boolean;
+  critical_findings_enabled?: boolean;
+  high_findings_enabled?: boolean;
+  scan_completed_enabled?: boolean;
+  remediation_assigned_enabled?: boolean;
+  digest_frequency?: DigestFrequency;
+  quiet_hours_start?: string | null;
+  quiet_hours_end?: string | null;
+  timezone?: string;
+}
+
+export type TicketingProvider = 'jira' | 'servicenow';
+
+export interface TicketingIntegration {
+  id: string;
+  tenant_id: string;
+  provider: TicketingProvider;
+  name: string;
+  base_url: string;
+  project_or_table: string;
+  default_issue_type: string;
+  is_enabled: boolean;
+  two_way_sync_enabled: boolean;
+  auth_email_or_username: string | null;
+  credentials_configured: boolean;
+  webhook_secret_configured: boolean;
+  webhook_secret_prefix: string | null;
+  inbound_webhook_url: string;
+  inbound_status_map: Record<string, string>;
+  outbound_status_map: Record<string, string>;
+  last_sync_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+  generated_webhook_secret_once?: string | null;
+}
+
+export interface TicketingIntegrationUpsert {
+  name: string;
+  base_url: string;
+  project_or_table: string;
+  default_issue_type: string;
+  is_enabled: boolean;
+  two_way_sync_enabled: boolean;
+  auth_email_or_username?: string | null;
+  api_token_or_password?: string | null;
+  clear_api_token?: boolean;
+  webhook_secret?: string | null;
+  rotate_webhook_secret?: boolean;
+  inbound_status_map: Record<string, string>;
+  outbound_status_map: Record<string, string>;
+}
+
+export interface FindingTicket {
+  id: string;
+  tenant_id: string;
+  finding_id: string;
+  integration_id: string;
+  provider: TicketingProvider;
+  external_ticket_id: string;
+  external_ticket_key: string;
+  external_url: string | null;
+  external_status: string;
+  kavach_status: string;
+  sync_direction: string;
+  last_synced_at: string;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FindingTicketCreate {
+  provider: TicketingProvider;
+  summary_override?: string | null;
+  issue_type_override?: string | null;
+  priority?: string | null;
+}
+
+export type ApiKeyRole = 'tenant_admin' | 'analyst' | 'remediator' | 'auditor';
+
+export interface ApiKeyRecord {
+  id: string;
+  tenant_id: string;
+  name: string;
+  description: string | null;
+  key_prefix: string;
+  role: ApiKeyRole | string;
+  scopes: string[];
+  created_by_user_id: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+  is_active: boolean;
+  last_used_at: string | null;
+  last_used_ip: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiKeyCreateInput {
+  name: string;
+  description?: string | null;
+  role: ApiKeyRole;
+  scopes: string[];
+  expires_in_days: number | null;
+}
+
+export interface ApiKeyCreatedResult {
+  api_key: ApiKeyRecord;
+  plaintext_key: string;
+  notice: string;
+}
+
+export type WebhookDeliveryStatus = 'pending' | 'retrying' | 'delivered' | 'dead_letter';
+
+export interface OutboundWebhook {
+  id: string;
+  tenant_id: string;
+  name: string;
+  target_url: string;
+  events: string[];
+  secret_prefix: string;
+  secret_configured: boolean;
+  is_active: boolean;
+  max_retries: number;
+  timeout_seconds: number;
+  last_delivered_at: string | null;
+  last_status_code: number | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OutboundWebhookCreateInput {
+  name: string;
+  target_url: string;
+  events: string[];
+  signing_secret?: string | null;
+  is_active: boolean;
+  max_retries: number;
+  timeout_seconds: number;
+}
+
+export interface OutboundWebhookUpdateInput {
+  name?: string;
+  target_url?: string;
+  events?: string[];
+  is_active?: boolean;
+  max_retries?: number;
+  timeout_seconds?: number;
+  rotate_secret?: boolean;
+}
+
+export interface OutboundWebhookCreatedResult {
+  webhook: OutboundWebhook;
+  signing_secret_once: string;
+  notice: string;
+}
+
+export interface OutboundWebhookDelivery {
+  id: string;
+  tenant_id: string;
+  webhook_id: string;
+  event_type: string;
+  event_id: string;
+  payload: Record<string, unknown>;
+  status: WebhookDeliveryStatus;
+  attempt_count: number;
+  max_attempts: number;
+  next_attempt_at: string;
+  last_http_status: number | null;
+  last_error: string | null;
+  delivered_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SeverityCountItem {
+  severity: string;
+  count: number;
+}
+
+export interface OpenFindingsBySeverityResponse {
+  total_open: number;
+  items: SeverityCountItem[];
+  cache_hit: boolean;
+  generated_at: string;
+}
+
+export interface MttrSeverityItem {
+  severity: string;
+  resolved_count: number;
+  avg_mttr_hours: number | null;
+  avg_mttr_days: number | null;
+}
+
+export interface MttrBySeverityResponse {
+  overall_resolved_count: number;
+  overall_avg_mttr_hours: number | null;
+  overall_avg_mttr_days: number | null;
+  items: MttrSeverityItem[];
+  cache_hit: boolean;
+  generated_at: string;
+}
+
+export interface SlaComplianceResponse {
+  total_evaluated: number;
+  compliant_count: number;
+  overdue_count: number;
+  approaching_count: number;
+  compliance_pct: number;
+  cache_hit: boolean;
+  generated_at: string;
+}
+
+export interface RiskyAssetItem {
+  asset_id: string;
+  asset_name: string;
+  environment: string;
+  criticality: number;
+  internet_exposed: boolean;
+  owner_group_id: string;
+  owner_group_name: string;
+  open_count: number;
+  critical_high_count: number;
+  kev_count: number;
+  max_risk_score: number;
+  avg_risk_score: number;
+  aggregate_risk_score: number;
+}
+
+export interface TrendPoint {
+  date: string;
+  new_count: number;
+  closed_count: number;
+}
+
+export interface Trend90dResponse {
+  days: number;
+  total_new: number;
+  total_closed: number;
+  items: TrendPoint[];
+  cache_hit: boolean;
+  generated_at: string;
+}
+
+export interface OpenKevItem {
+  finding_id: string;
+  asset_id: string;
+  asset_name: string;
+  cve_id: string | null;
+  title: string;
+  severity: string;
+  status: string;
+  risk_score: number;
+  sla_due: string | null;
+  is_overdue: boolean;
+  kev_due_date: string | null;
+}
+
+export interface OpenKevResponse {
+  total_open_kev: number;
+  overdue_kev_count: number;
+  items: OpenKevItem[];
+  cache_hit: boolean;
+  generated_at: string;
+}
+
+export interface GroupFindingsItem {
+  group_id: string;
+  group_name: string;
+  open_count: number;
+  critical_high_count: number;
+  overdue_count: number;
+  kev_count: number;
+  avg_risk_score: number;
+}
+
+export interface SourceCoverageItem {
+  source: string;
+  findings_count: number;
+  open_count: number;
+  assets_count: number;
+}
+
+export interface SourceCoverageResponse {
+  total_assets: number;
+  covered_assets: number;
+  items: SourceCoverageItem[];
+  cache_hit: boolean;
+  generated_at: string;
+}
+
+export interface ConnectorHealthItem {
+  connector_id: string;
+  name: string;
+  type: string;
+  status: string;
+  schedule: string;
+  consecutive_failures: number;
+  last_success_at: string | null;
+  last_error: string | null;
+  open_alerts_count: number;
+}
+
+export interface CollectorHealthItem {
+  collector_id: string;
+  name: string;
+  status: string;
+  last_heartbeat: string | null;
+  queue_depth: number;
+}
+
+export interface ConnectorHealthResponse {
+  connectors_total: number;
+  healthy_count: number;
+  error_count: number;
+  disabled_count: number;
+  open_alerts_count: number;
+  collectors_total: number;
+  collectors_online: number;
+  collectors_offline: number;
+  connectors: ConnectorHealthItem[];
+  collectors: CollectorHealthItem[];
+  cache_hit: boolean;
+  generated_at: string;
+}
+
+export interface DashboardMetricsResponse {
+  tenant_id: string;
+  scope_key: string;
+  generated_at: string;
+  cache_hit: boolean;
+  open_findings_by_severity: OpenFindingsBySeverityResponse;
+  mttr_by_severity: MttrBySeverityResponse;
+  sla_compliance: SlaComplianceResponse;
+  top_risky_assets: RiskyAssetItem[];
+  trend_90d: Trend90dResponse;
+  open_kev_findings: OpenKevResponse;
+  findings_by_group: GroupFindingsItem[];
+  coverage_by_source: SourceCoverageResponse;
+  connector_health: ConnectorHealthResponse;
+}
+
+export type ReportFormat = 'csv' | 'pdf';
+export type ReportType = 'executive' | 'analyst';
+
+export interface ReportExportCreateInput {
+  report_type: ReportType;
+  format: ReportFormat;
+  title?: string | null;
+}
+
+export interface ReportExportRecord {
+  id: string;
+  tenant_id: string;
+  requested_by_user_id: string;
+  report_type: ReportType | string;
+  format: ReportFormat | string;
+  title: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  sha256: string;
+  scope_key: string;
+  download_url: string;
+  expires_at: string;
+  created_at: string;
+  demo_blob_text?: string;
+}

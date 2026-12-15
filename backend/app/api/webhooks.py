@@ -10,11 +10,19 @@ from app.core.config import Settings, get_settings
 from app.core.database import get_session_factory, set_rls_context
 from app.core.encryption import CredentialEncryptionService
 from app.core.errors import ConnectorError, ErrorCode, ErrorEnvelope
+from app.models.integration import TicketingProvider
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.connector_repository import ConnectorRepository
+from app.repositories.finding_repository import FindingRepository
 from app.repositories.iam_repository import IamRepository
+from app.repositories.integration_repository import IntegrationRepository
 from app.schemas.connector import AwsInspectorWebhookResponse, GenericWebhookResponse
+from app.schemas.integration import TicketingWebhookAckResponse
 from app.services.connector_service import ConnectorService
+from app.services.finding_service import FindingService
+from app.services.outbound_webhook_service import OutboundWebhookService
+from app.services.remediation_notifications import NotificationDispatcher
+from app.services.ticketing_service import TicketingIntegrationService
 
 MAX_WEBHOOK_BODY_BYTES: int = 256 * 1024  # 256 KiB ceiling per EventBridge finding delivery
 MAX_GENERIC_WEBHOOK_BODY_BYTES: int = 512 * 1024  # 512 KiB ceiling per generic signed webhook batch
@@ -46,6 +54,39 @@ def get_webhook_connector_service(
         encryption_service=CredentialEncryptionService.from_settings(settings),
         time_budget_seconds=settings.connector_time_budget_seconds,
     )
+
+
+def get_webhook_ticketing_dependencies(
+    session: AsyncSession = Depends(get_webhook_db_session),
+    settings: Settings = Depends(get_settings),
+) -> tuple[TicketingIntegrationService, FindingService]:
+    integration_repo = IntegrationRepository(session)
+    finding_repo = FindingRepository(session)
+    audit_repo = AuditRepository(session)
+    enc = CredentialEncryptionService.from_settings(settings)
+    webhook_svc = OutboundWebhookService(
+        integration_repo=integration_repo,
+        audit_repo=audit_repo,
+        settings=settings,
+        encryption_service=enc,
+    )
+    ticketing_svc = TicketingIntegrationService(
+        integration_repo=integration_repo,
+        finding_repo=finding_repo,
+        audit_repo=audit_repo,
+        settings=settings,
+        encryption_service=enc,
+        outbound_webhook_service=webhook_svc,
+    )
+    finding_svc = FindingService(
+        finding_repo=finding_repo,
+        audit_repo=audit_repo,
+        settings=settings,
+        dispatcher=NotificationDispatcher(settings=settings),
+        ticketing_service=ticketing_svc,
+        outbound_webhook_service=webhook_svc,
+    )
+    return ticketing_svc, finding_svc
 
 
 @webhooks_v1_router.post(
@@ -150,4 +191,112 @@ async def ingest_generic_connector_webhook(
     )
     await session.commit()
     return result
+
+
+@webhooks_v1_router.post(
+    "/jira/{tenant_id}/{integration_id}",
+    response_model=TicketingWebhookAckResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        401: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+        413: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
+    summary="Receive signed Jira issue status change webhook for two-way finding sync",
+)
+async def receive_jira_ticketing_webhook(
+    tenant_id: UUID,
+    integration_id: UUID,
+    request: Request,
+    x_kavach_timestamp: str | None = Header(default=None, alias="X-Kavach-Timestamp"),
+    x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
+    x_hub_signature_256: str | None = Header(default=None, alias="X-Hub-Signature-256"),
+    x_jira_signature: str | None = Header(default=None, alias="X-Jira-Webhook-Signature"),
+    session: AsyncSession = Depends(get_webhook_db_session),
+    deps: tuple[TicketingIntegrationService, FindingService] = Depends(
+        get_webhook_ticketing_dependencies
+    ),
+) -> TicketingWebhookAckResponse:
+    raw_body = await request.body()
+    if len(raw_body) > MAX_WEBHOOK_BODY_BYTES:
+        raise ConnectorError(
+            f"Webhook payload exceeds maximum allowed size of {MAX_WEBHOOK_BODY_BYTES} bytes.",
+            code=ErrorCode.VALIDATION_ERROR,
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
+    ticketing_svc, finding_svc = deps
+    signature = x_kavach_signature or x_hub_signature_256 or x_jira_signature
+    client_ip = request.client.host if request.client else None
+    try:
+        result = await ticketing_svc.process_inbound_webhook(
+            tenant_id=tenant_id,
+            integration_id=integration_id,
+            provider=TicketingProvider.JIRA,
+            raw_body=raw_body,
+            signature_header=signature,
+            timestamp_header=x_kavach_timestamp,
+            finding_service=finding_svc,
+            ip_address=client_ip,
+        )
+        await session.commit()
+        return result
+    except Exception:
+        await session.commit()
+        raise
+
+
+@webhooks_v1_router.post(
+    "/servicenow/{tenant_id}/{integration_id}",
+    response_model=TicketingWebhookAckResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        401: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+        413: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
+    summary="Receive signed ServiceNow ticket status change webhook for two-way finding sync",
+)
+async def receive_servicenow_ticketing_webhook(
+    tenant_id: UUID,
+    integration_id: UUID,
+    request: Request,
+    x_kavach_timestamp: str | None = Header(default=None, alias="X-Kavach-Timestamp"),
+    x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
+    x_servicenow_signature: str | None = Header(default=None, alias="X-ServiceNow-Signature"),
+    x_hub_signature_256: str | None = Header(default=None, alias="X-Hub-Signature-256"),
+    session: AsyncSession = Depends(get_webhook_db_session),
+    deps: tuple[TicketingIntegrationService, FindingService] = Depends(
+        get_webhook_ticketing_dependencies
+    ),
+) -> TicketingWebhookAckResponse:
+    raw_body = await request.body()
+    if len(raw_body) > MAX_WEBHOOK_BODY_BYTES:
+        raise ConnectorError(
+            f"Webhook payload exceeds maximum allowed size of {MAX_WEBHOOK_BODY_BYTES} bytes.",
+            code=ErrorCode.VALIDATION_ERROR,
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
+    ticketing_svc, finding_svc = deps
+    signature = x_kavach_signature or x_servicenow_signature or x_hub_signature_256
+    client_ip = request.client.host if request.client else None
+    try:
+        result = await ticketing_svc.process_inbound_webhook(
+            tenant_id=tenant_id,
+            integration_id=integration_id,
+            provider=TicketingProvider.SERVICENOW,
+            raw_body=raw_body,
+            signature_header=signature,
+            timestamp_header=x_kavach_timestamp,
+            finding_service=finding_svc,
+            ip_address=client_ip,
+        )
+        await session.commit()
+        return result
+    except Exception:
+        await session.commit()
+        raise
 

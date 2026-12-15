@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.models.connector import ConnectorAlertStatus, ConnectorAlertType
 from app.models.scan import EnrichmentFeed
 from app.schemas.enrichment import EnrichmentSyncStepResult
+from app.schemas.finding import RemediationSweepSummaryResponse
+from app.schemas.integration import OutboundWebhookRetrySummaryResponse
 
 
 class InternalJobRunRequest(BaseModel):
@@ -21,6 +23,8 @@ class InternalJobRunRequest(BaseModel):
     dry_run: bool = False
     include_enrichment: bool = True
     enrichment_feeds: list[EnrichmentFeed] | None = None
+    include_remediation_sweep: bool = True
+    include_webhook_retries: bool = True
 
 
 class ReapedRunResult(BaseModel):
@@ -69,6 +73,8 @@ class InternalJobRunResponse(BaseModel):
     remaining_due: int = 0
     alerts_raised: int = 0
     enrichment: list[EnrichmentSyncStepResult] = Field(default_factory=list)
+    remediation_sweep: RemediationSweepSummaryResponse | None = None
+    webhook_retries: OutboundWebhookRetrySummaryResponse | None = None
 
 
 class ConnectorAlertResponse(BaseModel):

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import desc, update
+from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.mobile import DigestFrequency, NotificationPreference, PushToken
@@ -122,6 +123,23 @@ class NotificationRepository(TenantScopedRepository):
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_preferences_for_users(
+        self,
+        *,
+        tenant_id: UUID,
+        user_ids: Sequence[UUID],
+    ) -> dict[UUID, NotificationPreference]:
+        ids = [uid for uid in set(user_ids) if uid is not None]
+        if not ids:
+            return {}
+        tid = self._require_tenant_id(tenant_id)
+        stmt = select(NotificationPreference).where(
+            NotificationPreference.tenant_id == tid,
+            NotificationPreference.user_id.in_(ids),
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return {row.user_id: row for row in rows}
+
     async def get_or_create_preferences(
         self,
         *,
@@ -137,6 +155,9 @@ class NotificationRepository(TenantScopedRepository):
             user_id=user_id,
             push_enabled=True,
             email_enabled=True,
+            slack_enabled=False,
+            slack_handle=None,
+            slack_dm_enabled=False,
             critical_findings_enabled=True,
             high_findings_enabled=True,
             scan_completed_enabled=True,

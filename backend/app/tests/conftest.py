@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response as HttpxResponse
 
 os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("SECRET_KEY", "test-only-secret-key-with-at-least-32-chars!!")
@@ -42,19 +42,31 @@ from app.api.auth import (
 from app.api.collectors import get_collector_machine_service, get_collector_service
 from app.api.connectors import get_connector_alert_service, get_connector_service
 from app.api.identity import get_identity_service
+from app.api.findings import get_finding_service
+from app.api.integrations import (
+    get_api_key_service,
+    get_outbound_webhook_service,
+    get_ticketing_service,
+)
 from app.api.internal_jobs import get_scheduler_service
-from app.api.webhooks import get_webhook_connector_service, get_webhook_db_session
+from app.api.webhooks import (
+    get_webhook_connector_service,
+    get_webhook_db_session,
+    get_webhook_ticketing_dependencies,
+)
 from app.api.health import get_health_service
 from app.api.iam import get_iam_service
 from app.api.notifications import get_notification_service
+from app.api.reporting import get_reporting_service
 from app.api.scans import get_scan_service
 from app.api.sessions import get_session_service
 from app.api.tenants import get_platform_tenant_service, get_tenant_service
 from app.api.vulnerabilities import get_vulnerability_risk_service
 from app.connectors.base import NormalizedAsset, NormalizedAssetIdentifier, NormalizedFinding
 from app.core.config import Settings, get_settings
-from app.core.crypto import create_access_token, hash_password
+from app.core.crypto import create_access_token, hash_opaque_token, hash_password
 from app.core.encryption import CredentialEncryptionService
+from app.core.errors import AuthenticationError
 from app.core.database import (
     get_auth_db_session,
     get_db_session,
@@ -63,7 +75,13 @@ from app.core.database import (
 )
 from app.core.pagination import decode_cursor, encode_cursor
 from app.core.rate_limit import AuthRateLimiter, get_auth_rate_limiter
-from app.core.security import Principal, Role, get_current_principal, get_denial_audit_recorder
+from app.core.security import (
+    Principal,
+    Role,
+    get_api_key_authenticator,
+    get_current_principal,
+    get_denial_audit_recorder,
+)
 from app.main import create_app
 from app.models.collector import CollectorBatchType, CollectorStatus
 from app.models.connector import (
@@ -75,7 +93,28 @@ from app.models.connector import (
     FindingSourceState,
     SyncRunStatus,
 )
+from app.models.integration import (
+    FindingTicket,
+    OutboundWebhook,
+    OutboundWebhookDelivery,
+    TenantApiKey,
+    TenantIntegration,
+    WebhookDeliveryStatus,
+)
 from app.models.mobile import ClientType, DigestFrequency
+from app.models.remediation import (
+    ExceptionStatus,
+    FindingActivity,
+    FindingAttachment,
+    FindingComment,
+    FindingException,
+    FindingSavedFilter,
+    InAppNotification,
+    NotificationDeliveryLog,
+    TenantNotificationChannel,
+    TenantSlaPolicy,
+)
+from app.models.reporting import ReportExport
 from app.models.scan import EnrichmentFeed, EnrichmentSyncStatus, FindingStatus
 from app.repositories.enrichment_repository import (
     enrichment_advisory_lock_key,
@@ -84,12 +123,15 @@ from app.repositories.enrichment_repository import (
 from app.repositories.health_repository import ProbeResult
 from app.repositories.scheduler_repository import connector_advisory_lock_key
 from app.schemas.asset import AssetSortField, SortDirection
+from app.services.api_key_service import ApiKeyService
 from app.services.asset_service import AssetService
 from app.services.auth_service import AuthService
 from app.services.collector_service import CollectorService
 from app.services.connector_service import ConnectorService
 from app.services.enrichment_clients import sanitize_reference_urls
 from app.services.enrichment_service import VulnerabilityRiskService
+from app.services.finding_service import FindingService
+from app.services.finding_workflow import SeveritySlaPolicy, compute_severity_sla_due
 from app.services.health_service import HealthService
 from app.services.iam_service import IamService
 from app.services.identity_engine import (
@@ -105,8 +147,21 @@ from app.services.identity_engine import (
 from app.services.identity_service import IdentityService
 from app.services.jobs import JobDispatchResult, ScanJobRunner
 from app.services.notification_service import NotificationService
+from app.services.dashboard_metrics import (
+    DashboardMetricSnapshotInput,
+    MetricAssetRecord,
+    MetricCollectorRecord,
+    MetricConnectorRecord,
+    MetricFindingRecord,
+    MetricGroupRecord,
+    MetricSourceLinkRecord,
+)
 from app.services.oidc_pkce_service import OidcPkceService
+from app.services.outbound_webhook_service import OutboundWebhookService
+from app.services.remediation_notifications import NotificationDispatcher
+from app.services.reporting_service import ReportingService
 from app.services.risk_scoring import (
+    CLOSED_SLA_STATUSES,
     RiskScoreInputs,
     compute_finding_risk_score,
     compute_sla_due,
@@ -121,6 +176,7 @@ from app.services.scheduler_service import (
 )
 from app.services.session_service import SessionService
 from app.services.tenant_service import TenantService
+from app.services.ticketing_service import TicketingIntegrationService
 
 
 class FakeHealthRepository:
@@ -391,6 +447,9 @@ class FakeNotificationPreference:
     user_id: UUID
     push_enabled: bool = True
     email_enabled: bool = True
+    slack_enabled: bool = False
+    slack_handle: str | None = None
+    slack_dm_enabled: bool = False
     critical_findings_enabled: bool = True
     high_findings_enabled: bool = True
     scan_completed_enabled: bool = True
@@ -544,6 +603,15 @@ class FakeFinding:
     risk_breakdown: dict[str, Any] | None = None
     sla_due: datetime | None = None
     risk_scored_at: datetime | None = None
+    assigned_to_user_id: UUID | None = None
+    assigned_to_group_id: UUID | None = None
+    assigned_at: datetime | None = None
+    assigned_by_user_id: UUID | None = None
+    fixed_at: datetime | None = None
+    verified_at: datetime | None = None
+    verified_by_user_id: UUID | None = None
+    sla_approaching_notified_at: datetime | None = None
+    sla_breached_notified_at: datetime | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -587,15 +655,41 @@ class InMemoryStore:
         self.connector_alerts: dict[UUID, FakeConnectorAlertRecord] = {}
         self.enrichment_sync_states: dict[str, FakeEnrichmentSyncStateRecord] = {}
         self.tenant_risk_scoring_configs: dict[UUID, FakeTenantRiskScoringConfigRecord] = {}
+        self.finding_comments: dict[UUID, FindingComment] = {}
+        self.finding_attachments: dict[UUID, FindingAttachment] = {}
+        self.finding_activities: dict[UUID, FindingActivity] = {}
+        self.finding_exceptions: dict[UUID, FindingException] = {}
+        self.tenant_sla_policies: dict[UUID, TenantSlaPolicy] = {}
+        self.finding_saved_filters: dict[UUID, FindingSavedFilter] = {}
+        self.in_app_notifications: dict[UUID, InAppNotification] = {}
+        self.tenant_notification_channels: dict[UUID, TenantNotificationChannel] = {}
+        self.notification_delivery_logs: dict[UUID, NotificationDeliveryLog] = {}
+        self.sent_emails: list[dict[str, str]] = []
+        self.sent_slack_webhooks: list[dict[str, Any]] = []
         self.internal_job_nonces: dict[str, datetime] = {}
         self.held_advisory_locks: set[int] = set()
         self.refresh_tokens: dict[str, FakeRefreshToken] = {}
         self.device_sessions: dict[UUID, FakeDeviceSession] = {}
         self.push_tokens: dict[UUID, FakePushToken] = {}
         self.notification_preferences: dict[tuple[UUID, UUID], FakeNotificationPreference] = {}
+        self.tenant_integrations: dict[UUID, TenantIntegration] = {}
+        self.finding_tickets: dict[UUID, FindingTicket] = {}
+        self.tenant_api_keys: dict[UUID, TenantApiKey] = {}
+        self.outbound_webhooks: dict[UUID, OutboundWebhook] = {}
+        self.outbound_webhook_deliveries: dict[UUID, OutboundWebhookDelivery] = {}
+        self.outbound_webhook_requests: list[dict[str, Any]] = []
+        self.ticketing_http_requests: list[dict[str, Any]] = []
+        self.mock_webhook_status_code: int = 200
+        self.mock_jira_status_code: int = 201
+        self.mock_servicenow_status_code: int = 201
         self.recovery_codes: list[FakeRecoveryCode] = []
         self.audit_logs: list[FakeAuditLog] = []
         self.tenant_invites: dict[UUID, FakeTenantInvite] = {}
+        self.report_exports: dict[UUID, ReportExport] = {}
+        self.dashboard_cache_store: dict[str, str] = {}
+        self.dashboard_cache_hits: int = 0
+        self.dashboard_cache_misses: int = 0
+        self.dashboard_snapshot_loads: int = 0
 
     def ensure_tenant(self, tenant_id: UUID, *, name: str | None = None, slug: str | None = None) -> FakeTenant:
         existing = self.tenants.get(tenant_id)
@@ -935,8 +1029,21 @@ class FakeFindingSourceRecord:
     payload_sha256: str
     verified_fix_at: datetime | None = None
     source_asset_id: UUID | None = None
+    scanner_status: str | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    @property
+    def severity(self) -> str:
+        return self.source_severity
+
+    @property
+    def first_seen_at(self) -> datetime:
+        return self.first_seen
+
+    @property
+    def last_seen_at(self) -> datetime:
+        return self.last_seen
 
 
 @dataclass
@@ -2031,6 +2138,7 @@ class FakeSchedulerSessionProvider:
                 self._store.held_advisory_locks.discard(key)
                 acquired_in_tx.discard(key)
 
+        integration_repo = FakeIntegrationRepository(self._store)
         try:
             yield SchedulerSystemSession(
                 scheduler_repo=FakeSchedulerRepository(self._store),
@@ -2039,6 +2147,8 @@ class FakeSchedulerSessionProvider:
                 enrichment_repo=FakeEnrichmentRepository(
                     self._store, acquired_locks_tracker=acquired_in_tx
                 ),
+                finding_repo=FakeFindingRepository(self._store),  # type: ignore[arg-type]
+                integration_repo=integration_repo,  # type: ignore[arg-type]
             )
         finally:
             await _release_tx_locks()
@@ -2053,12 +2163,42 @@ class FakeSchedulerSessionProvider:
                 acquired_in_tx.discard(key)
 
         connector_repo = FakeConnectorRepository(self._store)
+        finding_repo = FakeFindingRepository(self._store)
+        integration_repo = FakeIntegrationRepository(self._store)
+        encryption = CredentialEncryptionService.from_settings(self._settings)
+        http_client = _RecordingIntegrationHttpClient(self._store)
+        webhook_service = OutboundWebhookService(
+            integration_repo=integration_repo,
+            audit_repo=self._audit_repo,
+            settings=self._settings,
+            encryption_service=encryption,
+            http_client=http_client,
+            dns_resolver=_fake_public_dns_resolver,
+        )
+        ticketing_service = TicketingIntegrationService(
+            integration_repo=integration_repo,
+            finding_repo=finding_repo,
+            audit_repo=self._audit_repo,
+            settings=self._settings,
+            encryption_service=encryption,
+            http_client=http_client,
+            outbound_webhook_service=webhook_service,
+            dns_resolver=_fake_public_dns_resolver,
+        )
         connector_service = ConnectorService(
             connector_repo=connector_repo,  # type: ignore[arg-type]
             iam_repo=self._iam_repo,  # type: ignore[arg-type]
             audit_repo=self._audit_repo,  # type: ignore[arg-type]
-            encryption_service=CredentialEncryptionService.from_settings(self._settings),
+            encryption_service=encryption,
             time_budget_seconds=self._settings.connector_time_budget_seconds,
+        )
+        finding_service = FindingService(
+            finding_repo=finding_repo,  # type: ignore[arg-type]
+            audit_repo=self._audit_repo,  # type: ignore[arg-type]
+            settings=self._settings,
+            dispatcher=make_recording_dispatcher(self._store, self._settings),
+            ticketing_service=ticketing_service,
+            outbound_webhook_service=webhook_service,
         )
         try:
             yield SchedulerTenantSession(
@@ -2071,6 +2211,8 @@ class FakeSchedulerSessionProvider:
                 audit_repo=self._audit_repo,
                 commit=_release_tx_locks,
                 rollback=_release_tx_locks,
+                finding_service=finding_service,
+                outbound_webhook_service=webhook_service,
             )
         finally:
             await _release_tx_locks()
@@ -4759,6 +4901,21 @@ class FakeEnrichmentRepository:
         if finding_id_set is not None and not finding_id_set:
             return 0
 
+        severity_sla_policy = self._store.tenant_sla_policies.get(tenant_id)
+        sev_policy = (
+            SeveritySlaPolicy(
+                critical_days=int(severity_sla_policy.critical_days),
+                high_days=int(severity_sla_policy.high_days),
+                medium_days=int(severity_sla_policy.medium_days),
+                low_days=int(severity_sla_policy.low_days),
+                info_days=int(severity_sla_policy.info_days),
+                approaching_threshold_hours=int(severity_sla_policy.approaching_threshold_hours),
+                kev_sla_override=bool(severity_sla_policy.kev_sla_override),
+            )
+            if severity_sla_policy is not None
+            else None
+        )
+
         ts = now or datetime.now(UTC)
         recomputed = 0
         for finding in self._store.findings.values():
@@ -4796,14 +4953,24 @@ class FakeEnrichmentRepository:
                 ),
                 weights=weights,
             )
-            sla_due = compute_sla_due(
-                risk_score=result.score,
-                first_seen_at=finding.first_seen_at,
-                status=finding.status,
-                is_kev=bool(vuln.is_kev),
-                kev_due_date=vuln.kev_due_date,
-                sla_policy=sla_policy,
-            )
+            if sev_policy is not None:
+                sla_due = compute_severity_sla_due(
+                    severity=finding.severity,
+                    first_seen_at=finding.first_seen_at,
+                    status=finding.status,
+                    policy=sev_policy,
+                    is_kev=bool(vuln.is_kev),
+                    kev_due_date=vuln.kev_due_date,
+                )
+            else:
+                sla_due = compute_sla_due(
+                    risk_score=result.score,
+                    first_seen_at=finding.first_seen_at,
+                    status=finding.status,
+                    is_kev=bool(vuln.is_kev),
+                    kev_due_date=vuln.kev_due_date,
+                    sla_policy=sla_policy,
+                )
             finding.risk_score = result.score
             finding.risk_breakdown = result.to_dict()
             finding.sla_due = sla_due
@@ -4906,6 +5073,865 @@ class FakeEnrichmentRepository:
         return vuln, detailed
 
 
+class _RecordingSlackResponse:
+    def __init__(self, status_code: int = 200) -> None:
+        self.status_code = status_code
+        self.text = "ok"
+
+
+class _RecordingSlackHttpClient:
+    def __init__(self, store: InMemoryStore) -> None:
+        self._store = store
+
+    async def post(self, url: str, *, json: dict[str, Any], timeout: float = 8.0) -> _RecordingSlackResponse:
+        self._store.sent_slack_webhooks.append({"url": url, "json": json})
+        return _RecordingSlackResponse(200)
+
+
+def make_recording_dispatcher(store: InMemoryStore, settings: Settings) -> NotificationDispatcher:
+    async def _email_sender(to_email: str, subject: str, body: str) -> None:
+        store.sent_emails.append({"to_email": to_email, "subject": subject, "body": body})
+
+    return NotificationDispatcher(
+        settings=settings,
+        http_client=_RecordingSlackHttpClient(store),
+        email_sender=_email_sender,
+    )
+
+
+class FakeFindingRepository:
+    """In-memory tenant-scoped FindingRepository mirroring FindingRepository."""
+
+    def __init__(self, store: InMemoryStore) -> None:
+        self._store = store
+
+    async def get_tenant_user(self, *, tenant_id: UUID, user_id: UUID) -> FakeUser | None:
+        user = self._store.users.get(user_id)
+        if user is None or user.tenant_id != tenant_id or not user.is_active:
+            return None
+        return user
+
+    async def get_tenant_group(self, *, tenant_id: UUID, group_id: UUID) -> FakeGroup | None:
+        grp = self._store.groups.get(group_id)
+        if grp is None or grp.tenant_id != tenant_id:
+            return None
+        return grp
+
+    async def list_group_member_users(self, *, tenant_id: UUID, group_id: UUID) -> list[FakeUser]:
+        return [
+            u
+            for u in self._store.users.values()
+            if u.tenant_id == tenant_id and u.is_active and group_id in u.group_ids
+        ]
+
+    async def list_tenant_admin_users(self, *, tenant_id: UUID) -> list[FakeUser]:
+        return [
+            u
+            for u in self._store.users.values()
+            if u.tenant_id == tenant_id
+            and u.is_active
+            and u.role_name in ("tenant_admin", "platform_admin", "admin")
+        ]
+
+    async def list_findings(
+        self,
+        *,
+        tenant_id: UUID,
+        allowed_group_ids: set[UUID] | None,
+        statuses: Any = None,
+        severities: Any = None,
+        asset_id: UUID | None = None,
+        assigned_to_user_id: UUID | None = None,
+        assigned_to_group_id: UUID | None = None,
+        unassigned_only: bool = False,
+        scanner: str | None = None,
+        is_kev: bool | None = None,
+        overdue_only: bool = False,
+        search: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+        now: datetime | None = None,
+    ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
+        if allowed_group_ids is not None and not allowed_group_ids:
+            return [], 0, {}
+        ts = now or datetime.now(UTC)
+        status_set = {s.strip().lower() for s in statuses if s and s.strip()} if statuses else None
+        sev_set = {s.strip().lower() for s in severities if s and s.strip()} if severities else None
+        term = search.strip().lower() if search and search.strip() else None
+
+        rows: list[tuple[FakeFinding, FakeAsset, FakeVulnerability]] = []
+        for f in self._store.findings.values():
+            if f.tenant_id != tenant_id:
+                continue
+            asset = self._store.assets.get(f.asset_id)
+            vuln = self._store.vulnerabilities.get(f.vulnerability_id)
+            if asset is None or asset.deleted_at is not None or vuln is None:
+                continue
+            if allowed_group_ids is not None and asset.owner_group_id not in allowed_group_ids:
+                if f.assigned_to_group_id not in allowed_group_ids:
+                    continue
+            if status_set and f.status not in status_set:
+                continue
+            if sev_set and f.severity not in sev_set:
+                continue
+            if asset_id is not None and f.asset_id != asset_id:
+                continue
+            if assigned_to_user_id is not None and f.assigned_to_user_id != assigned_to_user_id:
+                continue
+            if assigned_to_group_id is not None and f.assigned_to_group_id != assigned_to_group_id:
+                continue
+            if unassigned_only and (f.assigned_to_user_id is not None or f.assigned_to_group_id is not None):
+                continue
+            if scanner and scanner.strip() and scanner.strip().lower() not in f.scanner.lower():
+                continue
+            if is_kev is not None and bool(vuln.is_kev) != is_kev:
+                continue
+            if overdue_only and (
+                f.sla_due is None or f.sla_due > ts or f.status in CLOSED_SLA_STATUSES
+            ):
+                continue
+            if term:
+                hay = " ".join(
+                    filter(None, [vuln.title, vuln.external_id, vuln.cve_id, asset.name, f.location])
+                ).lower()
+                if term not in hay:
+                    continue
+            rows.append((f, asset, vuln))
+
+        rows.sort(key=lambda item: (float(item[0].risk_score or 0.0), item[0].last_seen_at), reverse=True)
+        total = len(rows)
+        by_status: dict[str, int] = {}
+        for f, _a, _v in rows:
+            by_status[f.status] = by_status.get(f.status, 0) + 1
+
+        sliced = rows[offset : offset + limit]
+        items: list[dict[str, Any]] = []
+        for f, asset, vuln in sliced:
+            u = self._store.users.get(f.assigned_to_user_id) if f.assigned_to_user_id else None
+            g = self._store.groups.get(f.assigned_to_group_id) if f.assigned_to_group_id else None
+            items.append(
+                {
+                    "finding": f,
+                    "asset": asset,
+                    "vulnerability": vuln,
+                    "assigned_to_email": u.email if u else None,
+                    "assigned_to_group_name": g.name if g else None,
+                    "comments_count": sum(
+                        1
+                        for c in self._store.finding_comments.values()
+                        if c.tenant_id == tenant_id and c.finding_id == f.id
+                    ),
+                    "attachments_count": sum(
+                        1
+                        for a in self._store.finding_attachments.values()
+                        if a.tenant_id == tenant_id and a.finding_id == f.id
+                    ),
+                    "pending_exceptions_count": sum(
+                        1
+                        for e in self._store.finding_exceptions.values()
+                        if e.tenant_id == tenant_id
+                        and e.finding_id == f.id
+                        and e.status == ExceptionStatus.PENDING.value
+                    ),
+                }
+            )
+        return items, total, by_status
+
+    async def get_finding_bundle(
+        self,
+        *,
+        tenant_id: UUID,
+        finding_id: UUID,
+    ) -> dict[str, Any] | None:
+        f = self._store.findings.get(finding_id)
+        if f is None or f.tenant_id != tenant_id:
+            return None
+        asset = self._store.assets.get(f.asset_id)
+        vuln = self._store.vulnerabilities.get(f.vulnerability_id)
+        if asset is None or asset.deleted_at is not None or vuln is None:
+            return None
+        u = self._store.users.get(f.assigned_to_user_id) if f.assigned_to_user_id else None
+        g = self._store.groups.get(f.assigned_to_group_id) if f.assigned_to_group_id else None
+        sources = sorted(
+            (
+                s
+                for s in self._store.finding_sources.values()
+                if s.tenant_id == tenant_id and s.finding_id == f.id
+            ),
+            key=lambda s: s.last_seen,
+            reverse=True,
+        )
+        return {
+            "finding": f,
+            "asset": asset,
+            "vulnerability": vuln,
+            "assigned_to_email": u.email if u else None,
+            "assigned_to_group_name": g.name if g else None,
+            "sources": sources,
+            "comments": await self.list_comments(tenant_id=tenant_id, finding_id=f.id),
+            "attachments": await self.list_attachments(tenant_id=tenant_id, finding_id=f.id),
+            "exceptions": await self.list_exceptions(tenant_id=tenant_id, finding_id=f.id),
+            "activities": await self.list_activities(tenant_id=tenant_id, finding_id=f.id),
+        }
+
+    async def save_finding(self, finding: FakeFinding) -> FakeFinding:
+        finding.updated_at = datetime.now(UTC)
+        self._store.findings[finding.id] = finding
+        return finding
+
+    async def list_comments(self, *, tenant_id: UUID, finding_id: UUID) -> list[FindingComment]:
+        rows = [
+            c
+            for c in self._store.finding_comments.values()
+            if c.tenant_id == tenant_id and c.finding_id == finding_id
+        ]
+        rows.sort(key=lambda c: c.created_at)
+        return rows
+
+    async def create_comment(self, comment: FindingComment) -> FindingComment:
+        now = datetime.now(UTC)
+        if getattr(comment, "id", None) is None:
+            comment.id = uuid4()
+        if getattr(comment, "created_at", None) is None:
+            comment.created_at = now
+        if getattr(comment, "updated_at", None) is None:
+            comment.updated_at = now
+        self._store.finding_comments[comment.id] = comment
+        return comment
+
+    async def list_attachments(self, *, tenant_id: UUID, finding_id: UUID) -> list[FindingAttachment]:
+        rows = [
+            a
+            for a in self._store.finding_attachments.values()
+            if a.tenant_id == tenant_id and a.finding_id == finding_id
+        ]
+        rows.sort(key=lambda a: a.created_at)
+        return rows
+
+    async def get_attachment(
+        self, *, tenant_id: UUID, finding_id: UUID, attachment_id: UUID
+    ) -> FindingAttachment | None:
+        att = self._store.finding_attachments.get(attachment_id)
+        if att is None or att.tenant_id != tenant_id or att.finding_id != finding_id:
+            return None
+        return att
+
+    async def create_attachment(self, attachment: FindingAttachment) -> FindingAttachment:
+        now = datetime.now(UTC)
+        if getattr(attachment, "id", None) is None:
+            attachment.id = uuid4()
+        if getattr(attachment, "created_at", None) is None:
+            attachment.created_at = now
+        self._store.finding_attachments[attachment.id] = attachment
+        return attachment
+
+    async def list_activities(self, *, tenant_id: UUID, finding_id: UUID) -> list[FindingActivity]:
+        rows = [
+            a
+            for a in self._store.finding_activities.values()
+            if a.tenant_id == tenant_id and a.finding_id == finding_id
+        ]
+        rows.sort(key=lambda a: a.created_at, reverse=True)
+        return rows
+
+    async def create_activity(self, activity: FindingActivity) -> FindingActivity:
+        now = datetime.now(UTC)
+        if getattr(activity, "id", None) is None:
+            activity.id = uuid4()
+        if getattr(activity, "created_at", None) is None:
+            activity.created_at = now
+        self._store.finding_activities[activity.id] = activity
+        return activity
+
+    async def list_exceptions(self, *, tenant_id: UUID, finding_id: UUID) -> list[FindingException]:
+        rows = [
+            e
+            for e in self._store.finding_exceptions.values()
+            if e.tenant_id == tenant_id and e.finding_id == finding_id
+        ]
+        rows.sort(key=lambda e: e.created_at, reverse=True)
+        return rows
+
+    async def get_exception_by_id(
+        self, *, tenant_id: UUID, finding_id: UUID, exception_id: UUID
+    ) -> FindingException | None:
+        exc = self._store.finding_exceptions.get(exception_id)
+        if exc is None or exc.tenant_id != tenant_id or exc.finding_id != finding_id:
+            return None
+        return exc
+
+    async def create_exception(self, exc_row: FindingException) -> FindingException:
+        now = datetime.now(UTC)
+        if getattr(exc_row, "id", None) is None:
+            exc_row.id = uuid4()
+        if getattr(exc_row, "created_at", None) is None:
+            exc_row.created_at = now
+        if getattr(exc_row, "updated_at", None) is None:
+            exc_row.updated_at = now
+        self._store.finding_exceptions[exc_row.id] = exc_row
+        return exc_row
+
+    async def save_exception(self, exc_row: FindingException) -> FindingException:
+        exc_row.updated_at = datetime.now(UTC)
+        self._store.finding_exceptions[exc_row.id] = exc_row
+        return exc_row
+
+    async def find_due_expired_exceptions(
+        self, *, tenant_id: UUID, now: datetime
+    ) -> list[tuple[FindingException, FakeFinding, FakeAsset, FakeVulnerability]]:
+        rows: list[tuple[FindingException, FakeFinding, FakeAsset, FakeVulnerability]] = []
+        for exc in self._store.finding_exceptions.values():
+            if (
+                exc.tenant_id == tenant_id
+                and exc.status == ExceptionStatus.APPROVED.value
+                and exc.expires_at <= now
+            ):
+                f = self._store.findings.get(exc.finding_id)
+                if f is None or f.tenant_id != tenant_id:
+                    continue
+                asset = self._store.assets.get(f.asset_id)
+                vuln = self._store.vulnerabilities.get(f.vulnerability_id)
+                if asset is None or asset.deleted_at is not None or vuln is None:
+                    continue
+                rows.append((exc, f, asset, vuln))
+        return rows
+
+    async def list_active_findings_with_sla(
+        self, *, tenant_id: UUID
+    ) -> list[tuple[FakeFinding, FakeAsset, FakeVulnerability]]:
+        rows: list[tuple[FakeFinding, FakeAsset, FakeVulnerability]] = []
+        for f in self._store.findings.values():
+            if (
+                f.tenant_id == tenant_id
+                and f.sla_due is not None
+                and f.status not in CLOSED_SLA_STATUSES
+            ):
+                asset = self._store.assets.get(f.asset_id)
+                vuln = self._store.vulnerabilities.get(f.vulnerability_id)
+                if asset is None or asset.deleted_at is not None or vuln is None:
+                    continue
+                rows.append((f, asset, vuln))
+        return rows
+
+    async def list_all_findings_for_sla_recompute(
+        self, *, tenant_id: UUID
+    ) -> list[tuple[FakeFinding, FakeVulnerability]]:
+        rows: list[tuple[FakeFinding, FakeVulnerability]] = []
+        for f in self._store.findings.values():
+            if f.tenant_id == tenant_id:
+                vuln = self._store.vulnerabilities.get(f.vulnerability_id)
+                if vuln is not None:
+                    rows.append((f, vuln))
+        return rows
+
+    async def get_sla_policy(self, *, tenant_id: UUID) -> TenantSlaPolicy | None:
+        return self._store.tenant_sla_policies.get(tenant_id)
+
+    async def upsert_sla_policy(
+        self,
+        *,
+        tenant_id: UUID,
+        critical_days: int,
+        high_days: int,
+        medium_days: int,
+        low_days: int,
+        info_days: int,
+        approaching_threshold_hours: int,
+        kev_sla_override: bool,
+        updated_by_user_id: UUID | None,
+    ) -> TenantSlaPolicy:
+        now = datetime.now(UTC)
+        existing = self._store.tenant_sla_policies.get(tenant_id)
+        if existing is None:
+            existing = TenantSlaPolicy(
+                id=uuid4(),
+                tenant_id=tenant_id,
+                critical_days=critical_days,
+                high_days=high_days,
+                medium_days=medium_days,
+                low_days=low_days,
+                info_days=info_days,
+                approaching_threshold_hours=approaching_threshold_hours,
+                kev_sla_override=kev_sla_override,
+                updated_by_user_id=updated_by_user_id,
+                created_at=now,
+                updated_at=now,
+            )
+            self._store.tenant_sla_policies[tenant_id] = existing
+        else:
+            existing.critical_days = critical_days
+            existing.high_days = high_days
+            existing.medium_days = medium_days
+            existing.low_days = low_days
+            existing.info_days = info_days
+            existing.approaching_threshold_hours = approaching_threshold_hours
+            existing.kev_sla_override = kev_sla_override
+            existing.updated_by_user_id = updated_by_user_id
+            existing.updated_at = now
+        return existing
+
+    async def list_saved_filters(
+        self, *, tenant_id: UUID, user_id: UUID
+    ) -> list[FindingSavedFilter]:
+        rows = [
+            item
+            for item in self._store.finding_saved_filters.values()
+            if item.tenant_id == tenant_id
+            and (item.owner_user_id == user_id or bool(item.is_shared))
+        ]
+        rows.sort(key=lambda item: item.name.lower())
+        return rows
+
+    async def get_saved_filter(
+        self, *, tenant_id: UUID, filter_id: UUID
+    ) -> FindingSavedFilter | None:
+        item = self._store.finding_saved_filters.get(filter_id)
+        if item is None or item.tenant_id != tenant_id:
+            return None
+        return item
+
+    async def create_saved_filter(self, item: FindingSavedFilter) -> FindingSavedFilter:
+        now = datetime.now(UTC)
+        if getattr(item, "id", None) is None:
+            item.id = uuid4()
+        if getattr(item, "created_at", None) is None:
+            item.created_at = now
+        if getattr(item, "updated_at", None) is None:
+            item.updated_at = now
+        self._store.finding_saved_filters[item.id] = item
+        return item
+
+    async def delete_saved_filter(self, item: FindingSavedFilter) -> None:
+        self._store.finding_saved_filters.pop(item.id, None)
+
+    async def list_in_app_notifications(
+        self,
+        *,
+        tenant_id: UUID,
+        user_id: UUID,
+        unread_only: bool = False,
+        limit: int = 50,
+    ) -> tuple[list[InAppNotification], int]:
+        matching = [
+            n
+            for n in self._store.in_app_notifications.values()
+            if n.tenant_id == tenant_id and (n.user_id == user_id or n.user_id is None)
+        ]
+        matching.sort(key=lambda n: n.created_at, reverse=True)
+        unread_count = sum(1 for n in matching if n.read_at is None)
+        if unread_only:
+            matching = [n for n in matching if n.read_at is None]
+        return matching[:limit], unread_count
+
+    async def mark_notification_read(
+        self,
+        *,
+        tenant_id: UUID,
+        user_id: UUID,
+        notification_id: UUID,
+    ) -> int:
+        n = self._store.in_app_notifications.get(notification_id)
+        if (
+            n is not None
+            and n.tenant_id == tenant_id
+            and (n.user_id == user_id or n.user_id is None)
+            and n.read_at is None
+        ):
+            n.read_at = datetime.now(UTC)
+            return 1
+        return 0
+
+    async def mark_all_notifications_read(self, *, tenant_id: UUID, user_id: UUID) -> int:
+        now = datetime.now(UTC)
+        count = 0
+        for n in self._store.in_app_notifications.values():
+            if (
+                n.tenant_id == tenant_id
+                and (n.user_id == user_id or n.user_id is None)
+                and n.read_at is None
+            ):
+                n.read_at = now
+                count += 1
+        return count
+
+    async def create_in_app_notification(
+        self, notification: InAppNotification
+    ) -> InAppNotification:
+        now = datetime.now(UTC)
+        if getattr(notification, "id", None) is None:
+            notification.id = uuid4()
+        if getattr(notification, "created_at", None) is None:
+            notification.created_at = now
+        self._store.in_app_notifications[notification.id] = notification
+        return notification
+
+    async def get_notification_channel(
+        self, *, tenant_id: UUID
+    ) -> TenantNotificationChannel | None:
+        return self._store.tenant_notification_channels.get(tenant_id)
+
+    async def upsert_notification_channel(
+        self, channel: TenantNotificationChannel
+    ) -> TenantNotificationChannel:
+        now = datetime.now(UTC)
+        if getattr(channel, "id", None) is None:
+            channel.id = uuid4()
+        if getattr(channel, "created_at", None) is None:
+            channel.created_at = now
+        channel.updated_at = now
+        self._store.tenant_notification_channels[channel.tenant_id] = channel
+        return channel
+
+    async def create_delivery_log(
+        self, log_entry: NotificationDeliveryLog
+    ) -> NotificationDeliveryLog:
+        now = datetime.now(UTC)
+        if getattr(log_entry, "id", None) is None:
+            log_entry.id = uuid4()
+        if getattr(log_entry, "created_at", None) is None:
+            log_entry.created_at = now
+        self._store.notification_delivery_logs[log_entry.id] = log_entry
+        return log_entry
+
+    async def list_tenant_ids_needing_sweep(self, *, now: datetime) -> list[UUID]:
+        seen: list[UUID] = []
+        seen_set: set[UUID] = set()
+        for exc in self._store.finding_exceptions.values():
+            if exc.status == ExceptionStatus.APPROVED.value and exc.expires_at <= now:
+                if exc.tenant_id not in seen_set:
+                    seen_set.add(exc.tenant_id)
+                    seen.append(exc.tenant_id)
+        for f in self._store.findings.values():
+            if f.sla_due is not None and f.status not in CLOSED_SLA_STATUSES:
+                if f.tenant_id not in seen_set:
+                    seen_set.add(f.tenant_id)
+                    seen.append(f.tenant_id)
+        return seen
+
+    async def list_user_notification_preferences(
+        self,
+        *,
+        tenant_id: UUID,
+        user_ids: list[UUID] | tuple[UUID, ...] = (),
+        emails: list[str] | tuple[str, ...] = (),
+    ) -> dict[str, FakeNotificationPreference]:
+        wanted_uids = set(user_ids)
+        wanted_emails = {e.strip().lower() for e in emails if e and e.strip()}
+        result: dict[str, FakeNotificationPreference] = {}
+        for u in self._store.users.values():
+            if u.tenant_id != tenant_id:
+                continue
+            email_lower = u.email.strip().lower()
+            if u.id in wanted_uids or email_lower in wanted_emails:
+                pref = self._store.notification_preferences.get((tenant_id, u.id))
+                if pref is not None:
+                    result[email_lower] = pref
+        return result
+
+
+def _fake_public_dns_resolver(hostname: str) -> list[str]:
+    cleaned = (hostname or "").strip().lower()
+    if cleaned in ("localhost", "127.0.0.1", "metadata.google.internal") or cleaned.endswith(
+        (".localhost", ".local", ".internal")
+    ):
+        return ["127.0.0.1"]
+    return ["93.184.216.34"]
+
+
+class _RecordingIntegrationHttpClient:
+    """In-memory fake HTTP client for Jira, ServiceNow, and Outbound Webhooks."""
+
+    def __init__(self, store: InMemoryStore) -> None:
+        self._store = store
+        self._jira_counter = 100
+        self._sn_counter = 200
+
+    async def post(
+        self,
+        url: str,
+        *,
+        content: bytes | str | None = None,
+        headers: dict[str, str] | None = None,
+        json: Any = None,
+    ) -> HttpxResponse:
+        raw_bytes = (
+            content.encode("utf-8")
+            if isinstance(content, str)
+            else bytes(content or b"")
+        )
+        self._store.outbound_webhook_requests.append(
+            {
+                "url": url,
+                "headers": dict(headers or {}),
+                "raw_body": raw_bytes,
+                "json": json,
+            }
+        )
+        code = int(self._store.mock_webhook_status_code)
+        return HttpxResponse(status_code=code, json={"received": code < 300})
+
+    async def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        json_body: dict[str, Any] | None = None,
+        json: dict[str, Any] | None = None,
+    ) -> HttpxResponse:
+        payload = json if json is not None else (json_body or {})
+        self._store.ticketing_http_requests.append(
+            {
+                "method": method,
+                "url": url,
+                "headers": dict(headers or {}),
+                "json": payload,
+            }
+        )
+        if "/rest/api/3/issue" in url:
+            if url.endswith("/transitions"):
+                return HttpxResponse(status_code=204, content=b"")
+            self._jira_counter += 1
+            key = f"SEC-{self._jira_counter}"
+            code = int(self._store.mock_jira_status_code)
+            return HttpxResponse(
+                status_code=code,
+                json={"id": f"{10000 + self._jira_counter}", "key": key},
+            )
+        if "/api/now/table/" in url:
+            if method.upper() == "PATCH":
+                return HttpxResponse(status_code=200, json={"result": payload})
+            self._sn_counter += 1
+            num = f"INC{self._sn_counter:07d}"
+            sys_id = uuid4().hex
+            code = int(self._store.mock_servicenow_status_code)
+            return HttpxResponse(
+                status_code=code,
+                json={"result": {"sys_id": sys_id, "number": num, "state": "1"}},
+            )
+        return HttpxResponse(status_code=200, json={"ok": True})
+
+
+class FakeIntegrationRepository:
+    """In-memory repository mirroring IntegrationRepository for tests."""
+
+    def __init__(self, store: InMemoryStore) -> None:
+        self._store = store
+
+    async def list_integrations(self, *, tenant_id: UUID) -> list[TenantIntegration]:
+        rows = [
+            row for row in self._store.tenant_integrations.values() if row.tenant_id == tenant_id
+        ]
+        rows.sort(key=lambda r: r.provider)
+        return rows
+
+    async def get_integration_by_id(
+        self, *, tenant_id: UUID, integration_id: UUID
+    ) -> TenantIntegration | None:
+        row = self._store.tenant_integrations.get(integration_id)
+        if row is None or row.tenant_id != tenant_id:
+            return None
+        return row
+
+    async def get_integration_by_provider(
+        self, *, tenant_id: UUID, provider: str
+    ) -> TenantIntegration | None:
+        clean = provider.strip().lower()
+        for row in self._store.tenant_integrations.values():
+            if row.tenant_id == tenant_id and row.provider == clean:
+                return row
+        return None
+
+    async def save_integration(self, integration: TenantIntegration) -> TenantIntegration:
+        now = datetime.now(UTC)
+        if getattr(integration, "id", None) is None:
+            integration.id = uuid4()
+        if getattr(integration, "created_at", None) is None:
+            integration.created_at = now
+        integration.updated_at = now
+        self._store.tenant_integrations[integration.id] = integration
+        return integration
+
+    async def delete_integration(self, integration: TenantIntegration) -> None:
+        self._store.tenant_integrations.pop(integration.id, None)
+
+    async def list_tickets_for_finding(
+        self, *, tenant_id: UUID, finding_id: UUID
+    ) -> list[FindingTicket]:
+        rows = [
+            t
+            for t in self._store.finding_tickets.values()
+            if t.tenant_id == tenant_id and t.finding_id == finding_id
+        ]
+        rows.sort(key=lambda t: t.created_at, reverse=True)
+        return rows
+
+    async def get_ticket_by_finding_and_provider(
+        self, *, tenant_id: UUID, finding_id: UUID, provider: str
+    ) -> FindingTicket | None:
+        clean = provider.strip().lower()
+        for t in self._store.finding_tickets.values():
+            if t.tenant_id == tenant_id and t.finding_id == finding_id and t.provider == clean:
+                return t
+        return None
+
+    async def get_ticket_by_external_key(
+        self, *, tenant_id: UUID, provider: str, external_ticket_key: str
+    ) -> FindingTicket | None:
+        clean_p = provider.strip().lower()
+        clean_k = external_ticket_key.strip()
+        for t in self._store.finding_tickets.values():
+            if (
+                t.tenant_id == tenant_id
+                and t.provider == clean_p
+                and t.external_ticket_key == clean_k
+            ):
+                return t
+        return None
+
+    async def save_ticket(self, ticket: FindingTicket) -> FindingTicket:
+        now = datetime.now(UTC)
+        if getattr(ticket, "id", None) is None:
+            ticket.id = uuid4()
+        if getattr(ticket, "created_at", None) is None:
+            ticket.created_at = now
+        ticket.updated_at = now
+        self._store.finding_tickets[ticket.id] = ticket
+        return ticket
+
+    async def list_api_keys(self, *, tenant_id: UUID) -> list[TenantApiKey]:
+        rows = [k for k in self._store.tenant_api_keys.values() if k.tenant_id == tenant_id]
+        rows.sort(key=lambda k: k.created_at, reverse=True)
+        return rows
+
+    async def get_api_key_by_id(
+        self, *, tenant_id: UUID, key_id: UUID
+    ) -> TenantApiKey | None:
+        k = self._store.tenant_api_keys.get(key_id)
+        if k is None or k.tenant_id != tenant_id:
+            return None
+        return k
+
+    async def get_api_key_by_hash(self, *, key_hash: str) -> TenantApiKey | None:
+        for k in self._store.tenant_api_keys.values():
+            if k.key_hash == key_hash:
+                return k
+        return None
+
+    async def save_api_key(self, api_key: TenantApiKey) -> TenantApiKey:
+        now = datetime.now(UTC)
+        if getattr(api_key, "id", None) is None:
+            api_key.id = uuid4()
+        if getattr(api_key, "created_at", None) is None:
+            api_key.created_at = now
+        api_key.updated_at = now
+        self._store.tenant_api_keys[api_key.id] = api_key
+        return api_key
+
+    async def list_webhooks(self, *, tenant_id: UUID) -> list[OutboundWebhook]:
+        rows = [w for w in self._store.outbound_webhooks.values() if w.tenant_id == tenant_id]
+        rows.sort(key=lambda w: w.created_at, reverse=True)
+        return rows
+
+    async def list_active_webhooks_for_event(
+        self, *, tenant_id: UUID, event_type: str
+    ) -> list[OutboundWebhook]:
+        return [
+            w
+            for w in self._store.outbound_webhooks.values()
+            if w.tenant_id == tenant_id and bool(w.is_active) and event_type in (w.events or [])
+        ]
+
+    async def get_webhook_by_id(
+        self, *, tenant_id: UUID, webhook_id: UUID
+    ) -> OutboundWebhook | None:
+        w = self._store.outbound_webhooks.get(webhook_id)
+        if w is None or w.tenant_id != tenant_id:
+            return None
+        return w
+
+    async def save_webhook(self, webhook: OutboundWebhook) -> OutboundWebhook:
+        now = datetime.now(UTC)
+        if getattr(webhook, "id", None) is None:
+            webhook.id = uuid4()
+        if getattr(webhook, "created_at", None) is None:
+            webhook.created_at = now
+        webhook.updated_at = now
+        self._store.outbound_webhooks[webhook.id] = webhook
+        return webhook
+
+    async def delete_webhook(self, webhook: OutboundWebhook) -> None:
+        self._store.outbound_webhooks.pop(webhook.id, None)
+
+    async def list_deliveries_for_webhook(
+        self, *, tenant_id: UUID, webhook_id: UUID, limit: int = 50
+    ) -> list[OutboundWebhookDelivery]:
+        rows = [
+            d
+            for d in self._store.outbound_webhook_deliveries.values()
+            if d.tenant_id == tenant_id and d.webhook_id == webhook_id
+        ]
+        rows.sort(key=lambda d: d.created_at, reverse=True)
+        return rows[:limit]
+
+    async def get_delivery_by_id(
+        self, *, tenant_id: UUID, webhook_id: UUID, delivery_id: UUID
+    ) -> OutboundWebhookDelivery | None:
+        d = self._store.outbound_webhook_deliveries.get(delivery_id)
+        if d is None or d.tenant_id != tenant_id or d.webhook_id != webhook_id:
+            return None
+        return d
+
+    async def save_delivery(
+        self, delivery: OutboundWebhookDelivery
+    ) -> OutboundWebhookDelivery:
+        now = datetime.now(UTC)
+        if getattr(delivery, "id", None) is None:
+            delivery.id = uuid4()
+        if getattr(delivery, "created_at", None) is None:
+            delivery.created_at = now
+        delivery.updated_at = now
+        self._store.outbound_webhook_deliveries[delivery.id] = delivery
+        return delivery
+
+    async def list_due_deliveries(
+        self, *, tenant_id: UUID, now: datetime, limit: int = 50
+    ) -> list[tuple[OutboundWebhookDelivery, OutboundWebhook]]:
+        due: list[tuple[OutboundWebhookDelivery, OutboundWebhook]] = []
+        for d in self._store.outbound_webhook_deliveries.values():
+            if d.tenant_id != tenant_id:
+                continue
+            if d.status not in (
+                WebhookDeliveryStatus.PENDING.value,
+                WebhookDeliveryStatus.RETRYING.value,
+            ):
+                continue
+            if d.next_attempt_at > now:
+                continue
+            wh = self._store.outbound_webhooks.get(d.webhook_id)
+            if wh is not None and wh.tenant_id == tenant_id and bool(wh.is_active):
+                due.append((d, wh))
+        due.sort(key=lambda item: item[0].next_attempt_at)
+        return due[:limit]
+
+    async def list_tenants_with_due_webhook_deliveries(self, *, now: datetime) -> list[UUID]:
+        seen: list[UUID] = []
+        seen_set: set[UUID] = set()
+        for d in self._store.outbound_webhook_deliveries.values():
+            if (
+                d.status
+                in (
+                    WebhookDeliveryStatus.PENDING.value,
+                    WebhookDeliveryStatus.RETRYING.value,
+                )
+                and d.next_attempt_at <= now
+                and d.tenant_id not in seen_set
+            ):
+                seen_set.add(d.tenant_id)
+                seen.append(d.tenant_id)
+        return seen
+
+
 class DummyAsyncSession:
     async def commit(self) -> None:
         return None
@@ -4938,6 +5964,210 @@ def store(org_id: UUID, other_org_id: UUID) -> InMemoryStore:
 @pytest.fixture
 def fake_health_repo() -> FakeHealthRepository:
     return FakeHealthRepository(pg_ok=True, redis_ok=True)
+
+
+class FakeDashboardCache:
+    def __init__(self, store: InMemoryStore) -> None:
+        self._store = store
+
+    async def get(self, key: str) -> str | None:
+        val = self._store.dashboard_cache_store.get(key)
+        if val is None:
+            self._store.dashboard_cache_misses += 1
+        else:
+            self._store.dashboard_cache_hits += 1
+        return val
+
+    async def set(self, key: str, value: str, *, ttl_seconds: int = 300) -> bool:
+        self._store.dashboard_cache_store[key] = value
+        return True
+
+    async def delete(self, key: str) -> bool:
+        self._store.dashboard_cache_store.pop(key, None)
+        return True
+
+
+class FakeReportingRepository:
+    def __init__(self, store: InMemoryStore) -> None:
+        self._store = store
+
+    async def resolve_domain_group_ids(
+        self,
+        *,
+        tenant_id: UUID,
+        domain_ids: tuple[UUID, ...] | list[UUID],
+    ) -> list[UUID]:
+        dset = set(domain_ids)
+        return [
+            g.id
+            for g in self._store.groups.values()
+            if g.tenant_id == tenant_id and g.domain_id in dset
+        ]
+
+    async def load_metric_snapshot(
+        self,
+        *,
+        tenant_id: UUID,
+        group_ids: list[UUID] | None = None,
+        scope_key: str = "tenant",
+    ) -> DashboardMetricSnapshotInput:
+        self._store.dashboard_snapshot_loads += 1
+        scoped_set = set(group_ids) if group_ids is not None else None
+
+        if scoped_set is not None and len(scoped_set) == 0:
+            return DashboardMetricSnapshotInput(tenant_id=tenant_id, scope_key=scope_key)
+
+        groups = [
+            MetricGroupRecord(id=g.id, name=g.name)
+            for g in self._store.groups.values()
+            if g.tenant_id == tenant_id and (scoped_set is None or g.id in scoped_set)
+        ]
+        assets = [
+            MetricAssetRecord(
+                id=a.id,
+                name=a.name,
+                environment=a.environment,
+                criticality=a.criticality,
+                internet_exposed=a.internet_exposed,
+                owner_group_id=a.owner_group_id,
+            )
+            for a in self._store.assets.values()
+            if a.tenant_id == tenant_id
+            and a.deleted_at is None
+            and a.merged_into_asset_id is None
+            and (scoped_set is None or a.owner_group_id in scoped_set)
+        ]
+        asset_ids = {a.id for a in assets}
+
+        findings: list[MetricFindingRecord] = []
+        finding_asset_map: dict[UUID, UUID] = {}
+        for f in self._store.findings.values():
+            if f.tenant_id != tenant_id or f.asset_id not in asset_ids:
+                continue
+            vuln = self._store.vulnerabilities.get(f.vulnerability_id)
+            finding_asset_map[f.id] = f.asset_id
+            findings.append(
+                MetricFindingRecord(
+                    id=f.id,
+                    asset_id=f.asset_id,
+                    vulnerability_id=f.vulnerability_id,
+                    severity=f.severity,
+                    status=f.status,
+                    risk_score=float(f.risk_score),
+                    first_seen_at=f.first_seen_at,
+                    last_seen_at=f.last_seen_at,
+                    updated_at=f.updated_at,
+                    sla_due=f.sla_due,
+                    fixed_at=f.fixed_at,
+                    verified_at=f.verified_at,
+                    cve_id=vuln.cve_id if vuln else None,
+                    title=vuln.title if vuln else "Untitled vulnerability",
+                    is_kev=bool(vuln.is_kev) if vuln else False,
+                    kev_due_date=vuln.kev_due_date if vuln else None,
+                    scanner=f.scanner,
+                    seen_sources=tuple(f.seen_sources or ()),
+                    assigned_to_group_id=f.assigned_to_group_id,
+                )
+            )
+
+        source_links: list[MetricSourceLinkRecord] = []
+        for fs in self._store.finding_sources.values():
+            if fs.tenant_id != tenant_id:
+                continue
+            aid = finding_asset_map.get(fs.finding_id)
+            if aid is not None:
+                source_links.append(
+                    MetricSourceLinkRecord(
+                        finding_id=fs.finding_id,
+                        asset_id=aid,
+                        source=fs.source,
+                        state=fs.state,
+                    )
+                )
+
+        alerts_by_conn: dict[UUID, int] = {}
+        for alert in self._store.connector_alerts.values():
+            if alert.tenant_id == tenant_id and alert.status in ("open", "acknowledged"):
+                alerts_by_conn[alert.connector_id] = alerts_by_conn.get(alert.connector_id, 0) + 1
+
+        connectors = [
+            MetricConnectorRecord(
+                id=c.id,
+                name=c.name,
+                type=c.type,
+                status=c.status,
+                schedule=c.schedule,
+                consecutive_failures=c.consecutive_failures,
+                last_success_at=c.last_success_at,
+                last_error=c.last_error,
+                open_alerts_count=alerts_by_conn.get(c.id, 0),
+            )
+            for c in self._store.connectors.values()
+            if c.tenant_id == tenant_id and (scoped_set is None or c.owner_group_id in scoped_set)
+        ]
+
+        collectors = [
+            MetricCollectorRecord(
+                id=c.id,
+                name=c.name,
+                status=c.status,
+                last_heartbeat=c.last_heartbeat,
+                queue_depth=c.queue_depth,
+            )
+            for c in self._store.collectors.values()
+            if c.tenant_id == tenant_id and (scoped_set is None or c.owner_group_id in scoped_set)
+        ]
+
+        return DashboardMetricSnapshotInput(
+            tenant_id=tenant_id,
+            scope_key=scope_key,
+            groups=groups,
+            assets=assets,
+            findings=findings,
+            source_links=source_links,
+            connectors=connectors,
+            collectors=collectors,
+        )
+
+    async def create_report_export(self, record: ReportExport) -> ReportExport:
+        now = datetime.now(UTC)
+        if getattr(record, "id", None) is None:
+            record.id = uuid4()
+        if getattr(record, "created_at", None) is None:
+            record.created_at = now
+        if getattr(record, "updated_at", None) is None:
+            record.updated_at = now
+        self._store.report_exports[record.id] = record
+        return record
+
+    async def list_report_exports_for_requester(
+        self,
+        *,
+        tenant_id: UUID,
+        requested_by_user_id: UUID,
+        now: datetime,
+        limit: int = 50,
+    ) -> list[ReportExport]:
+        items = [
+            r
+            for r in self._store.report_exports.values()
+            if r.tenant_id == tenant_id
+            and r.requested_by_user_id == requested_by_user_id
+            and r.expires_at > now
+        ]
+        items.sort(key=lambda r: r.created_at, reverse=True)
+        return items[:limit]
+
+    async def get_report_export(
+        self,
+        *,
+        tenant_id: UUID,
+        report_id: UUID,
+    ) -> ReportExport | None:
+        rec = self._store.report_exports.get(report_id)
+        if rec is None or rec.tenant_id != tenant_id:
+            return None
+        return rec
 
 
 @pytest.fixture
@@ -5005,10 +6235,16 @@ def app(
         notification_repo=notification_repo,  # type: ignore[arg-type]
         audit_repo=audit_repo,  # type: ignore[arg-type]
     )
+    finding_repo = FakeFindingRepository(store)
+    dispatcher = make_recording_dispatcher(store, test_settings)
+
     notification_svc = NotificationService(
         notification_repo=notification_repo,  # type: ignore[arg-type]
         session_repo=session_repo,  # type: ignore[arg-type]
         audit_repo=audit_repo,  # type: ignore[arg-type]
+        finding_repo=finding_repo,  # type: ignore[arg-type]
+        settings=test_settings,
+        dispatcher=dispatcher,
     )
     oidc_pkce_svc = OidcPkceService(
         auth_repo=auth_repo,  # type: ignore[arg-type]
@@ -5113,6 +6349,93 @@ def app(
     application.dependency_overrides[get_vulnerability_risk_service] = (
         _make_vulnerability_risk_service
     )
+
+    integration_repo = FakeIntegrationRepository(store)
+    integration_http_client = _RecordingIntegrationHttpClient(store)
+    encryption_svc = CredentialEncryptionService.from_settings(test_settings)
+
+    def _make_api_key_service() -> ApiKeyService:
+        return ApiKeyService(
+            integration_repo=integration_repo,  # type: ignore[arg-type]
+            audit_repo=audit_repo,  # type: ignore[arg-type]
+        )
+
+    def _make_outbound_webhook_service() -> OutboundWebhookService:
+        return OutboundWebhookService(
+            integration_repo=integration_repo,  # type: ignore[arg-type]
+            audit_repo=audit_repo,  # type: ignore[arg-type]
+            settings=test_settings,
+            encryption_service=encryption_svc,
+            http_client=integration_http_client,
+            dns_resolver=_fake_public_dns_resolver,
+        )
+
+    def _make_ticketing_service() -> TicketingIntegrationService:
+        return TicketingIntegrationService(
+            integration_repo=integration_repo,  # type: ignore[arg-type]
+            finding_repo=finding_repo,  # type: ignore[arg-type]
+            audit_repo=audit_repo,  # type: ignore[arg-type]
+            settings=test_settings,
+            encryption_service=encryption_svc,
+            http_client=integration_http_client,
+            outbound_webhook_service=_make_outbound_webhook_service(),
+            dns_resolver=_fake_public_dns_resolver,
+        )
+
+    def _make_finding_service() -> FindingService:
+        return FindingService(
+            finding_repo=finding_repo,  # type: ignore[arg-type]
+            audit_repo=audit_repo,  # type: ignore[arg-type]
+            settings=test_settings,
+            dispatcher=dispatcher,
+            ticketing_service=_make_ticketing_service(),
+            outbound_webhook_service=_make_outbound_webhook_service(),
+        )
+
+    async def _fake_api_key_authenticator(raw_key: str, client_ip: str | None) -> Principal:
+        key_hash = hash_opaque_token(raw_key.strip())
+        record = await integration_repo.get_api_key_by_hash(key_hash=key_hash)
+        if record is None:
+            raise AuthenticationError("Invalid or unrecognized API key.")
+        now = datetime.now(UTC)
+        if record.revoked_at is not None:
+            raise AuthenticationError("This API key has been revoked.")
+        if record.expires_at is not None and record.expires_at <= now:
+            raise AuthenticationError("This API key has expired.")
+        record.last_used_at = now
+        if client_ip:
+            record.last_used_ip = client_ip[:64]
+        await integration_repo.save_api_key(record)
+        return Principal(
+            user_id=record.created_by_user_id or record.id,
+            tenant_id=record.tenant_id,
+            email=f"api-key:{record.key_prefix}",
+            role=Role(record.role),
+            auth_provider="api_key",
+            auth_method="api_key",
+            api_key_id=record.id,
+            api_key_scopes=tuple(record.scopes or ()),
+        )
+
+    def _make_reporting_service() -> ReportingService:
+        return ReportingService(
+            reporting_repo=FakeReportingRepository(store),
+            audit_repo=audit_repo,  # type: ignore[arg-type]
+            cache=FakeDashboardCache(store),
+            settings=test_settings,
+        )
+
+    application.dependency_overrides[get_api_key_authenticator] = (
+        lambda: _fake_api_key_authenticator
+    )
+    application.dependency_overrides[get_api_key_service] = _make_api_key_service
+    application.dependency_overrides[get_outbound_webhook_service] = _make_outbound_webhook_service
+    application.dependency_overrides[get_ticketing_service] = _make_ticketing_service
+    application.dependency_overrides[get_webhook_ticketing_dependencies] = (
+        lambda: (_make_ticketing_service(), _make_finding_service())
+    )
+    application.dependency_overrides[get_finding_service] = _make_finding_service
+    application.dependency_overrides[get_reporting_service] = _make_reporting_service
     return application
 
 

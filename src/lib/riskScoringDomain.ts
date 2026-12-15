@@ -65,7 +65,13 @@ const EXPRT_SCORE_MAP: Record<string, number> = {
   UNKNOWN: 0,
 };
 
-const CLOSED_SLA_STATUSES = new Set(['fixed', 'false_positive', 'accepted_risk']);
+const CLOSED_SLA_STATUSES = new Set([
+  'fixed',
+  'verified',
+  'false_positive',
+  'risk_accepted',
+  'accepted_risk',
+]);
 
 function roundTo(value: number, decimals: number): number {
   const factor = 10 ** decimals;

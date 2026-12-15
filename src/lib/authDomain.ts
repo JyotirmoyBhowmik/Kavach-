@@ -13,6 +13,11 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     allowedRoles: ['admin', 'executive', 'auditor'],
   },
   {
+    id: 'analyst-dashboard',
+    label: 'Analyst Dashboard',
+    allowedRoles: ['admin', 'analyst', 'auditor'],
+  },
+  {
     id: 'overview',
     label: 'Platform Overview',
     allowedRoles: ['admin', 'analyst', 'auditor'],
@@ -28,6 +33,11 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     allowedRoles: ['admin', 'analyst', 'remediator', 'auditor'],
   },
   {
+    id: 'findings',
+    label: 'Findings & SLA',
+    allowedRoles: ['admin', 'analyst', 'remediator', 'auditor'],
+  },
+  {
     id: 'vulnerabilities',
     label: 'Vulnerabilities',
     allowedRoles: ['admin', 'analyst', 'remediator', 'auditor'],
@@ -40,6 +50,11 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
   {
     id: 'collectors',
     label: 'Collectors',
+    allowedRoles: ['admin', 'auditor'],
+  },
+  {
+    id: 'integrations',
+    label: 'Integrations',
     allowedRoles: ['admin', 'auditor'],
   },
   {

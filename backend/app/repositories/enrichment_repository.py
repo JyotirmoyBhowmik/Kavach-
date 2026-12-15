@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import Asset
 from app.models.connector import FindingSource
+from app.models.remediation import TenantSlaPolicy
 from app.models.scan import (
     EnrichmentFeed,
     EnrichmentSyncState,
@@ -25,6 +26,7 @@ from app.services.enrichment_clients import (
     NvdVulnerabilityRecord,
     sanitize_reference_urls,
 )
+from app.services.finding_workflow import SeveritySlaPolicy, compute_severity_sla_due
 from app.services.identity_engine import extract_canonical_cve
 from app.services.risk_scoring import (
     DEFAULT_RISK_WEIGHTS,
@@ -130,6 +132,10 @@ class EnrichmentRepository:
         stmt = select(TenantRiskScoringConfig).where(
             TenantRiskScoringConfig.tenant_id == tenant_id
         )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def get_tenant_sla_policy(self, *, tenant_id: UUID) -> TenantSlaPolicy | None:
+        stmt = select(TenantSlaPolicy).where(TenantSlaPolicy.tenant_id == tenant_id)
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
     async def upsert_tenant_scoring_config(
@@ -359,6 +365,20 @@ class EnrichmentRepository:
         """Recompute ``risk_score``, ``risk_breakdown``, and ``sla_due`` for matching tenant findings."""
         config = await self.get_tenant_scoring_config(tenant_id=tenant_id)
         weights, sla_policy = weights_and_sla_from_config(config)
+        tenant_sla_row = await self.get_tenant_sla_policy(tenant_id=tenant_id)
+        severity_sla_policy = (
+            SeveritySlaPolicy(
+                critical_days=int(tenant_sla_row.critical_days),
+                high_days=int(tenant_sla_row.high_days),
+                medium_days=int(tenant_sla_row.medium_days),
+                low_days=int(tenant_sla_row.low_days),
+                info_days=int(tenant_sla_row.info_days),
+                approaching_threshold_hours=int(tenant_sla_row.approaching_threshold_hours),
+                kev_sla_override=bool(tenant_sla_row.kev_sla_override),
+            )
+            if tenant_sla_row is not None
+            else None
+        )
 
         stmt = (
             select(Finding, Asset, Vulnerability)
@@ -420,14 +440,24 @@ class EnrichmentRepository:
                 ),
                 weights=weights,
             )
-            sla_due = compute_sla_due(
-                risk_score=result.score,
-                first_seen_at=finding.first_seen_at,
-                status=finding.status,
-                is_kev=bool(vuln.is_kev),
-                kev_due_date=vuln.kev_due_date,
-                sla_policy=sla_policy,
-            )
+            if severity_sla_policy is not None:
+                sla_due = compute_severity_sla_due(
+                    severity=finding.severity,
+                    first_seen_at=finding.first_seen_at,
+                    status=finding.status,
+                    policy=severity_sla_policy,
+                    is_kev=bool(vuln.is_kev),
+                    kev_due_date=vuln.kev_due_date,
+                )
+            else:
+                sla_due = compute_sla_due(
+                    risk_score=result.score,
+                    first_seen_at=finding.first_seen_at,
+                    status=finding.status,
+                    is_kev=bool(vuln.is_kev),
+                    kev_due_date=vuln.kev_due_date,
+                    sla_policy=sla_policy,
+                )
             finding.risk_score = result.score
             finding.risk_breakdown = result.to_dict()
             finding.sla_due = sla_due

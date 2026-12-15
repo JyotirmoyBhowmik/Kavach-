@@ -77,6 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "Authorization",
             "Content-Type",
             "If-None-Match",
+            "X-API-Key",
             "X-Request-ID",
             "X-Requested-With",
             "X-Client-Type",

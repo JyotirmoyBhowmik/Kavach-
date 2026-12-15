@@ -31,11 +31,14 @@ const SEVERITY_TEXT_STYLES: Record<Severity, string> = {
 
 const STATUS_TEXT_STYLES: Record<FindingStatus, string> = {
   open: 'text-rose-700',
+  assigned: 'text-indigo-700',
   reopened: 'text-rose-700',
   in_progress: 'text-amber-700',
   fixed: 'text-emerald-700',
+  verified: 'text-emerald-800',
   possibly_fixed: 'text-amber-700',
   stale: 'text-slate-600',
+  risk_accepted: 'text-slate-600',
   accepted_risk: 'text-slate-600',
   false_positive: 'text-slate-500',
 };

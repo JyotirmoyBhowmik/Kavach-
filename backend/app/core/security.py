@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Protocol
 from uuid import UUID
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.core.config import Settings, get_settings
+from app.core.crypto import hash_opaque_token
 from app.core.errors import AuthenticationError, AuthorizationError
 from app.core.identity_provider import get_identity_provider
 from app.core.logging import actor_id_ctx, request_id_ctx
@@ -18,6 +20,7 @@ from app.core.logging import actor_id_ctx, request_id_ctx
 logger = logging.getLogger("kavach.security")
 
 _bearer_scheme = HTTPBearer(auto_error=False)
+API_KEY_PREFIX = "kvc_"
 
 
 class Role(StrEnum):
@@ -55,7 +58,7 @@ TENANT_ADMIN_ROLES: frozenset[Role] = frozenset({Role.PLATFORM_ADMIN, Role.TENAN
 
 
 class Principal(BaseModel):
-    """Authenticated caller identity derived strictly from a server-signed JWT (never client headers/body)."""
+    """Authenticated caller identity derived strictly from a server-signed JWT or verified API key."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -69,6 +72,9 @@ class Principal(BaseModel):
     group_roles: dict[UUID, Role] = {}
     mfa_verified: bool = False
     auth_provider: str = "local"
+    auth_method: str = "jwt"
+    api_key_id: UUID | None = None
+    api_key_scopes: tuple[str, ...] = ()
 
     @model_validator(mode="before")
     @classmethod
@@ -103,6 +109,14 @@ class Principal(BaseModel):
     @property
     def has_tenant_wide_read(self) -> bool:
         return self.role in TENANT_WIDE_READ_ROLES
+
+    def has_scope(self, required_scope: str) -> bool:
+        """Enforce scoped permissions for API keys while keeping human JWT sessions unaffected."""
+        if self.api_key_id is None:
+            return True
+        if "*" in self.api_key_scopes:
+            return True
+        return required_scope in self.api_key_scopes
 
     def has_group_scope(self, group_id: UUID, *, domain_id: UUID | None = None) -> bool:
         if self.has_tenant_wide_read:
@@ -153,6 +167,7 @@ def _resource_domain_id(resource: Any) -> UUID | None:
 
 
 AuditDenialCallback = Callable[..., Awaitable[None]]
+ApiKeyAuthenticatorCallback = Callable[[str, str | None], Awaitable[Principal]]
 
 
 async def _noop_denial_recorder(**_kwargs: Any) -> None:
@@ -164,16 +179,80 @@ def get_denial_audit_recorder() -> AuditDenialCallback:
     return _noop_denial_recorder
 
 
+async def _default_api_key_authenticator(raw_key: str, client_ip: str | None) -> Principal:
+    """Verify a hashed automation API key in Postgres under ``app.auth_lookup = 'on'``."""
+    from app.core.database import get_session_factory, set_rls_context
+    from app.repositories.integration_repository import IntegrationRepository
+
+    key_hash = hash_opaque_token(raw_key.strip())
+    session_factory = get_session_factory()
+    async with session_factory() as session:
+        await set_rls_context(session, tenant_id=None, bypass_rls=False, auth_lookup=True)
+        repo = IntegrationRepository(session)
+        record = await repo.get_api_key_by_hash(key_hash=key_hash)
+        if record is None:
+            raise AuthenticationError("Invalid or unrecognized API key.")
+        now = datetime.now(UTC)
+        if record.revoked_at is not None:
+            raise AuthenticationError("This API key has been revoked.")
+        if record.expires_at is not None and record.expires_at <= now:
+            raise AuthenticationError("This API key has expired.")
+
+        try:
+            role = Role(record.role)
+        except ValueError as exc:
+            raise AuthenticationError("API key carries an unrecognized role.") from exc
+
+        record.last_used_at = now
+        if client_ip:
+            record.last_used_ip = client_ip[:64]
+        await repo.save_api_key(record)
+        await session.commit()
+
+        return Principal(
+            user_id=record.created_by_user_id or record.id,
+            tenant_id=record.tenant_id,
+            email=f"api-key:{record.key_prefix}",
+            role=role,
+            auth_provider="api_key",
+            auth_method="api_key",
+            api_key_id=record.id,
+            api_key_scopes=tuple(record.scopes or ()),
+        )
+
+
+def get_api_key_authenticator() -> ApiKeyAuthenticatorCallback:
+    """Dependency hook overridden in tests to authenticate ``kvc_...`` API keys."""
+    return _default_api_key_authenticator
+
+
 async def get_current_principal(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    api_key_auth: ApiKeyAuthenticatorCallback = Depends(get_api_key_authenticator),
     settings: Settings = Depends(get_settings),
 ) -> Principal:
-    """Verify Bearer access token via the active IdentityProvider.
+    """Verify Bearer JWT or scoped automation API key (``X-API-Key`` or ``Bearer kvc_...``)."""
+    client_ip = request.client.host if request.client else None
 
-    ``tenant_id`` is extracted exclusively from the cryptographically signed JWT and is
-    NEVER read from client headers, query params, or request bodies.
-    """
+    raw_api_key: str | None = None
+    if x_api_key and x_api_key.strip():
+        raw_api_key = x_api_key.strip()
+    elif (
+        credentials is not None
+        and credentials.scheme.lower() == "bearer"
+        and credentials.credentials
+        and credentials.credentials.strip().startswith(API_KEY_PREFIX)
+    ):
+        raw_api_key = credentials.credentials.strip()
+
+    if raw_api_key is not None:
+        principal = await api_key_auth(raw_api_key, client_ip)
+        actor_id_ctx.set(str(principal.user_id))
+        request.state.principal = principal
+        return principal
+
     if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
         raise AuthenticationError("Authentication credentials were not provided.")
 
@@ -201,10 +280,46 @@ async def get_current_principal(
         group_roles=group_roles,
         mfa_verified=claims.mfa_verified,
         auth_provider=claims.provider,
+        auth_method="jwt",
     )
     actor_id_ctx.set(str(principal.user_id))
     request.state.principal = principal
     return principal
+
+
+def require_scope(*required_scopes: str) -> Callable[..., Awaitable[Principal]]:
+    """FastAPI dependency enforcing API-key scopes (no-op for human JWT sessions)."""
+
+    async def _scope_checker(
+        request: Request,
+        principal: Principal = Depends(get_current_principal),
+        record_denial: AuditDenialCallback = Depends(get_denial_audit_recorder),
+    ) -> Principal:
+        if principal.api_key_id is None:
+            return principal
+        if any(principal.has_scope(scope) for scope in required_scopes):
+            return principal
+        await record_denial(
+            tenant_id=principal.tenant_id,
+            actor_user_id=principal.user_id,
+            actor_email=principal.email,
+            action="permission.denied",
+            target_type="api_key_scope",
+            target_id=str(principal.api_key_id),
+            request_id=request_id_ctx.get(),
+            ip_address=request.client.host if request.client else None,
+            outcome="denied",
+            details={
+                "reason": "missing_api_key_scope",
+                "required_scopes": list(required_scopes),
+                "granted_scopes": list(principal.api_key_scopes),
+            },
+        )
+        raise AuthorizationError(
+            f"API key lacks required permission scope ({' or '.join(required_scopes)})."
+        )
+
+    return _scope_checker
 
 
 def require_role(*allowed_roles: Role) -> Callable[..., Awaitable[Principal]]:

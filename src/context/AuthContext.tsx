@@ -47,8 +47,44 @@ import {
   riskTierForScore,
   validateRiskScoringConfig,
 } from '../lib/riskScoringDomain';
-import type { DemoAccountSeed, DemoVulnerabilitySeed } from '../lib/demoFixtures';
+import {
+  allowedTransitionsForRole,
+  canAssignFindings,
+  canCommentOrAttach,
+  canDecideException,
+  canRequestException,
+  canRolePerformTransition,
+  CLOSED_REMEDIATION_STATUSES,
+  computeSeveritySlaDueClient,
+  createDefaultTenantSlaPolicy,
+  evaluateSlaStateClient,
+  validateSlackWebhookClient,
+  validateSlaPolicyUpdateClient,
+} from '../lib/findingDomain';
+import {
+  canManageIntegrations,
+  DEFAULT_JIRA_INBOUND_MAP,
+  DEFAULT_JIRA_OUTBOUND_MAP,
+  DEFAULT_SERVICENOW_INBOUND_MAP,
+  DEFAULT_SERVICENOW_OUTBOUND_MAP,
+  validateApiKeyCreate,
+  validateOutboundWebhookCreate,
+  validateTicketingForm,
+} from '../lib/integrationDomain';
+import {
+  buildCompactSecurityPdfClient,
+  buildDashboardCsvStringClient,
+  computeDashboardMetricsClient,
+} from '../lib/reportingDomain';
 import type {
+  DemoAccountSeed,
+  DemoFindingWorkflowStateSeed,
+  DemoVulnerabilitySeed,
+} from '../lib/demoFixtures';
+import type {
+  ApiKeyCreatedResult,
+  ApiKeyCreateInput,
+  ApiKeyRecord,
   AssetEnvironment,
   AssetFormValues,
   AssetIdentifierItem,
@@ -66,17 +102,47 @@ import type {
   ConnectorRecord,
   ConnectorTestResult,
   CsvImportResult,
+  DashboardMetricsResponse,
   DeduplicatedFindingRecord,
   EnrichmentFeed,
   EnrichmentFeedState,
   EnrichmentSyncStepResult,
+  ExceptionType,
+  FindingActivity,
+  FindingAttachment,
+  FindingBulkActionInput,
+  FindingBulkActionItemResult,
+  FindingBulkActionResponse,
+  FindingComment,
+  FindingDetail,
+  FindingException,
+  FindingFilterCriteria,
+  FindingListItem,
+  FindingListResponse,
+  FindingSavedFilter,
+  FindingStatus,
+  FindingTicket,
+  FindingTicketCreate,
   GenericConnectorMode,
   GenericMappingPreviewResponse,
+  InAppNotification,
+  InAppNotificationListResponse,
   IngestedFindingSummary,
   LoginResponse,
   MappingTemplateExportPayload,
   MappingTemplateRecord,
   MfaEnrollResponse,
+  NotificationPreferences,
+  NotificationPreferencesUpdate,
+  OutboundWebhook,
+  OutboundWebhookCreatedResult,
+  OutboundWebhookCreateInput,
+  OutboundWebhookDelivery,
+  OutboundWebhookUpdateInput,
+  RemediationSweepSummary,
+  ReportExportCreateInput,
+  ReportExportRecord,
+  ReportType,
   Role,
   ScannerType,
   ScanRecord,
@@ -84,9 +150,16 @@ import type {
   SessionTenantSummary,
   SyncRunRecord,
   TeamRecord,
+  TenantNotificationChannel,
+  TenantNotificationChannelUpdate,
   TenantRiskScoringConfig,
   TenantRiskScoringConfigUpdate,
+  TenantSlaPolicy,
+  TenantSlaPolicyUpdate,
   TenantSourcePriorityRecord,
+  TicketingIntegration,
+  TicketingIntegrationUpsert,
+  TicketingProvider,
   UserSummary,
   VulnerabilityAffectedFinding,
   VulnerabilityCatalogItem,
@@ -136,6 +209,24 @@ interface AuthContextValue {
   vulnerabilities: VulnerabilityCatalogItem[];
   riskScoringConfig: TenantRiskScoringConfig;
   enrichmentStatuses: EnrichmentFeedState[];
+  findingsList: FindingListItem[];
+  findingsTotal: number;
+  findingsOverdueCount: number;
+  findingsApproachingCount: number;
+  findingsByStatus: Record<string, number>;
+  slaPolicy: TenantSlaPolicy;
+  savedFilters: FindingSavedFilter[];
+  inAppNotifications: InAppNotification[];
+  unreadNotificationsCount: number;
+  notificationChannel: TenantNotificationChannel;
+  userNotificationPreferences: NotificationPreferences | null;
+  ticketingIntegrations: TicketingIntegration[];
+  findingTickets: FindingTicket[];
+  apiKeys: ApiKeyRecord[];
+  outboundWebhooks: OutboundWebhook[];
+  webhookDeliveries: Record<string, OutboundWebhookDelivery[]>;
+  dashboardMetrics: DashboardMetricsResponse | null;
+  reportExports: ReportExportRecord[];
   auditLogs: AuditLogEntry[];
   demoAccounts: readonly DemoAccountSeed[];
   login: (email: string, password: string) => Promise<{ mfaRequired: boolean }>;
@@ -231,6 +322,92 @@ interface AuthContextValue {
     payload: TenantRiskScoringConfigUpdate,
   ) => Promise<TenantRiskScoringConfig>;
   triggerEnrichmentSync: (feeds?: EnrichmentFeed[]) => Promise<EnrichmentSyncStepResult[]>;
+  refreshFindings: () => Promise<void>;
+  loadFindingDetail: (findingId: string) => Promise<FindingDetail>;
+  transitionFinding: (
+    findingId: string,
+    status: FindingStatus,
+    note?: string | null,
+  ) => Promise<FindingDetail>;
+  assignFinding: (
+    findingId: string,
+    payload: {
+      assigned_to_user_id?: string | null;
+      assigned_to_group_id?: string | null;
+      note?: string | null;
+    },
+  ) => Promise<FindingDetail>;
+  addFindingComment: (findingId: string, body: string) => Promise<FindingComment>;
+  uploadFindingAttachment: (findingId: string, file: File) => Promise<FindingAttachment>;
+  downloadFindingAttachment: (
+    findingId: string,
+    attachmentId: string,
+    filename: string,
+  ) => Promise<void>;
+  requestFindingException: (
+    findingId: string,
+    payload: { exception_type: ExceptionType; reason: string; expires_at: string },
+  ) => Promise<FindingException>;
+  decideFindingException: (
+    findingId: string,
+    exceptionId: string,
+    payload: { approve: boolean; decision_note?: string | null },
+  ) => Promise<FindingException>;
+  bulkFindingAction: (payload: FindingBulkActionInput) => Promise<FindingBulkActionResponse>;
+  updateSlaPolicy: (payload: TenantSlaPolicyUpdate) => Promise<TenantSlaPolicy>;
+  createSavedFilter: (payload: {
+    name: string;
+    is_shared: boolean;
+    filters: FindingFilterCriteria;
+  }) => Promise<FindingSavedFilter>;
+  deleteSavedFilter: (filterId: string) => Promise<void>;
+  refreshInAppNotifications: () => Promise<void>;
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  refreshNotificationChannel: () => Promise<void>;
+  updateNotificationChannel: (
+    payload: TenantNotificationChannelUpdate,
+  ) => Promise<TenantNotificationChannel>;
+  testSlackWebhook: (
+    webhookUrl?: string | null,
+  ) => Promise<{ ok: boolean; status_code: number | null; detail: string }>;
+  triggerRemediationSweep: () => Promise<RemediationSweepSummary>;
+  refreshUserNotificationPreferences: () => Promise<NotificationPreferences | null>;
+  updateUserNotificationPreferences: (
+    payload: NotificationPreferencesUpdate,
+  ) => Promise<NotificationPreferences>;
+  refreshIntegrations: () => Promise<void>;
+  upsertTicketingIntegration: (
+    provider: TicketingProvider,
+    payload: TicketingIntegrationUpsert,
+  ) => Promise<TicketingIntegration>;
+  deleteTicketingIntegration: (provider: TicketingProvider) => Promise<void>;
+  listFindingTickets: (findingId: string) => Promise<FindingTicket[]>;
+  createFindingTicket: (
+    findingId: string,
+    payload: FindingTicketCreate,
+  ) => Promise<FindingTicket>;
+  createApiKey: (payload: ApiKeyCreateInput) => Promise<ApiKeyCreatedResult>;
+  revokeApiKey: (keyId: string) => Promise<ApiKeyRecord>;
+  createOutboundWebhook: (
+    payload: OutboundWebhookCreateInput,
+  ) => Promise<OutboundWebhookCreatedResult>;
+  updateOutboundWebhook: (
+    webhookId: string,
+    payload: OutboundWebhookUpdateInput,
+  ) => Promise<OutboundWebhookCreatedResult | OutboundWebhook>;
+  deleteOutboundWebhook: (webhookId: string) => Promise<void>;
+  listWebhookDeliveries: (webhookId: string) => Promise<OutboundWebhookDelivery[]>;
+  testOutboundWebhook: (webhookId: string) => Promise<OutboundWebhookDelivery>;
+  retryWebhookDelivery: (
+    webhookId: string,
+    deliveryId: string,
+  ) => Promise<OutboundWebhookDelivery>;
+  refreshDashboardMetrics: (refresh?: boolean) => Promise<DashboardMetricsResponse | null>;
+  refreshMyReports: () => Promise<ReportExportRecord[]>;
+  generateReportExport: (input: ReportExportCreateInput) => Promise<ReportExportRecord>;
+  downloadReportExport: (reportId: string) => Promise<void>;
+  streamCsvReport: (reportType: ReportType) => Promise<void>;
   recordPermissionDenial: (routeId: string, requiredRoles: readonly Role[]) => void;
 }
 
@@ -288,6 +465,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     createDefaultScoringConfig(''),
   );
   const [enrichmentStatuses, setEnrichmentStatuses] = useState<EnrichmentFeedState[]>([]);
+  const [liveFindingsList, setLiveFindingsList] = useState<FindingListItem[]>([]);
+  const [liveFindingsMeta, setLiveFindingsMeta] = useState<{
+    total: number;
+    overdue_count: number;
+    approaching_count: number;
+    by_status: Record<string, number>;
+  }>({ total: 0, overdue_count: 0, approaching_count: 0, by_status: {} });
+  const [slaPolicy, setSlaPolicy] = useState<TenantSlaPolicy>(() => createDefaultTenantSlaPolicy(''));
+  const [demoWorkflowOverrides, setDemoWorkflowOverrides] = useState<
+    Record<string, DemoFindingWorkflowStateSeed>
+  >({});
+  const [demoFindingComments, setDemoFindingComments] = useState<FindingComment[]>([]);
+  const [demoFindingAttachments, setDemoFindingAttachments] = useState<FindingAttachment[]>([]);
+  const [demoFindingExceptions, setDemoFindingExceptions] = useState<FindingException[]>([]);
+  const [demoFindingActivities, setDemoFindingActivities] = useState<FindingActivity[]>([]);
+  const [savedFilters, setSavedFilters] = useState<FindingSavedFilter[]>([]);
+  const [inAppNotifications, setInAppNotifications] = useState<InAppNotification[]>([]);
+  const [notificationChannel, setNotificationChannel] = useState<TenantNotificationChannel>({
+    tenant_id: '',
+    in_app_enabled: true,
+    email_enabled: true,
+    slack_enabled: false,
+    slack_webhook_configured: false,
+    slack_webhook_masked: null,
+    slack_channel_label: null,
+    notify_on_assignment: true,
+    notify_on_sla_approaching: true,
+    notify_on_sla_breach: true,
+    notify_on_exception_expiry: true,
+    updated_at: null,
+  });
+  const [liveNotificationPreferences, setLiveNotificationPreferences] =
+    useState<NotificationPreferences | null>(null);
+  const [demoNotificationPrefsByUser, setDemoNotificationPrefsByUser] = useState<
+    Record<string, NotificationPreferences>
+  >({});
+  const [ticketingIntegrations, setTicketingIntegrations] = useState<TicketingIntegration[]>([]);
+  const [findingTickets, setFindingTickets] = useState<FindingTicket[]>([]);
+  const [apiKeys, setApiKeys] = useState<ApiKeyRecord[]>([]);
+  const [outboundWebhooks, setOutboundWebhooks] = useState<OutboundWebhook[]>([]);
+  const [webhookDeliveries, setWebhookDeliveries] = useState<
+    Record<string, OutboundWebhookDelivery[]>
+  >({});
+  const [liveDashboardMetrics, setLiveDashboardMetrics] =
+    useState<DashboardMetricsResponse | null>(null);
+  const [liveReportExports, setLiveReportExports] = useState<ReportExportRecord[]>([]);
+  const [demoReportExports, setDemoReportExports] = useState<ReportExportRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [demoAccounts, setDemoAccounts] = useState<readonly DemoAccountSeed[]>([]);
   const [failedAttempts, setFailedAttempts] = useState<Record<string, number>>({});
@@ -375,6 +599,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDemoVulnerabilitySeeds(mod.DEMO_VULNERABILITY_SEEDS);
       setRiskScoringConfig(mod.DEMO_RISK_SCORING_CONFIG);
       setEnrichmentStatuses(mod.DEMO_ENRICHMENT_STATES);
+      setSlaPolicy(mod.DEMO_TENANT_SLA_POLICY);
+      setDemoWorkflowOverrides(mod.DEMO_FINDING_WORKFLOW_OVERRIDES);
+      setDemoFindingComments(mod.DEMO_FINDING_COMMENTS);
+      setDemoFindingAttachments(mod.DEMO_FINDING_ATTACHMENTS);
+      setDemoFindingExceptions(mod.DEMO_FINDING_EXCEPTIONS);
+      setDemoFindingActivities(mod.DEMO_FINDING_ACTIVITIES);
+      setSavedFilters(mod.DEMO_SAVED_FILTERS);
+      setInAppNotifications(mod.DEMO_IN_APP_NOTIFICATIONS);
+      setNotificationChannel(mod.DEMO_NOTIFICATION_CHANNEL);
+      setDemoNotificationPrefsByUser(mod.DEMO_NOTIFICATION_PREFERENCES_BY_USER);
+      setTicketingIntegrations(mod.DEMO_TICKETING_INTEGRATIONS);
+      setFindingTickets(mod.DEMO_FINDING_TICKETS);
+      setApiKeys(mod.DEMO_API_KEYS);
+      setOutboundWebhooks(mod.DEMO_OUTBOUND_WEBHOOKS);
+      setWebhookDeliveries(mod.DEMO_WEBHOOK_DELIVERIES);
       setAuditLogs(mod.DEMO_AUDIT_LOGS);
       setDemoAccounts(mod.DEMO_ACCOUNTS);
     });
@@ -3163,6 +3402,2256 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [apiBase, apiClient, appendAudit, demoVulnerabilitySeeds, isDemoMode, refreshVulnerabilities, user],
   );
 
+  const demoFindingsComputed = useMemo<{
+    items: FindingListItem[];
+    total: number;
+    overdue_count: number;
+    approaching_count: number;
+    by_status: Record<string, number>;
+  }>(() => {
+    if (!isDemoMode || !user) {
+      return { items: [], total: 0, overdue_count: 0, approaching_count: 0, by_status: {} };
+    }
+    const assetsById = new Map(assets.map((a) => [a.id, a]));
+    const usersById = new Map(users.map((u) => [u.id, u]));
+    const teamsById = new Map(teams.map((t) => [t.id, t]));
+    const dedupById = new Map(deduplicatedFindings.map((d) => [d.id, d]));
+    const canSeeAll = user.role === 'admin' || user.role === 'auditor';
+    const userTeams = new Set(user.team_ids ?? []);
+
+    const items: FindingListItem[] = [];
+    const byStatus: Record<string, number> = {};
+    let overdueCount = 0;
+    let approachingCount = 0;
+
+    for (const seed of demoVulnerabilitySeeds) {
+      for (const f of seed.findings) {
+        const asset = assetsById.get(f.asset_id);
+        if (!asset || asset.deleted_at) continue;
+        if (!canSeeAll && !userTeams.has(asset.owner_team_id)) continue;
+
+        const override = demoWorkflowOverrides[f.finding_id];
+        const status: FindingStatus = override?.status ?? f.status;
+        const assignedUserId = override?.assigned_to_user_id ?? null;
+        const assignedGroupId = override?.assigned_to_group_id ?? null;
+
+        const breakdown = computeRiskScoreClient(
+          {
+            cvss_score: seed.cvss_score,
+            epss_score: seed.epss_score,
+            epss_percentile: seed.epss_percentile,
+            is_kev: seed.is_kev,
+            kev_due_date: seed.kev_due_date,
+            vendor_scores: f.vendor_scores,
+            asset_criticality: asset.criticality,
+            internet_exposed: asset.internet_exposed,
+          },
+          riskScoringConfig,
+        );
+        const slaDue = computeSeveritySlaDueClient({
+          severity: f.severity,
+          first_seen_at: f.first_seen_at,
+          status,
+          policy: slaPolicy,
+          is_kev: seed.is_kev,
+          kev_due_date: seed.kev_due_date,
+        });
+        const slaEval = evaluateSlaStateClient({
+          sla_due: slaDue,
+          status,
+          approaching_threshold_hours: slaPolicy.approaching_threshold_hours,
+        });
+        if (slaEval.sla_status === 'overdue') overdueCount += 1;
+        if (slaEval.sla_status === 'approaching') approachingCount += 1;
+        byStatus[status] = (byStatus[status] ?? 0) + 1;
+
+        const commentsCount = demoFindingComments.filter((c) => c.finding_id === f.finding_id).length;
+        const attachmentsCount = demoFindingAttachments.filter(
+          (a) => a.finding_id === f.finding_id,
+        ).length;
+        const pendingExCount = demoFindingExceptions.filter(
+          (e) => e.finding_id === f.finding_id && e.status === 'pending',
+        ).length;
+
+        const dedup = dedupById.get(f.finding_id);
+        items.push({
+          id: f.finding_id,
+          tenant_id: user.organization_id,
+          asset_id: asset.id,
+          asset_name: asset.name,
+          asset_environment: asset.environment,
+          asset_criticality: asset.criticality,
+          internet_exposed: asset.internet_exposed,
+          owner_group_id: asset.owner_team_id,
+          vulnerability_id: seed.id,
+          external_id: seed.external_id,
+          cve_id: seed.cve_id,
+          title: seed.title,
+          severity: f.severity,
+          status,
+          scanner: f.seen_sources[0] ?? 'tenable',
+          seen_sources: dedup?.seen_sources ?? f.seen_sources,
+          seen_by_label: dedup?.seen_by_label ?? f.seen_by_label,
+          has_source_conflict: dedup?.has_source_conflict ?? f.has_source_conflict,
+          conflict_summary: dedup?.conflict_summary ?? f.conflict_summary,
+          risk_score: breakdown.score,
+          risk_tier: breakdown.tier,
+          sla_due: slaDue,
+          sla_status: slaEval.sla_status,
+          is_overdue: slaEval.is_overdue,
+          hours_remaining: slaEval.hours_remaining,
+          assigned_to_user_id: assignedUserId,
+          assigned_to_email: assignedUserId ? (usersById.get(assignedUserId)?.email ?? null) : null,
+          assigned_to_group_id: assignedGroupId,
+          assigned_to_group_name: assignedGroupId ? (teamsById.get(assignedGroupId)?.name ?? null) : null,
+          assigned_at: override?.assigned_at ?? null,
+          fixed_at: override?.fixed_at ?? null,
+          verified_at: override?.verified_at ?? null,
+          first_seen_at: f.first_seen_at,
+          last_seen_at: f.last_seen_at,
+          reopened_count: override?.reopened_count ?? 0,
+          port: null,
+          protocol: null,
+          location: asset.hostname ?? asset.ip,
+          is_kev: seed.is_kev,
+          epss_score: seed.epss_score,
+          cvss_score: seed.cvss_score,
+          comments_count: commentsCount,
+          attachments_count: attachmentsCount,
+          pending_exceptions_count: pendingExCount,
+          allowed_transitions: allowedTransitionsForRole(user.role, status),
+          created_at: f.first_seen_at,
+          updated_at: override?.verified_at ?? override?.fixed_at ?? override?.assigned_at ?? f.last_seen_at,
+        });
+      }
+    }
+    items.sort((a, b) => Number(b.is_overdue) - Number(a.is_overdue) || b.risk_score - a.risk_score);
+    return {
+      items,
+      total: items.length,
+      overdue_count: overdueCount,
+      approaching_count: approachingCount,
+      by_status: byStatus,
+    };
+  }, [
+    assets,
+    deduplicatedFindings,
+    demoFindingAttachments,
+    demoFindingComments,
+    demoFindingExceptions,
+    demoVulnerabilitySeeds,
+    demoWorkflowOverrides,
+    isDemoMode,
+    riskScoringConfig,
+    slaPolicy,
+    teams,
+    user,
+    users,
+  ]);
+
+  const findingsList = isDemoMode ? demoFindingsComputed.items : liveFindingsList;
+  const findingsTotal = isDemoMode ? demoFindingsComputed.total : liveFindingsMeta.total;
+  const findingsOverdueCount = isDemoMode
+    ? demoFindingsComputed.overdue_count
+    : liveFindingsMeta.overdue_count;
+  const findingsApproachingCount = isDemoMode
+    ? demoFindingsComputed.approaching_count
+    : liveFindingsMeta.approaching_count;
+  const findingsByStatus = isDemoMode
+    ? demoFindingsComputed.by_status
+    : liveFindingsMeta.by_status;
+
+  const visibleInAppNotifications = useMemo(() => {
+    if (!user) return [];
+    if (!isDemoMode) return inAppNotifications;
+    return inAppNotifications.filter((n) => !n.user_id || n.user_id === user.id || user.role === 'admin');
+  }, [inAppNotifications, isDemoMode, user]);
+
+  const unreadNotificationsCount = useMemo(
+    () => visibleInAppNotifications.filter((n) => !n.read_at).length,
+    [visibleInAppNotifications],
+  );
+
+  const visibleSavedFilters = useMemo(() => {
+    if (!user) return [];
+    if (!isDemoMode) return savedFilters;
+    return savedFilters.filter((f) => f.is_shared || f.owner_user_id === user.id);
+  }, [isDemoMode, savedFilters, user]);
+
+  const refreshFindings = useCallback(async () => {
+    if (isDemoMode || !apiBase || !user) return;
+    const [listRes, slaRes, filtersRes] = await Promise.allSettled([
+      apiClient.requestJson<FindingListResponse>('/api/v1/findings?limit=200', { method: 'GET' }),
+      apiClient.requestJson<TenantSlaPolicy>('/api/v1/findings/sla-policy', { method: 'GET' }),
+      apiClient.requestJson<{ items: FindingSavedFilter[] }>('/api/v1/findings/saved-filters', {
+        method: 'GET',
+      }),
+    ]);
+    if (listRes.status === 'fulfilled') {
+      setLiveFindingsList(listRes.value.items);
+      setLiveFindingsMeta({
+        total: listRes.value.total,
+        overdue_count: listRes.value.overdue_count,
+        approaching_count: listRes.value.approaching_count,
+        by_status: listRes.value.by_status,
+      });
+    }
+    if (slaRes.status === 'fulfilled') {
+      setSlaPolicy(slaRes.value);
+    }
+    if (filtersRes.status === 'fulfilled') {
+      setSavedFilters(filtersRes.value.items);
+    }
+  }, [apiBase, apiClient, isDemoMode, user]);
+
+  const buildDemoFindingDetail = useCallback(
+    (findingId: string): FindingDetail => {
+      if (!user) throw new Error('Authentication required.');
+      const base = demoFindingsComputed.items.find((f) => f.id === findingId);
+      if (!base) {
+        throw new Error('Finding not found or outside your team scope.');
+      }
+      const seed = demoVulnerabilitySeeds.find((s) => s.id === base.vulnerability_id);
+      const seedFinding = seed?.findings.find((sf) => sf.finding_id === findingId);
+      const asset = assets.find((a) => a.id === base.asset_id);
+      const dedup = deduplicatedFindings.find((d) => d.id === findingId);
+      const breakdown =
+        seed && seedFinding && asset
+          ? computeRiskScoreClient(
+              {
+                cvss_score: seed.cvss_score,
+                epss_score: seed.epss_score,
+                epss_percentile: seed.epss_percentile,
+                is_kev: seed.is_kev,
+                kev_due_date: seed.kev_due_date,
+                vendor_scores: seedFinding.vendor_scores,
+                asset_criticality: asset.criticality,
+                internet_exposed: asset.internet_exposed,
+              },
+              riskScoringConfig,
+            )
+          : null;
+
+      return {
+        ...base,
+        vulnerability_description: seed?.description ?? null,
+        cvss_vector: seed?.cvss_vector ?? null,
+        cwe: seed?.cwe ?? null,
+        references: seed?.references ?? [],
+        kev_due_date: seed?.kev_due_date ?? null,
+        evidence: seed?.remediation ?? null,
+        risk_breakdown: breakdown,
+        sources: (dedup?.sources ?? []).map((src) => ({
+          id: src.id,
+          source: src.source,
+          source_finding_id: src.source_finding_id,
+          state: src.state,
+          severity: src.source_severity,
+          scanner_status: null,
+          source_score: src.source_score,
+          first_seen_at: src.first_seen,
+          last_seen_at: src.last_seen,
+          verified_fix_at: src.verified_fix_at,
+        })),
+        comments: demoFindingComments.filter((c) => c.finding_id === findingId),
+        attachments: demoFindingAttachments.filter((a) => a.finding_id === findingId),
+        exceptions: demoFindingExceptions.filter((e) => e.finding_id === findingId),
+        activities: [...demoFindingActivities]
+          .filter((a) => a.finding_id === findingId)
+          .sort((a, b) => b.created_at.localeCompare(a.created_at)),
+        can_comment: canCommentOrAttach(user.role),
+        can_assign: canAssignFindings(user.role),
+        can_request_exception: canRequestException(user.role),
+        can_decide_exception: user.role === 'admin' || user.role === 'analyst',
+      };
+    },
+    [
+      assets,
+      deduplicatedFindings,
+      demoFindingActivities,
+      demoFindingAttachments,
+      demoFindingComments,
+      demoFindingExceptions,
+      demoFindingsComputed.items,
+      demoVulnerabilitySeeds,
+      riskScoringConfig,
+      user,
+    ],
+  );
+
+  const loadFindingDetail = useCallback(
+    async (findingId: string): Promise<FindingDetail> => {
+      if (!isDemoMode && apiBase) {
+        return apiClient.requestJson<FindingDetail>(
+          `/api/v1/findings/${encodeURIComponent(findingId)}`,
+          { method: 'GET' },
+        );
+      }
+      return buildDemoFindingDetail(findingId);
+    },
+    [apiBase, apiClient, buildDemoFindingDetail, isDemoMode],
+  );
+
+  const transitionFinding = useCallback(
+    async (findingId: string, status: FindingStatus, note?: string | null): Promise<FindingDetail> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<FindingDetail>(
+          `/api/v1/findings/${encodeURIComponent(findingId)}/transition`,
+          { method: 'POST', json: { status, note: note ?? null } },
+        );
+        await refreshFindings().catch(() => undefined);
+        return res;
+      }
+
+      const item = demoFindingsComputed.items.find((f) => f.id === findingId);
+      if (!item) throw new Error('Finding not found.');
+      const check = canRolePerformTransition(user.role, item.status, status);
+      if (!check.allowed) {
+        appendAudit({
+          organization_id: user.organization_id,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          action: 'finding.transition.denied',
+          target_type: 'finding',
+          target_id: findingId,
+          ip_address: '127.0.0.1',
+          outcome: 'denied',
+          details: { from_status: item.status, to_status: status, reason: check.reason },
+        });
+        throw new Error(check.reason ?? 'Transition denied.');
+      }
+
+      const now = new Date().toISOString();
+      const prevStatus = item.status;
+      setDemoWorkflowOverrides((prev) => {
+        const existing = prev[findingId] ?? {
+          finding_id: findingId,
+          status: prevStatus,
+          assigned_to_user_id: item.assigned_to_user_id,
+          assigned_to_group_id: item.assigned_to_group_id,
+          assigned_at: item.assigned_at,
+          fixed_at: item.fixed_at,
+          verified_at: item.verified_at,
+          reopened_count: item.reopened_count,
+        };
+        return {
+          ...prev,
+          [findingId]: {
+            ...existing,
+            status,
+            fixed_at: status === 'fixed' ? now : existing.fixed_at,
+            verified_at: status === 'verified' ? now : existing.verified_at,
+            reopened_count:
+              status === 'reopened' || (CLOSED_REMEDIATION_STATUSES.has(prevStatus) && status === 'open')
+                ? existing.reopened_count + 1
+                : existing.reopened_count,
+          },
+        };
+      });
+
+      const act: FindingActivity = {
+        id: `act-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        tenant_id: user.organization_id,
+        finding_id: findingId,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        event_type: 'status_changed',
+        from_status: prevStatus,
+        to_status: status,
+        summary: note?.trim()
+          ? `Changed status ${prevStatus} → ${status}: ${note.trim()}`
+          : `Changed status ${prevStatus} → ${status}`,
+        details: { note: note ?? null },
+        created_at: now,
+      };
+      setDemoFindingActivities((prev) => [act, ...prev]);
+
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'finding.status_changed',
+        target_type: 'finding',
+        target_id: findingId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { from_status: prevStatus, to_status: status },
+      });
+
+      const detail = buildDemoFindingDetail(findingId);
+      return {
+        ...detail,
+        status,
+        allowed_transitions: allowedTransitionsForRole(user.role, status),
+        activities: [act, ...detail.activities],
+      };
+    },
+    [
+      apiBase,
+      apiClient,
+      appendAudit,
+      buildDemoFindingDetail,
+      demoFindingsComputed.items,
+      isDemoMode,
+      refreshFindings,
+      user,
+    ],
+  );
+
+  const assignFinding = useCallback(
+    async (
+      findingId: string,
+      payload: {
+        assigned_to_user_id?: string | null;
+        assigned_to_group_id?: string | null;
+        note?: string | null;
+      },
+    ): Promise<FindingDetail> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<FindingDetail>(
+          `/api/v1/findings/${encodeURIComponent(findingId)}/assign`,
+          { method: 'POST', json: payload },
+        );
+        await refreshFindings().catch(() => undefined);
+        return res;
+      }
+
+      if (!canAssignFindings(user.role)) {
+        throw new Error(`Role '${user.role}' cannot assign findings.`);
+      }
+      const item = demoFindingsComputed.items.find((f) => f.id === findingId);
+      if (!item) throw new Error('Finding not found.');
+
+      const now = new Date().toISOString();
+      const targetUserId = payload.assigned_to_user_id ?? null;
+      const targetGroupId = payload.assigned_to_group_id ?? null;
+      const hasAssignee = Boolean(targetUserId || targetGroupId);
+      const nextStatus: FindingStatus =
+        hasAssignee && item.status === 'open'
+          ? 'assigned'
+          : !hasAssignee && item.status === 'assigned'
+            ? 'open'
+            : item.status;
+
+      setDemoWorkflowOverrides((prev) => ({
+        ...prev,
+        [findingId]: {
+          finding_id: findingId,
+          status: nextStatus,
+          assigned_to_user_id: targetUserId,
+          assigned_to_group_id: targetGroupId,
+          assigned_at: hasAssignee ? now : null,
+          fixed_at: item.fixed_at,
+          verified_at: item.verified_at,
+          reopened_count: item.reopened_count,
+        },
+      }));
+
+      const targetUser = users.find((u) => u.id === targetUserId);
+      const targetGroup = teams.find((t) => t.id === targetGroupId);
+      const targetLabel = [targetUser?.email, targetGroup?.name].filter(Boolean).join(' · ') || 'Unassigned';
+
+      const act: FindingActivity = {
+        id: `act-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        tenant_id: user.organization_id,
+        finding_id: findingId,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        event_type: 'assigned',
+        from_status: item.status,
+        to_status: nextStatus,
+        summary: `Assigned finding to ${targetLabel}`,
+        details: { assigned_to_user_id: targetUserId, assigned_to_group_id: targetGroupId },
+        created_at: now,
+      };
+      setDemoFindingActivities((prev) => [act, ...prev]);
+
+      if (targetUserId && notificationChannel.in_app_enabled && notificationChannel.notify_on_assignment) {
+        const notif: InAppNotification = {
+          id: `notif-${Date.now().toString(36)}`,
+          tenant_id: user.organization_id,
+          user_id: targetUserId,
+          finding_id: findingId,
+          event_type: 'finding_assigned',
+          title: `Assigned finding ${item.cve_id ?? item.external_id} (${item.asset_name})`,
+          body: `${user.email} assigned this ${item.severity} finding to you.`,
+          severity: item.severity === 'critical' ? 'critical' : 'warning',
+          read_at: null,
+          details: { finding_id: findingId },
+          created_at: now,
+        };
+        setInAppNotifications((prev) => [notif, ...prev]);
+      }
+
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'finding.assigned',
+        target_type: 'finding',
+        target_id: findingId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { assigned_to_user_id: targetUserId, assigned_to_group_id: targetGroupId },
+      });
+
+      const detail = buildDemoFindingDetail(findingId);
+      return {
+        ...detail,
+        status: nextStatus,
+        assigned_to_user_id: targetUserId,
+        assigned_to_email: targetUser?.email ?? null,
+        assigned_to_group_id: targetGroupId,
+        assigned_to_group_name: targetGroup?.name ?? null,
+        activities: [act, ...detail.activities],
+      };
+    },
+    [
+      apiBase,
+      apiClient,
+      appendAudit,
+      buildDemoFindingDetail,
+      demoFindingsComputed.items,
+      isDemoMode,
+      notificationChannel.in_app_enabled,
+      notificationChannel.notify_on_assignment,
+      refreshFindings,
+      teams,
+      user,
+      users,
+    ],
+  );
+
+  const addFindingComment = useCallback(
+    async (findingId: string, body: string): Promise<FindingComment> => {
+      if (!user) throw new Error('Authentication required.');
+      const trimmed = body.trim();
+      if (!trimmed) throw new Error('Comment cannot be empty.');
+      if (!isDemoMode && apiBase) {
+        const created = await apiClient.requestJson<FindingComment>(
+          `/api/v1/findings/${encodeURIComponent(findingId)}/comments`,
+          { method: 'POST', json: { body: trimmed } },
+        );
+        await refreshFindings().catch(() => undefined);
+        return created;
+      }
+
+      if (!canCommentOrAttach(user.role)) {
+        throw new Error(`Role '${user.role}' is read-only and cannot post comments.`);
+      }
+      const now = new Date().toISOString();
+      const comment: FindingComment = {
+        id: `fc-${Date.now().toString(36)}`,
+        tenant_id: user.organization_id,
+        finding_id: findingId,
+        author_user_id: user.id,
+        author_email: user.email,
+        body: trimmed,
+        created_at: now,
+        updated_at: now,
+      };
+      setDemoFindingComments((prev) => [...prev, comment]);
+      setDemoFindingActivities((prev) => [
+        {
+          id: `act-${Date.now().toString(36)}`,
+          tenant_id: user.organization_id,
+          finding_id: findingId,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          event_type: 'comment_added',
+          from_status: null,
+          to_status: null,
+          summary: `${user.email} added a remediation comment`,
+          details: { comment_id: comment.id },
+          created_at: now,
+        },
+        ...prev,
+      ]);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'finding.comment_added',
+        target_type: 'finding',
+        target_id: findingId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { comment_id: comment.id },
+      });
+      return comment;
+    },
+    [apiBase, apiClient, appendAudit, isDemoMode, refreshFindings, user],
+  );
+
+  const uploadFindingAttachment = useCallback(
+    async (findingId: string, file: File): Promise<FindingAttachment> => {
+      if (!user) throw new Error('Authentication required.');
+      if (file.size <= 0) throw new Error('Uploaded file cannot be empty.');
+      if (file.size > 2 * 1024 * 1024) {
+        throw new Error('Attachment exceeds the 2 MiB maximum size limit.');
+      }
+      if (!isDemoMode && apiBase) {
+        const formData = new FormData();
+        formData.append('file', file);
+        const created = await apiClient.requestJson<FindingAttachment>(
+          `/api/v1/findings/${encodeURIComponent(findingId)}/attachments`,
+          { method: 'POST', body: formData },
+        );
+        await refreshFindings().catch(() => undefined);
+        return created;
+      }
+
+      if (!canCommentOrAttach(user.role)) {
+        throw new Error(`Role '${user.role}' is read-only and cannot upload attachments.`);
+      }
+      const allowedExt = new Set(['.txt', '.log', '.json', '.csv', '.pdf', '.png', '.jpg', '.jpeg', '.md']);
+      const extMatch = file.name.toLowerCase().match(/\.[a-z0-9]+$/);
+      if (!extMatch || !allowedExt.has(extMatch[0])) {
+        throw new Error('Unsupported attachment extension. Allowed: txt, log, json, csv, pdf, png, jpg, md.');
+      }
+
+      const now = new Date().toISOString();
+      const id = `fa-${Date.now().toString(36)}`;
+      const attachment: FindingAttachment = {
+        id,
+        tenant_id: user.organization_id,
+        finding_id: findingId,
+        uploaded_by_user_id: user.id,
+        uploaded_by_email: user.email,
+        filename: file.name,
+        content_type: file.type || 'application/octet-stream',
+        size_bytes: file.size,
+        sha256: id.padEnd(64, '0'),
+        download_url: `/api/v1/findings/${findingId}/attachments/${id}/download`,
+        created_at: now,
+      };
+      setDemoFindingAttachments((prev) => [attachment, ...prev]);
+      setDemoFindingActivities((prev) => [
+        {
+          id: `act-${Date.now().toString(36)}`,
+          tenant_id: user.organization_id,
+          finding_id: findingId,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          event_type: 'attachment_uploaded',
+          from_status: null,
+          to_status: null,
+          summary: `Uploaded attachment '${file.name}' (${file.size} bytes)`,
+          details: { attachment_id: id },
+          created_at: now,
+        },
+        ...prev,
+      ]);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'finding.attachment_uploaded',
+        target_type: 'finding_attachment',
+        target_id: id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { finding_id: findingId, filename: file.name, size_bytes: file.size },
+      });
+      return attachment;
+    },
+    [apiBase, apiClient, appendAudit, isDemoMode, refreshFindings, user],
+  );
+
+  const downloadFindingAttachment = useCallback(
+    async (findingId: string, attachmentId: string, filename: string): Promise<void> => {
+      if (!user) throw new Error('Authentication required.');
+      let blob: Blob;
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.request(
+          `/api/v1/findings/${encodeURIComponent(findingId)}/attachments/${encodeURIComponent(attachmentId)}/download`,
+          { method: 'GET' },
+        );
+        if (!res.ok) {
+          throw new Error(`Attachment download failed (${res.status}).`);
+        }
+        blob = await res.blob();
+      } else {
+        blob = new Blob(
+          [
+            `Kavach Remediation Evidence\nFinding: ${findingId}\nAttachment: ${filename}\nExported at: ${new Date().toISOString()}\n`,
+          ],
+          { type: 'text/plain;charset=utf-8' },
+        );
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    },
+    [apiBase, apiClient, isDemoMode, user],
+  );
+
+  const requestFindingException = useCallback(
+    async (
+      findingId: string,
+      payload: { exception_type: ExceptionType; reason: string; expires_at: string },
+    ): Promise<FindingException> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!payload.reason.trim() || payload.reason.trim().length < 5) {
+        throw new Error('Provide an exception justification of at least 5 characters.');
+      }
+      if (!isDemoMode && apiBase) {
+        const created = await apiClient.requestJson<FindingException>(
+          `/api/v1/findings/${encodeURIComponent(findingId)}/exceptions`,
+          { method: 'POST', json: payload },
+        );
+        await refreshFindings().catch(() => undefined);
+        return created;
+      }
+
+      if (!canRequestException(user.role)) {
+        throw new Error(`Role '${user.role}' cannot request remediation exceptions.`);
+      }
+      const expMs = Date.parse(payload.expires_at);
+      if (!Number.isFinite(expMs) || expMs <= Date.now()) {
+        throw new Error('Exception expiry timestamp must be in the future.');
+      }
+      const now = new Date().toISOString();
+      const ex: FindingException = {
+        id: `fe-${Date.now().toString(36)}`,
+        tenant_id: user.organization_id,
+        finding_id: findingId,
+        exception_type: payload.exception_type,
+        status: 'pending',
+        reason: payload.reason.trim(),
+        requested_by_user_id: user.id,
+        requested_by_email: user.email,
+        approved_by_user_id: null,
+        approved_by_email: null,
+        decision_note: null,
+        decided_at: null,
+        expires_at: new Date(expMs).toISOString(),
+        expired_reopened_at: null,
+        created_at: now,
+        updated_at: now,
+      };
+      setDemoFindingExceptions((prev) => [ex, ...prev]);
+      setDemoFindingActivities((prev) => [
+        {
+          id: `act-${Date.now().toString(36)}`,
+          tenant_id: user.organization_id,
+          finding_id: findingId,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          event_type: 'exception_requested',
+          from_status: null,
+          to_status: null,
+          summary: `Requested ${payload.exception_type} exception until ${payload.expires_at.slice(0, 10)}`,
+          details: { exception_id: ex.id, exception_type: payload.exception_type },
+          created_at: now,
+        },
+        ...prev,
+      ]);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'finding.exception_requested',
+        target_type: 'finding_exception',
+        target_id: ex.id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { finding_id: findingId, exception_type: payload.exception_type },
+      });
+      return ex;
+    },
+    [apiBase, apiClient, appendAudit, isDemoMode, refreshFindings, user],
+  );
+
+  const decideFindingException = useCallback(
+    async (
+      findingId: string,
+      exceptionId: string,
+      payload: { approve: boolean; decision_note?: string | null },
+    ): Promise<FindingException> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!isDemoMode && apiBase) {
+        const decided = await apiClient.requestJson<FindingException>(
+          `/api/v1/findings/${encodeURIComponent(findingId)}/exceptions/${encodeURIComponent(exceptionId)}/decide`,
+          { method: 'POST', json: payload },
+        );
+        await refreshFindings().catch(() => undefined);
+        return decided;
+      }
+
+      const existing = demoFindingExceptions.find(
+        (e) => e.id === exceptionId && e.finding_id === findingId,
+      );
+      if (!existing) throw new Error('Exception request was not found.');
+      if (existing.status !== 'pending') {
+        throw new Error('Exception has already been decided.');
+      }
+      const check = canDecideException(user.role, user.id, existing.requested_by_user_id);
+      if (!check.allowed) {
+        appendAudit({
+          organization_id: user.organization_id,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          action: 'finding.exception_decision_denied',
+          target_type: 'finding_exception',
+          target_id: exceptionId,
+          ip_address: '127.0.0.1',
+          outcome: 'denied',
+          details: { reason: check.reason },
+        });
+        throw new Error(check.reason ?? 'Forbidden.');
+      }
+
+      const now = new Date().toISOString();
+      const updated: FindingException = {
+        ...existing,
+        status: payload.approve ? 'approved' : 'rejected',
+        approved_by_user_id: user.id,
+        approved_by_email: user.email,
+        decision_note: payload.decision_note?.trim() || null,
+        decided_at: now,
+        updated_at: now,
+      };
+      setDemoFindingExceptions((prev) => prev.map((e) => (e.id === exceptionId ? updated : e)));
+
+      const currentItem = demoFindingsComputed.items.find((f) => f.id === findingId);
+      if (payload.approve && currentItem) {
+        const nextStatus: FindingStatus = existing.exception_type;
+        setDemoWorkflowOverrides((prev) => ({
+          ...prev,
+          [findingId]: {
+            finding_id: findingId,
+            status: nextStatus,
+            assigned_to_user_id: currentItem.assigned_to_user_id,
+            assigned_to_group_id: currentItem.assigned_to_group_id,
+            assigned_at: currentItem.assigned_at,
+            fixed_at: currentItem.fixed_at,
+            verified_at: currentItem.verified_at,
+            reopened_count: currentItem.reopened_count,
+          },
+        }));
+      }
+
+      setDemoFindingActivities((prev) => [
+        {
+          id: `act-${Date.now().toString(36)}`,
+          tenant_id: user.organization_id,
+          finding_id: findingId,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          event_type: payload.approve ? 'exception_approved' : 'exception_rejected',
+          from_status: currentItem?.status ?? null,
+          to_status: payload.approve ? existing.exception_type : (currentItem?.status ?? null),
+          summary: `${payload.approve ? 'Approved' : 'Rejected'} ${existing.exception_type} exception request`,
+          details: { exception_id: exceptionId, decision_note: updated.decision_note },
+          created_at: now,
+        },
+        ...prev,
+      ]);
+
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: payload.approve ? 'finding.exception_approved' : 'finding.exception_rejected',
+        target_type: 'finding_exception',
+        target_id: exceptionId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { finding_id: findingId, exception_type: existing.exception_type },
+      });
+      return updated;
+    },
+    [
+      apiBase,
+      apiClient,
+      appendAudit,
+      demoFindingExceptions,
+      demoFindingsComputed.items,
+      isDemoMode,
+      refreshFindings,
+      user,
+    ],
+  );
+
+  const bulkFindingAction = useCallback(
+    async (payload: FindingBulkActionInput): Promise<FindingBulkActionResponse> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<FindingBulkActionResponse>('/api/v1/findings/bulk', {
+          method: 'POST',
+          json: payload,
+        });
+        await refreshFindings().catch(() => undefined);
+        return res;
+      }
+
+      const results: FindingBulkActionItemResult[] = [];
+      for (const fid of payload.finding_ids) {
+        try {
+          if (payload.action === 'transition') {
+            if (!payload.status) throw new Error('Target status required.');
+            const detail = await transitionFinding(fid, payload.status, payload.note);
+            results.push({ finding_id: fid, success: true, status: detail.status, error: null });
+          } else {
+            const detail = await assignFinding(fid, {
+              assigned_to_user_id: payload.assigned_to_user_id,
+              assigned_to_group_id: payload.assigned_to_group_id,
+              note: payload.note,
+            });
+            results.push({ finding_id: fid, success: true, status: detail.status, error: null });
+          }
+        } catch (err) {
+          results.push({
+            finding_id: fid,
+            success: false,
+            status: null,
+            error: err instanceof Error ? err.message : 'Action failed.',
+          });
+        }
+      }
+      const succeeded = results.filter((r) => r.success).length;
+      return {
+        action: payload.action,
+        requested_count: payload.finding_ids.length,
+        succeeded_count: succeeded,
+        failed_count: results.length - succeeded,
+        results,
+      };
+    },
+    [apiBase, apiClient, assignFinding, isDemoMode, refreshFindings, transitionFinding, user],
+  );
+
+  const updateSlaPolicy = useCallback(
+    async (payload: TenantSlaPolicyUpdate): Promise<TenantSlaPolicy> => {
+      if (!user) throw new Error('Authentication required.');
+      if (user.role !== 'admin') {
+        throw new Error('Only tenant administrators may modify SLA policies.');
+      }
+      const errMsg = validateSlaPolicyUpdateClient(payload);
+      if (errMsg) throw new Error(errMsg);
+
+      if (!isDemoMode && apiBase) {
+        const updated = await apiClient.requestJson<TenantSlaPolicy>('/api/v1/findings/sla-policy', {
+          method: 'PUT',
+          json: payload,
+        });
+        setSlaPolicy(updated);
+        await refreshFindings().catch(() => undefined);
+        return updated;
+      }
+
+      const now = new Date().toISOString();
+      const updated: TenantSlaPolicy = {
+        tenant_id: user.organization_id,
+        ...payload,
+        is_custom: true,
+        updated_at: now,
+      };
+      setSlaPolicy(updated);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'sla_policy.updated',
+        target_type: 'tenant_sla_policy',
+        target_id: user.organization_id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { ...payload },
+      });
+      return updated;
+    },
+    [apiBase, apiClient, appendAudit, isDemoMode, refreshFindings, user],
+  );
+
+  const createSavedFilter = useCallback(
+    async (payload: {
+      name: string;
+      is_shared: boolean;
+      filters: FindingFilterCriteria;
+    }): Promise<FindingSavedFilter> => {
+      if (!user) throw new Error('Authentication required.');
+      const trimmed = payload.name.trim();
+      if (!trimmed) throw new Error('Filter name cannot be empty.');
+      if (!isDemoMode && apiBase) {
+        const created = await apiClient.requestJson<FindingSavedFilter>(
+          '/api/v1/findings/saved-filters',
+          { method: 'POST', json: { ...payload, name: trimmed } },
+        );
+        setSavedFilters((prev) => [created, ...prev]);
+        return created;
+      }
+
+      const now = new Date().toISOString();
+      const canShare = user.role === 'admin' || user.role === 'analyst';
+      const created: FindingSavedFilter = {
+        id: `fsf-${Date.now().toString(36)}`,
+        tenant_id: user.organization_id,
+        owner_user_id: user.id,
+        name: trimmed,
+        is_shared: payload.is_shared && canShare,
+        filters: payload.filters,
+        created_at: now,
+        updated_at: now,
+      };
+      setSavedFilters((prev) => [created, ...prev]);
+      return created;
+    },
+    [apiBase, apiClient, isDemoMode, user],
+  );
+
+  const deleteSavedFilter = useCallback(
+    async (filterId: string): Promise<void> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!isDemoMode && apiBase) {
+        await apiClient.request(`/api/v1/findings/saved-filters/${encodeURIComponent(filterId)}`, {
+          method: 'DELETE',
+        });
+        setSavedFilters((prev) => prev.filter((f) => f.id !== filterId));
+        return;
+      }
+      const target = savedFilters.find((f) => f.id === filterId);
+      if (!target) throw new Error('Saved filter not found.');
+      if (target.owner_user_id !== user.id && user.role !== 'admin') {
+        throw new Error('Only the filter owner or a tenant_admin may delete this preset.');
+      }
+      setSavedFilters((prev) => prev.filter((f) => f.id !== filterId));
+    },
+    [apiBase, apiClient, isDemoMode, savedFilters, user],
+  );
+
+  const refreshInAppNotifications = useCallback(async () => {
+    if (isDemoMode || !apiBase || !user) return;
+    const res = await apiClient.requestJson<InAppNotificationListResponse>(
+      '/api/v1/notifications/in-app?limit=50',
+      { method: 'GET' },
+    );
+    setInAppNotifications(res.items);
+  }, [apiBase, apiClient, isDemoMode, user]);
+
+  const markNotificationRead = useCallback(
+    async (notificationId: string) => {
+      if (!user) return;
+      if (!isDemoMode && apiBase) {
+        await apiClient.requestJson(
+          `/api/v1/notifications/in-app/${encodeURIComponent(notificationId)}/read`,
+          { method: 'POST' },
+        );
+        setInAppNotifications((prev) =>
+          prev.map((n) => (n.id === notificationId ? { ...n, read_at: new Date().toISOString() } : n)),
+        );
+        return;
+      }
+      const now = new Date().toISOString();
+      setInAppNotifications((prev) =>
+        prev.map((n) => (n.id === notificationId ? { ...n, read_at: n.read_at ?? now } : n)),
+      );
+    },
+    [apiBase, apiClient, isDemoMode, user],
+  );
+
+  const markAllNotificationsRead = useCallback(async () => {
+    if (!user) return;
+    if (!isDemoMode && apiBase) {
+      await apiClient.requestJson('/api/v1/notifications/in-app/read-all', { method: 'POST' });
+    }
+    const now = new Date().toISOString();
+    setInAppNotifications((prev) => prev.map((n) => ({ ...n, read_at: n.read_at ?? now })));
+  }, [apiBase, apiClient, isDemoMode, user]);
+
+  const refreshNotificationChannel = useCallback(async () => {
+    if (isDemoMode || !apiBase || !user) return;
+    const res = await apiClient.requestJson<TenantNotificationChannel>('/api/v1/notifications/channels', {
+      method: 'GET',
+    });
+    setNotificationChannel(res);
+  }, [apiBase, apiClient, isDemoMode, user]);
+
+  const updateNotificationChannel = useCallback(
+    async (payload: TenantNotificationChannelUpdate): Promise<TenantNotificationChannel> => {
+      if (!user) throw new Error('Authentication required.');
+      if (user.role !== 'admin') {
+        throw new Error('Only tenant administrators may configure notification channels.');
+      }
+      if (payload.slack_webhook_url) {
+        const slackErr = validateSlackWebhookClient(payload.slack_webhook_url);
+        if (slackErr) throw new Error(slackErr);
+      }
+      if (!isDemoMode && apiBase) {
+        const updated = await apiClient.requestJson<TenantNotificationChannel>(
+          '/api/v1/notifications/channels',
+          { method: 'PUT', json: payload },
+        );
+        setNotificationChannel(updated);
+        return updated;
+      }
+
+      const now = new Date().toISOString();
+      let masked = notificationChannel.slack_webhook_masked;
+      let configured = notificationChannel.slack_webhook_configured;
+      if (payload.clear_slack_webhook) {
+        masked = null;
+        configured = false;
+      } else if (payload.slack_webhook_url) {
+        const trimmed = payload.slack_webhook_url.trim();
+        masked = `${trimmed.slice(0, 38)}...****${trimmed.slice(-4)}`;
+        configured = true;
+      }
+      const updated: TenantNotificationChannel = {
+        tenant_id: user.organization_id,
+        in_app_enabled: payload.in_app_enabled,
+        email_enabled: payload.email_enabled,
+        slack_enabled: payload.slack_enabled,
+        slack_webhook_configured: configured,
+        slack_webhook_masked: masked,
+        slack_channel_label: payload.slack_channel_label ?? null,
+        notify_on_assignment: payload.notify_on_assignment,
+        notify_on_sla_approaching: payload.notify_on_sla_approaching,
+        notify_on_sla_breach: payload.notify_on_sla_breach,
+        notify_on_exception_expiry: payload.notify_on_exception_expiry,
+        updated_at: now,
+      };
+      setNotificationChannel(updated);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'notification_channel.updated',
+        target_type: 'tenant_notification_channel',
+        target_id: user.organization_id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          slack_enabled: updated.slack_enabled,
+          email_enabled: updated.email_enabled,
+          in_app_enabled: updated.in_app_enabled,
+        },
+      });
+      return updated;
+    },
+    [
+      apiBase,
+      apiClient,
+      appendAudit,
+      isDemoMode,
+      notificationChannel.slack_webhook_configured,
+      notificationChannel.slack_webhook_masked,
+      user,
+    ],
+  );
+
+  const testSlackWebhook = useCallback(
+    async (
+      webhookUrl?: string | null,
+    ): Promise<{ ok: boolean; status_code: number | null; detail: string }> => {
+      if (!user) throw new Error('Authentication required.');
+      if (user.role !== 'admin') {
+        throw new Error('Only tenant administrators may test Slack webhooks.');
+      }
+      if (webhookUrl) {
+        const err = validateSlackWebhookClient(webhookUrl);
+        if (err) throw new Error(err);
+      }
+      if (!isDemoMode && apiBase) {
+        return apiClient.requestJson('/api/v1/notifications/channels/test-slack', {
+          method: 'POST',
+        });
+      }
+      if (!notificationChannel.slack_webhook_configured && !webhookUrl) {
+        return {
+          ok: false,
+          status_code: null,
+          detail: 'No Slack webhook is currently configured.',
+        };
+      }
+      return {
+        ok: true,
+        status_code: 200,
+        detail: `Delivered test Slack alert to ${notificationChannel.slack_channel_label || 'configured webhook'}.`,
+      };
+    },
+    [apiBase, apiClient, isDemoMode, notificationChannel.slack_channel_label, notificationChannel.slack_webhook_configured, user],
+  );
+
+  const triggerRemediationSweep = useCallback(async (): Promise<RemediationSweepSummary> => {
+    if (!user) throw new Error('Authentication required.');
+    if (user.role !== 'admin') {
+      throw new Error('Only tenant administrators may trigger an SLA/exception sweep.');
+    }
+    if (!isDemoMode && apiBase) {
+      const summary = await apiClient.requestJson<RemediationSweepSummary>(
+        '/api/v1/findings/sweep-sla-exceptions',
+        { method: 'POST' },
+      );
+      await Promise.allSettled([refreshFindings(), refreshInAppNotifications()]);
+      return summary;
+    }
+
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
+    let reopened = 0;
+    const expiredMatches = demoFindingExceptions.filter(
+      (ex) =>
+        ex.status === 'approved' &&
+        !ex.expired_reopened_at &&
+        Number.isFinite(Date.parse(ex.expires_at)) &&
+        Date.parse(ex.expires_at) <= nowMs,
+    );
+
+    if (expiredMatches.length > 0) {
+      const expiredIds = new Set(expiredMatches.map((e) => e.id));
+      setDemoFindingExceptions((prev) =>
+        prev.map((e) =>
+          expiredIds.has(e.id)
+            ? { ...e, status: 'expired', expired_reopened_at: now, updated_at: now }
+            : e,
+        ),
+      );
+      setDemoWorkflowOverrides((prev) => {
+        const next = { ...prev };
+        for (const ex of expiredMatches) {
+          const cur = demoFindingsComputed.items.find((f) => f.id === ex.finding_id);
+          if (cur && (cur.status === 'risk_accepted' || cur.status === 'false_positive' || cur.status === 'accepted_risk')) {
+            reopened += 1;
+            next[ex.finding_id] = {
+              finding_id: ex.finding_id,
+              status: 'reopened',
+              assigned_to_user_id: cur.assigned_to_user_id,
+              assigned_to_group_id: cur.assigned_to_group_id,
+              assigned_at: cur.assigned_at,
+              fixed_at: cur.fixed_at,
+              verified_at: cur.verified_at,
+              reopened_count: cur.reopened_count + 1,
+            };
+          }
+        }
+        return next;
+      });
+      setDemoFindingActivities((prev) => [
+        ...expiredMatches.map((ex) => ({
+          id: `act-${Date.now().toString(36)}-${ex.id}`,
+          tenant_id: user.organization_id,
+          finding_id: ex.finding_id,
+          actor_user_id: null,
+          actor_email: 'system@kavach.local',
+          event_type: 'exception_expired_reopened',
+          from_status: ex.exception_type,
+          to_status: 'reopened',
+          summary: `Exception ${ex.exception_type} expired; finding automatically reopened`,
+          details: { exception_id: ex.id },
+          created_at: now,
+        })),
+        ...prev,
+      ]);
+      if (notificationChannel.in_app_enabled && notificationChannel.notify_on_exception_expiry) {
+        setInAppNotifications((prev) => [
+          ...expiredMatches.map((ex) => ({
+            id: `notif-exp-${ex.id}-${Date.now().toString(36)}`,
+            tenant_id: user.organization_id,
+            user_id: null,
+            finding_id: ex.finding_id,
+            event_type: 'exception_expired',
+            title: 'Exception expired — finding reopened',
+            body: `Approved ${ex.exception_type} waiver expired and transitioned finding back to reopened.`,
+            severity: 'warning',
+            read_at: null,
+            details: { exception_id: ex.id },
+            created_at: now,
+          })),
+          ...prev,
+        ]);
+      }
+    }
+
+    const approachingCount = demoFindingsComputed.items.filter(
+      (f) => f.sla_status === 'approaching',
+    ).length;
+    const overdueCount = demoFindingsComputed.items.filter((f) => f.sla_status === 'overdue').length;
+
+    appendAudit({
+      organization_id: user.organization_id,
+      actor_user_id: user.id,
+      actor_email: user.email,
+      action: 'remediation.sweep_executed',
+      target_type: 'tenant',
+      target_id: user.organization_id,
+      ip_address: '127.0.0.1',
+      outcome: 'success',
+      details: {
+        expired_exceptions_reopened: reopened || expiredMatches.length,
+        sla_approaching_notified: approachingCount,
+        sla_breached_notified: overdueCount,
+      },
+    });
+
+    return {
+      tenants_swept: 1,
+      expired_exceptions_reopened: reopened || expiredMatches.length,
+      sla_approaching_notified: approachingCount,
+      sla_breached_notified: overdueCount,
+    };
+  }, [
+    apiBase,
+    apiClient,
+    appendAudit,
+    demoFindingExceptions,
+    demoFindingsComputed.items,
+    isDemoMode,
+    notificationChannel.in_app_enabled,
+    notificationChannel.notify_on_exception_expiry,
+    refreshFindings,
+    refreshInAppNotifications,
+    user,
+  ]);
+
+  const userNotificationPreferences = useMemo<NotificationPreferences | null>(() => {
+    if (!user) return null;
+    if (!isDemoMode) return liveNotificationPreferences;
+    const existing = demoNotificationPrefsByUser[user.id];
+    if (existing) return existing;
+    return {
+      id: `np-${user.id}`,
+      tenant_id: user.organization_id,
+      user_id: user.id,
+      push_enabled: true,
+      email_enabled: true,
+      slack_enabled: false,
+      slack_handle: null,
+      slack_dm_enabled: false,
+      critical_findings_enabled: true,
+      high_findings_enabled: true,
+      scan_completed_enabled: true,
+      remediation_assigned_enabled: true,
+      digest_frequency: 'realtime',
+      quiet_hours_start: null,
+      quiet_hours_end: null,
+      timezone: 'UTC',
+      updated_at: new Date().toISOString(),
+    };
+  }, [demoNotificationPrefsByUser, isDemoMode, liveNotificationPreferences, user]);
+
+  const refreshUserNotificationPreferences =
+    useCallback(async (): Promise<NotificationPreferences | null> => {
+      if (!user) return null;
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<NotificationPreferences>(
+          '/api/v1/notifications/preferences',
+          { method: 'GET' },
+        );
+        setLiveNotificationPreferences(res);
+        return res;
+      }
+      return userNotificationPreferences;
+    }, [apiBase, apiClient, isDemoMode, user, userNotificationPreferences]);
+
+  const updateUserNotificationPreferences = useCallback(
+    async (payload: NotificationPreferencesUpdate): Promise<NotificationPreferences> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!isDemoMode && apiBase) {
+        const updated = await apiClient.requestJson<NotificationPreferences>(
+          '/api/v1/notifications/preferences',
+          { method: 'PATCH', json: payload },
+        );
+        setLiveNotificationPreferences(updated);
+        return updated;
+      }
+      const base = userNotificationPreferences!;
+      const cleanedHandle =
+        payload.slack_handle === undefined
+          ? base.slack_handle
+          : payload.slack_handle?.trim() || null;
+      const updated: NotificationPreferences = {
+        ...base,
+        ...payload,
+        slack_handle: cleanedHandle,
+        updated_at: new Date().toISOString(),
+      };
+      setDemoNotificationPrefsByUser((prev) => ({
+        ...prev,
+        [user.id]: updated,
+      }));
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'notification.preferences_updated',
+        target_type: 'notification_preference',
+        target_id: updated.id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          email_enabled: updated.email_enabled,
+          slack_enabled: updated.slack_enabled,
+          slack_dm_enabled: updated.slack_dm_enabled,
+        },
+      });
+      return updated;
+    },
+    [apiBase, apiClient, appendAudit, isDemoMode, user, userNotificationPreferences],
+  );
+
+  const refreshIntegrations = useCallback(async () => {
+    if (isDemoMode || !apiBase || !user) return;
+    const [tickRes, keyRes, hookRes] = await Promise.allSettled([
+      apiClient.requestJson<{ items: TicketingIntegration[] }>('/api/v1/integrations/ticketing', {
+        method: 'GET',
+      }),
+      apiClient.requestJson<{ items: ApiKeyRecord[] }>('/api/v1/integrations/api-keys', {
+        method: 'GET',
+      }),
+      apiClient.requestJson<{ items: OutboundWebhook[] }>('/api/v1/integrations/webhooks', {
+        method: 'GET',
+      }),
+    ]);
+    if (tickRes.status === 'fulfilled') setTicketingIntegrations(tickRes.value.items);
+    if (keyRes.status === 'fulfilled') setApiKeys(keyRes.value.items);
+    if (hookRes.status === 'fulfilled') setOutboundWebhooks(hookRes.value.items);
+  }, [apiBase, apiClient, isDemoMode, user]);
+
+  const upsertTicketingIntegration = useCallback(
+    async (
+      provider: TicketingProvider,
+      payload: TicketingIntegrationUpsert,
+    ): Promise<TicketingIntegration> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canManageIntegrations(user.role)) {
+        throw new Error('Only tenant administrators may configure ticketing integrations.');
+      }
+      const err = validateTicketingForm(provider, payload);
+      if (err) throw new Error(err);
+
+      if (!isDemoMode && apiBase) {
+        const saved = await apiClient.requestJson<TicketingIntegration>(
+          `/api/v1/integrations/ticketing/${provider}`,
+          { method: 'PUT', json: payload },
+        );
+        setTicketingIntegrations((prev) => {
+          const without = prev.filter((item) => item.provider !== provider);
+          return [...without, saved];
+        });
+        return saved;
+      }
+
+      const now = new Date().toISOString();
+      const existing = ticketingIntegrations.find((item) => item.provider === provider);
+      const id = existing?.id ?? `tick-${provider}-${Date.now().toString(36)}`;
+      let rotatedSecretOnce: string | null = null;
+      let secretPrefix = existing?.webhook_secret_prefix ?? null;
+      let secretConfigured = existing?.webhook_secret_configured ?? false;
+
+      if (payload.rotate_webhook_secret || !existing) {
+        rotatedSecretOnce = `whsec_${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`;
+        secretPrefix = rotatedSecretOnce.slice(0, 8);
+        secretConfigured = true;
+      } else if (payload.webhook_secret?.trim()) {
+        secretPrefix = payload.webhook_secret.trim().slice(0, 8);
+        secretConfigured = true;
+      }
+
+      const credsConfigured = payload.clear_api_token
+        ? false
+        : Boolean(payload.api_token_or_password?.trim() || existing?.credentials_configured);
+
+      const saved: TicketingIntegration = {
+        id,
+        tenant_id: user.organization_id,
+        provider,
+        name: payload.name.trim(),
+        base_url: payload.base_url.trim().replace(/\/+$/, ''),
+        project_or_table: payload.project_or_table.trim(),
+        default_issue_type: payload.default_issue_type.trim(),
+        is_enabled: payload.is_enabled,
+        two_way_sync_enabled: payload.two_way_sync_enabled,
+        auth_email_or_username: payload.auth_email_or_username?.trim() || null,
+        credentials_configured: credsConfigured,
+        webhook_secret_configured: secretConfigured,
+        webhook_secret_prefix: secretPrefix,
+        inbound_webhook_url: `/api/v1/webhooks/${provider}/${user.organization_id}/${id}`,
+        inbound_status_map:
+          Object.keys(payload.inbound_status_map).length > 0
+            ? payload.inbound_status_map
+            : provider === 'jira'
+              ? DEFAULT_JIRA_INBOUND_MAP
+              : DEFAULT_SERVICENOW_INBOUND_MAP,
+        outbound_status_map:
+          Object.keys(payload.outbound_status_map).length > 0
+            ? payload.outbound_status_map
+            : provider === 'jira'
+              ? DEFAULT_JIRA_OUTBOUND_MAP
+              : DEFAULT_SERVICENOW_OUTBOUND_MAP,
+        last_sync_at: existing?.last_sync_at ?? null,
+        last_error: null,
+        created_at: existing?.created_at ?? now,
+        updated_at: now,
+        generated_webhook_secret_once: rotatedSecretOnce,
+      };
+      setTicketingIntegrations((prev) => [...prev.filter((item) => item.provider !== provider), saved]);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: existing ? 'integration.ticketing_updated' : 'integration.ticketing_configured',
+        target_type: 'tenant_integration',
+        target_id: saved.id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { provider, is_enabled: saved.is_enabled, two_way_sync_enabled: saved.two_way_sync_enabled },
+      });
+      return saved;
+    },
+    [apiBase, apiClient, appendAudit, isDemoMode, ticketingIntegrations, user],
+  );
+
+  const deleteTicketingIntegration = useCallback(
+    async (provider: TicketingProvider): Promise<void> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canManageIntegrations(user.role)) {
+        throw new Error('Only tenant administrators may remove ticketing integrations.');
+      }
+      if (!isDemoMode && apiBase) {
+        await apiClient.request(`/api/v1/integrations/ticketing/${provider}`, {
+          method: 'DELETE',
+        });
+      }
+      setTicketingIntegrations((prev) => prev.filter((item) => item.provider !== provider));
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'integration.ticketing_deleted',
+        target_type: 'tenant_integration',
+        target_id: provider,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { provider },
+      });
+    },
+    [apiBase, apiClient, appendAudit, isDemoMode, user],
+  );
+
+  const listFindingTickets = useCallback(
+    async (findingId: string): Promise<FindingTicket[]> => {
+      if (!user) return [];
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<{ items: FindingTicket[] }>(
+          `/api/v1/integrations/findings/${encodeURIComponent(findingId)}/tickets`,
+          { method: 'GET' },
+        );
+        setFindingTickets((prev) => [
+          ...prev.filter((t) => t.finding_id !== findingId),
+          ...res.items,
+        ]);
+        return res.items;
+      }
+      return findingTickets.filter((t) => t.finding_id === findingId);
+    },
+    [apiBase, apiClient, findingTickets, isDemoMode, user],
+  );
+
+  const createFindingTicket = useCallback(
+    async (findingId: string, payload: FindingTicketCreate): Promise<FindingTicket> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!isDemoMode && apiBase) {
+        const created = await apiClient.requestJson<FindingTicket>(
+          `/api/v1/integrations/findings/${encodeURIComponent(findingId)}/tickets`,
+          { method: 'POST', json: payload },
+        );
+        setFindingTickets((prev) => [
+          created,
+          ...prev.filter((t) => t.id !== created.id),
+        ]);
+        return created;
+      }
+
+      if (user.role === 'auditor' || user.role === 'executive') {
+        throw new Error(`Role '${user.role}' cannot create external tickets.`);
+      }
+      const integration = ticketingIntegrations.find(
+        (item) => item.provider === payload.provider && item.is_enabled,
+      );
+      if (!integration) {
+        throw new Error(`No enabled ${payload.provider} integration configured.`);
+      }
+      const existing = findingTickets.find(
+        (t) => t.finding_id === findingId && t.provider === payload.provider,
+      );
+      if (existing) {
+        throw new Error(
+          `Finding already has a ${payload.provider} ticket (${existing.external_ticket_key}).`,
+        );
+      }
+
+      const finding = demoFindingsComputed.items.find((f) => f.id === findingId);
+      const now = new Date().toISOString();
+      const seq = Math.floor(100 + Math.random() * 899);
+      const extKey =
+        payload.provider === 'jira'
+          ? `${integration.project_or_table}-${seq}`
+          : `INC00${seq}92`;
+      const extStatus =
+        integration.outbound_status_map[finding?.status ?? 'open'] ??
+        (payload.provider === 'jira' ? 'To Do' : 'New');
+      const ticket: FindingTicket = {
+        id: `ft-${Date.now().toString(36)}`,
+        tenant_id: user.organization_id,
+        finding_id: findingId,
+        integration_id: integration.id,
+        provider: payload.provider,
+        external_ticket_id: String(10000 + seq),
+        external_ticket_key: extKey,
+        external_url:
+          payload.provider === 'jira'
+            ? `${integration.base_url}/browse/${extKey}`
+            : `${integration.base_url}/nav_to.do?uri=${integration.project_or_table}.do?number=${extKey}`,
+        external_status: extStatus,
+        kavach_status: finding?.status ?? 'open',
+        sync_direction: 'outbound',
+        last_synced_at: now,
+        last_error: null,
+        created_at: now,
+        updated_at: now,
+      };
+      setFindingTickets((prev) => [ticket, ...prev]);
+      setDemoFindingActivities((prev) => [
+        {
+          id: `act-${Date.now().toString(36)}`,
+          tenant_id: user.organization_id,
+          finding_id: findingId,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          event_type: 'ticket_created',
+          from_status: null,
+          to_status: null,
+          summary: `Created ${payload.provider.toUpperCase()} ticket ${extKey}`,
+          details: { provider: payload.provider, external_ticket_key: extKey },
+          created_at: now,
+        },
+        ...prev,
+      ]);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'ticket.created',
+        target_type: 'finding_ticket',
+        target_id: ticket.id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { finding_id: findingId, provider: payload.provider, external_ticket_key: extKey },
+      });
+      return ticket;
+    },
+    [
+      apiBase,
+      apiClient,
+      appendAudit,
+      demoFindingsComputed.items,
+      findingTickets,
+      isDemoMode,
+      ticketingIntegrations,
+      user,
+    ],
+  );
+
+  const createApiKey = useCallback(
+    async (payload: ApiKeyCreateInput): Promise<ApiKeyCreatedResult> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canManageIntegrations(user.role)) {
+        throw new Error('Only tenant administrators may issue automation API keys.');
+      }
+      const err = validateApiKeyCreate(payload);
+      if (err) throw new Error(err);
+
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<ApiKeyCreatedResult>('/api/v1/integrations/api-keys', {
+          method: 'POST',
+          json: payload,
+        });
+        setApiKeys((prev) => [res.api_key, ...prev]);
+        return res;
+      }
+
+      const now = new Date().toISOString();
+      const prefixRand = Math.random().toString(16).slice(2, 10).padEnd(8, '0');
+      const secretRand = `${Math.random().toString(36).slice(2, 14)}${Math.random().toString(36).slice(2, 14)}`;
+      const plaintext = `kvc_live_${prefixRand}_${secretRand}`;
+      const record: ApiKeyRecord = {
+        id: `ak-${Date.now().toString(36)}`,
+        tenant_id: user.organization_id,
+        name: payload.name.trim(),
+        description: payload.description?.trim() || null,
+        key_prefix: `kvc_live_${prefixRand}`,
+        role: payload.role,
+        scopes: [...payload.scopes],
+        created_by_user_id: user.id,
+        expires_at:
+          payload.expires_in_days !== null
+            ? new Date(Date.now() + payload.expires_in_days * 86_400_000).toISOString()
+            : null,
+        revoked_at: null,
+        is_active: true,
+        last_used_at: null,
+        last_used_ip: null,
+        created_at: now,
+        updated_at: now,
+      };
+      setApiKeys((prev) => [record, ...prev]);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'api_key.created',
+        target_type: 'tenant_api_key',
+        target_id: record.id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { role: record.role, scopes: record.scopes, key_prefix: record.key_prefix },
+      });
+      return {
+        api_key: record,
+        plaintext_key: plaintext,
+        notice: 'Store this API key securely now. It is SHA-256 hashed at rest and will not be shown again.',
+      };
+    },
+    [apiBase, apiClient, appendAudit, isDemoMode, user],
+  );
+
+  const revokeApiKey = useCallback(
+    async (keyId: string): Promise<ApiKeyRecord> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canManageIntegrations(user.role)) {
+        throw new Error('Only tenant administrators may revoke API keys.');
+      }
+      if (!isDemoMode && apiBase) {
+        const updated = await apiClient.requestJson<ApiKeyRecord>(
+          `/api/v1/integrations/api-keys/${encodeURIComponent(keyId)}/revoke`,
+          { method: 'POST' },
+        );
+        setApiKeys((prev) => prev.map((k) => (k.id === keyId ? updated : k)));
+        return updated;
+      }
+
+      const target = apiKeys.find((k) => k.id === keyId);
+      if (!target) throw new Error('API key not found.');
+      const now = new Date().toISOString();
+      const updated: ApiKeyRecord = {
+        ...target,
+        is_active: false,
+        revoked_at: now,
+        updated_at: now,
+      };
+      setApiKeys((prev) => prev.map((k) => (k.id === keyId ? updated : k)));
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'api_key.revoked',
+        target_type: 'tenant_api_key',
+        target_id: keyId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { key_prefix: target.key_prefix },
+      });
+      return updated;
+    },
+    [apiBase, apiClient, apiKeys, appendAudit, isDemoMode, user],
+  );
+
+  const createOutboundWebhook = useCallback(
+    async (payload: OutboundWebhookCreateInput): Promise<OutboundWebhookCreatedResult> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canManageIntegrations(user.role)) {
+        throw new Error('Only tenant administrators may configure outbound webhooks.');
+      }
+      const err = validateOutboundWebhookCreate(payload);
+      if (err) throw new Error(err);
+
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<OutboundWebhookCreatedResult>(
+          '/api/v1/integrations/webhooks',
+          { method: 'POST', json: payload },
+        );
+        setOutboundWebhooks((prev) => [res.webhook, ...prev]);
+        return res;
+      }
+
+      const now = new Date().toISOString();
+      const secretOnce =
+        payload.signing_secret?.trim() ||
+        `whsec_${Math.random().toString(36).slice(2, 14)}${Math.random().toString(36).slice(2, 14)}`;
+      const webhook: OutboundWebhook = {
+        id: `wh-${Date.now().toString(36)}`,
+        tenant_id: user.organization_id,
+        name: payload.name.trim(),
+        target_url: payload.target_url.trim(),
+        events: [...payload.events],
+        secret_prefix: secretOnce.slice(0, 9),
+        secret_configured: true,
+        is_active: payload.is_active,
+        max_retries: payload.max_retries,
+        timeout_seconds: payload.timeout_seconds,
+        last_delivered_at: null,
+        last_status_code: null,
+        last_error: null,
+        created_at: now,
+        updated_at: now,
+      };
+      setOutboundWebhooks((prev) => [webhook, ...prev]);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'outbound_webhook.created',
+        target_type: 'outbound_webhook',
+        target_id: webhook.id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { target_url: webhook.target_url, events: webhook.events },
+      });
+      return {
+        webhook,
+        signing_secret_once: secretOnce,
+        notice: 'Save this HMAC signing secret now to verify X-Kavach-Signature headers. It will not be shown again.',
+      };
+    },
+    [apiBase, apiClient, appendAudit, isDemoMode, user],
+  );
+
+  const updateOutboundWebhook = useCallback(
+    async (
+      webhookId: string,
+      payload: OutboundWebhookUpdateInput,
+    ): Promise<OutboundWebhookCreatedResult | OutboundWebhook> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canManageIntegrations(user.role)) {
+        throw new Error('Only tenant administrators may modify outbound webhooks.');
+      }
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<OutboundWebhookCreatedResult | OutboundWebhook>(
+          `/api/v1/integrations/webhooks/${encodeURIComponent(webhookId)}`,
+          { method: 'PATCH', json: payload },
+        );
+        const hook = 'webhook' in res ? res.webhook : res;
+        setOutboundWebhooks((prev) => prev.map((w) => (w.id === webhookId ? hook : w)));
+        return res;
+      }
+
+      const existing = outboundWebhooks.find((w) => w.id === webhookId);
+      if (!existing) throw new Error('Outbound webhook not found.');
+      const now = new Date().toISOString();
+      const newSecret = payload.rotate_secret
+        ? `whsec_${Math.random().toString(36).slice(2, 14)}${Math.random().toString(36).slice(2, 14)}`
+        : null;
+      const updated: OutboundWebhook = {
+        ...existing,
+        name: payload.name ?? existing.name,
+        target_url: payload.target_url ?? existing.target_url,
+        events: payload.events ?? existing.events,
+        is_active: payload.is_active ?? existing.is_active,
+        max_retries: payload.max_retries ?? existing.max_retries,
+        timeout_seconds: payload.timeout_seconds ?? existing.timeout_seconds,
+        secret_prefix: newSecret ? newSecret.slice(0, 9) : existing.secret_prefix,
+        updated_at: now,
+      };
+      setOutboundWebhooks((prev) => prev.map((w) => (w.id === webhookId ? updated : w)));
+      if (newSecret) {
+        return {
+          webhook: updated,
+          signing_secret_once: newSecret,
+          notice: 'Signing secret rotated. Update your webhook receiver now.',
+        };
+      }
+      return updated;
+    },
+    [apiBase, apiClient, isDemoMode, outboundWebhooks, user],
+  );
+
+  const deleteOutboundWebhook = useCallback(
+    async (webhookId: string): Promise<void> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canManageIntegrations(user.role)) {
+        throw new Error('Only tenant administrators may remove outbound webhooks.');
+      }
+      if (!isDemoMode && apiBase) {
+        await apiClient.request(`/api/v1/integrations/webhooks/${encodeURIComponent(webhookId)}`, {
+          method: 'DELETE',
+        });
+      }
+      setOutboundWebhooks((prev) => prev.filter((w) => w.id !== webhookId));
+    },
+    [apiBase, apiClient, isDemoMode, user],
+  );
+
+  const listWebhookDeliveries = useCallback(
+    async (webhookId: string): Promise<OutboundWebhookDelivery[]> => {
+      if (!user) return [];
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<{ items: OutboundWebhookDelivery[] }>(
+          `/api/v1/integrations/webhooks/${encodeURIComponent(webhookId)}/deliveries?limit=50`,
+          { method: 'GET' },
+        );
+        setWebhookDeliveries((prev) => ({ ...prev, [webhookId]: res.items }));
+        return res.items;
+      }
+      return webhookDeliveries[webhookId] ?? [];
+    },
+    [apiBase, apiClient, isDemoMode, user, webhookDeliveries],
+  );
+
+  const testOutboundWebhook = useCallback(
+    async (webhookId: string): Promise<OutboundWebhookDelivery> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canManageIntegrations(user.role)) {
+        throw new Error('Only tenant administrators may test outbound webhooks.');
+      }
+      if (!isDemoMode && apiBase) {
+        const delivery = await apiClient.requestJson<OutboundWebhookDelivery>(
+          `/api/v1/integrations/webhooks/${encodeURIComponent(webhookId)}/test`,
+          { method: 'POST' },
+        );
+        setWebhookDeliveries((prev) => ({
+          ...prev,
+          [webhookId]: [delivery, ...(prev[webhookId] ?? [])],
+        }));
+        await refreshIntegrations().catch(() => undefined);
+        return delivery;
+      }
+      const now = new Date().toISOString();
+      const delivery: OutboundWebhookDelivery = {
+        id: `del-${Date.now().toString(36)}`,
+        tenant_id: user.organization_id,
+        webhook_id: webhookId,
+        event_type: 'webhook.test',
+        event_id: `evt-${Date.now().toString(36)}`,
+        payload: { event: 'webhook.test', tenant_id: user.organization_id, sent_at: now },
+        status: 'delivered',
+        attempt_count: 1,
+        max_attempts: 6,
+        next_attempt_at: now,
+        last_http_status: 200,
+        last_error: null,
+        delivered_at: now,
+        created_at: now,
+        updated_at: now,
+      };
+      setWebhookDeliveries((prev) => ({
+        ...prev,
+        [webhookId]: [delivery, ...(prev[webhookId] ?? [])],
+      }));
+      setOutboundWebhooks((prev) =>
+        prev.map((w) =>
+          w.id === webhookId
+            ? { ...w, last_delivered_at: now, last_status_code: 200, last_error: null, updated_at: now }
+            : w,
+        ),
+      );
+      return delivery;
+    },
+    [apiBase, apiClient, isDemoMode, refreshIntegrations, user],
+  );
+
+  const retryWebhookDelivery = useCallback(
+    async (webhookId: string, deliveryId: string): Promise<OutboundWebhookDelivery> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canManageIntegrations(user.role)) {
+        throw new Error('Only tenant administrators may retry webhook deliveries.');
+      }
+      if (!isDemoMode && apiBase) {
+        const delivery = await apiClient.requestJson<OutboundWebhookDelivery>(
+          `/api/v1/integrations/webhooks/${encodeURIComponent(webhookId)}/deliveries/${encodeURIComponent(deliveryId)}/retry`,
+          { method: 'POST' },
+        );
+        setWebhookDeliveries((prev) => ({
+          ...prev,
+          [webhookId]: (prev[webhookId] ?? []).map((d) => (d.id === deliveryId ? delivery : d)),
+        }));
+        return delivery;
+      }
+      const now = new Date().toISOString();
+      const list = webhookDeliveries[webhookId] ?? [];
+      const target = list.find((d) => d.id === deliveryId);
+      if (!target) throw new Error('Delivery record not found.');
+      const updated: OutboundWebhookDelivery = {
+        ...target,
+        status: 'delivered',
+        attempt_count: target.attempt_count + 1,
+        last_http_status: 200,
+        last_error: null,
+        delivered_at: now,
+        updated_at: now,
+      };
+      setWebhookDeliveries((prev) => ({
+        ...prev,
+        [webhookId]: list.map((d) => (d.id === deliveryId ? updated : d)),
+      }));
+      setOutboundWebhooks((prev) =>
+        prev.map((w) =>
+          w.id === webhookId
+            ? { ...w, last_delivered_at: now, last_status_code: 200, last_error: null, updated_at: now }
+            : w,
+        ),
+      );
+      return updated;
+    },
+    [apiBase, apiClient, isDemoMode, user, webhookDeliveries],
+  );
+
+  const triggerDownloadBlob = useCallback((blob: Blob, filename: string) => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, []);
+
+  const demoDashboardMetrics = useMemo<DashboardMetricsResponse | null>(() => {
+    if (!isDemoMode || !user) return null;
+    const tenantWide =
+      user.role === 'admin' || user.role === 'auditor' || user.role === 'executive';
+    const allowedTeamSet = new Set(user.team_ids);
+    const scopedAssets = tenantWide
+      ? assets.filter((a) => a.organization_id === user.organization_id)
+      : assets.filter(
+          (a) =>
+            a.organization_id === user.organization_id && allowedTeamSet.has(a.owner_team_id),
+        );
+    const scopedAssetIds = new Set(scopedAssets.map((a) => a.id));
+    const scopedFindings = findingsList.filter((f) => scopedAssetIds.has(f.asset_id));
+    const scopedGroups = tenantWide
+      ? teams.filter((t) => t.organization_id === user.organization_id)
+      : teams.filter((t) => t.organization_id === user.organization_id && allowedTeamSet.has(t.id));
+    const scopedConnectors = tenantWide
+      ? connectors
+      : connectors.filter((c) => allowedTeamSet.has(c.owner_group_id));
+    const scopedCollectors = tenantWide
+      ? collectors
+      : collectors.filter((c) => allowedTeamSet.has(c.owner_group_id));
+
+    return computeDashboardMetricsClient({
+      tenantId: user.organization_id,
+      scopeKey: tenantWide ? 'tenant' : `groups:${user.team_ids.join(',')}`,
+      groups: scopedGroups,
+      assets: scopedAssets,
+      findings: scopedFindings,
+      connectors: scopedConnectors,
+      connectorAlerts,
+      collectors: scopedCollectors,
+    });
+  }, [
+    assets,
+    collectors,
+    connectorAlerts,
+    connectors,
+    findingsList,
+    isDemoMode,
+    teams,
+    user,
+  ]);
+
+  const dashboardMetrics = isDemoMode ? demoDashboardMetrics : liveDashboardMetrics;
+
+  const reportExports = useMemo<ReportExportRecord[]>(() => {
+    if (!user) return [];
+    const source = isDemoMode ? demoReportExports : liveReportExports;
+    return source.filter(
+      (item) =>
+        item.tenant_id === user.organization_id && item.requested_by_user_id === user.id,
+    );
+  }, [demoReportExports, isDemoMode, liveReportExports, user]);
+
+  const refreshDashboardMetrics = useCallback(
+    async (refresh = false): Promise<DashboardMetricsResponse | null> => {
+      if (!user) return null;
+      if (!isDemoMode && apiBase) {
+        const suffix = refresh ? '?refresh=true' : '';
+        const res = await apiClient.requestJson<DashboardMetricsResponse>(
+          `/api/v1/dashboards/metrics${suffix}`,
+          { method: 'GET' },
+        );
+        setLiveDashboardMetrics(res);
+        return res;
+      }
+      return demoDashboardMetrics;
+    },
+    [apiBase, apiClient, demoDashboardMetrics, isDemoMode, user],
+  );
+
+  const refreshMyReports = useCallback(async (): Promise<ReportExportRecord[]> => {
+    if (!user) return [];
+    if (!isDemoMode && apiBase) {
+      const res = await apiClient.requestJson<{ items: ReportExportRecord[]; total: number }>(
+        '/api/v1/reports',
+        { method: 'GET' },
+      );
+      setLiveReportExports(res.items);
+      return res.items;
+    }
+    return reportExports;
+  }, [apiBase, apiClient, isDemoMode, reportExports, user]);
+
+  const generateReportExport = useCallback(
+    async (input: ReportExportCreateInput): Promise<ReportExportRecord> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!isDemoMode && apiBase) {
+        const created = await apiClient.requestJson<ReportExportRecord>('/api/v1/reports', {
+          method: 'POST',
+          json: input,
+        });
+        setLiveReportExports((prev) => [created, ...prev.filter((r) => r.id !== created.id)]);
+        return created;
+      }
+      const metrics = demoDashboardMetrics;
+      if (!metrics) throw new Error('Dashboard metrics are not ready.');
+      const now = new Date();
+      const dateStamp = now.toISOString().slice(0, 10);
+      const effectiveType = user.role === 'executive' ? 'executive' : input.report_type;
+      const title =
+        input.title?.trim() ||
+        (effectiveType === 'executive'
+          ? 'Kavach Executive Security Posture Report'
+          : 'Kavach Analyst Risk & SLA Report');
+      const payloadText =
+        input.format === 'csv'
+          ? buildDashboardCsvStringClient(metrics, effectiveType)
+          : buildCompactSecurityPdfClient(metrics, effectiveType, title);
+      const created: ReportExportRecord = {
+        id: `rep-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        tenant_id: user.organization_id,
+        requested_by_user_id: user.id,
+        report_type: effectiveType,
+        format: input.format,
+        title,
+        filename: `kavach-${effectiveType}-report-${dateStamp}.${input.format}`,
+        content_type:
+          input.format === 'csv' ? 'text/csv; charset=utf-8' : 'application/pdf',
+        size_bytes: new Blob([payloadText]).size,
+        sha256: `demo-${Date.now().toString(16)}`,
+        scope_key: metrics.scope_key,
+        download_url: `/api/v1/reports/demo/download`,
+        expires_at: new Date(now.getTime() + 7 * 86_400_000).toISOString(),
+        created_at: now.toISOString(),
+        demo_blob_text: payloadText,
+      };
+      setDemoReportExports((prev) => [created, ...prev]);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'report.generated',
+        target_type: 'report_export',
+        target_id: created.id,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          report_type: created.report_type,
+          format: created.format,
+          size_bytes: created.size_bytes,
+        },
+      });
+      return created;
+    },
+    [apiBase, apiClient, appendAudit, demoDashboardMetrics, isDemoMode, user],
+  );
+
+  const downloadReportExport = useCallback(
+    async (reportId: string): Promise<void> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!isDemoMode && apiBase) {
+        const resp = await apiClient.request(
+          `/api/v1/reports/${encodeURIComponent(reportId)}/download`,
+          { method: 'GET' },
+        );
+        if (!resp.ok) {
+          const data: unknown = await resp.json().catch(() => null);
+          throw new Error(
+            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
+          );
+        }
+        const blob = await resp.blob();
+        const disposition = resp.headers.get('Content-Disposition') ?? '';
+        const match = /filename="([^"]+)"/i.exec(disposition);
+        triggerDownloadBlob(blob, match?.[1] ?? `kavach-report-${reportId}`);
+        return;
+      }
+      const record = demoReportExports.find((item) => item.id === reportId);
+      if (!record || record.tenant_id !== user.organization_id) {
+        throw new Error('Requested report export was not found.');
+      }
+      if (record.requested_by_user_id !== user.id) {
+        appendAudit({
+          organization_id: user.organization_id,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          action: 'permission.denied',
+          target_type: 'report_export',
+          target_id: reportId,
+          ip_address: '127.0.0.1',
+          outcome: 'denied',
+          details: { reason: 'requester_only_report_access' },
+        });
+        throw new Error('Only the requester who generated this report may download it.');
+      }
+      const blob = new Blob([record.demo_blob_text ?? ''], { type: record.content_type });
+      triggerDownloadBlob(blob, record.filename);
+    },
+    [apiBase, apiClient, appendAudit, demoReportExports, isDemoMode, triggerDownloadBlob, user],
+  );
+
+  const streamCsvReport = useCallback(
+    async (reportType: ReportType): Promise<void> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!isDemoMode && apiBase) {
+        const resp = await apiClient.request(
+          `/api/v1/reports/stream.csv?report_type=${encodeURIComponent(reportType)}`,
+          { method: 'GET' },
+        );
+        if (!resp.ok) {
+          const data: unknown = await resp.json().catch(() => null);
+          throw new Error(
+            extractApiErrorMessage(data, resp.headers.get('X-Request-ID'), resp.status),
+          );
+        }
+        const blob = await resp.blob();
+        const disposition = resp.headers.get('Content-Disposition') ?? '';
+        const match = /filename="([^"]+)"/i.exec(disposition);
+        triggerDownloadBlob(
+          blob,
+          match?.[1] ?? `kavach-${reportType}-report-${new Date().toISOString().slice(0, 10)}.csv`,
+        );
+        return;
+      }
+      if (!demoDashboardMetrics) throw new Error('Dashboard metrics are not ready.');
+      const effectiveType = user.role === 'executive' ? 'executive' : reportType;
+      const csvText = buildDashboardCsvStringClient(demoDashboardMetrics, effectiveType);
+      const filename = `kavach-${effectiveType}-report-${new Date().toISOString().slice(0, 10)}.csv`;
+      triggerDownloadBlob(new Blob([csvText], { type: 'text/csv; charset=utf-8' }), filename);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action: 'report.csv_streamed',
+        target_type: 'dashboard_report',
+        target_id: demoDashboardMetrics.scope_key,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: { report_type: reportType },
+      });
+    },
+    [apiBase, apiClient, appendAudit, demoDashboardMetrics, isDemoMode, triggerDownloadBlob, user],
+  );
+
   const recordPermissionDenial = useCallback(
     (routeId: string, requiredRoles: readonly Role[]) => {
       if (!user) return;
@@ -3210,6 +5699,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       vulnerabilities,
       riskScoringConfig,
       enrichmentStatuses,
+      findingsList,
+      findingsTotal,
+      findingsOverdueCount,
+      findingsApproachingCount,
+      findingsByStatus,
+      slaPolicy,
+      savedFilters: visibleSavedFilters,
+      inAppNotifications: visibleInAppNotifications,
+      unreadNotificationsCount,
+      notificationChannel,
+      userNotificationPreferences,
+      ticketingIntegrations,
+      findingTickets,
+      apiKeys,
+      outboundWebhooks,
+      webhookDeliveries,
+      dashboardMetrics,
+      reportExports,
       auditLogs,
       demoAccounts,
       login,
@@ -3256,15 +5763,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loadVulnerabilityDetail,
       updateRiskScoringConfig,
       triggerEnrichmentSync,
+      refreshFindings,
+      loadFindingDetail,
+      transitionFinding,
+      assignFinding,
+      addFindingComment,
+      uploadFindingAttachment,
+      downloadFindingAttachment,
+      requestFindingException,
+      decideFindingException,
+      bulkFindingAction,
+      updateSlaPolicy,
+      createSavedFilter,
+      deleteSavedFilter,
+      refreshInAppNotifications,
+      markNotificationRead,
+      markAllNotificationsRead,
+      refreshNotificationChannel,
+      updateNotificationChannel,
+      testSlackWebhook,
+      triggerRemediationSweep,
+      refreshUserNotificationPreferences,
+      updateUserNotificationPreferences,
+      refreshIntegrations,
+      upsertTicketingIntegration,
+      deleteTicketingIntegration,
+      listFindingTickets,
+      createFindingTicket,
+      createApiKey,
+      revokeApiKey,
+      createOutboundWebhook,
+      updateOutboundWebhook,
+      deleteOutboundWebhook,
+      listWebhookDeliveries,
+      testOutboundWebhook,
+      retryWebhookDelivery,
+      refreshDashboardMetrics,
+      refreshMyReports,
+      generateReportExport,
+      downloadReportExport,
+      streamCsvReport,
       recordPermissionDenial,
     }),
     [
       accessToken,
       acknowledgeConnectorAlert,
+      addFindingComment,
+      apiKeys,
       assetIdentifiers,
       assets,
+      assignFinding,
       auditLogs,
       authMode,
+      bulkFindingAction,
       cancelMfa,
       collectorAlerts,
       collectors,
@@ -3272,30 +5823,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       connectorAlerts,
       connectorDescriptors,
       connectors,
+      createApiKey,
+      dashboardMetrics,
+      downloadReportExport,
+      generateReportExport,
+      refreshDashboardMetrics,
+      refreshMyReports,
+      reportExports,
+      streamCsvReport,
       createAsset,
       createCollector,
       createConnector,
+      createFindingTicket,
       createMappingTemplate,
+      createOutboundWebhook,
+      createSavedFilter,
       createUser,
+      decideFindingException,
       deduplicatedFindings,
       deleteMappingTemplate,
+      deleteOutboundWebhook,
+      deleteSavedFilter,
+      deleteTicketingIntegration,
       demoAccounts,
+      downloadFindingAttachment,
       enrichmentStatuses,
       enrollMfa,
       exportMappingTemplate,
+      findingTickets,
       findings,
+      findingsApproachingCount,
+      findingsByStatus,
+      findingsList,
+      findingsOverdueCount,
+      findingsTotal,
       importAssetsCsv,
       importMappingTemplate,
       isBootstrapping,
+      listFindingTickets,
+      listWebhookDeliveries,
       loadAssetIdentifiers,
       loadConnectorRuns,
+      loadFindingDetail,
       loadVulnerabilityDetail,
       login,
       logout,
       mappingTemplates,
+      markAllNotificationsRead,
+      markNotificationRead,
       matchCandidates,
       mergeAssets,
       mergeEvents,
+      notificationChannel,
+      outboundWebhooks,
       pendingMfa,
       previewGenericMapping,
       recordPermissionDenial,
@@ -3303,13 +5883,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshCollectors,
       refreshConnectorAlerts,
       refreshConnectors,
+      refreshFindings,
       refreshIdentityData,
+      refreshInAppNotifications,
+      refreshIntegrations,
       refreshMappingTemplates,
+      refreshNotificationChannel,
+      refreshUserNotificationPreferences,
       refreshVulnerabilities,
+      requestFindingException,
       resolveMatchCandidate,
+      retryWebhookDelivery,
+      revokeApiKey,
       revokeCollector,
       riskScoringConfig,
       scans,
+      slaPolicy,
       softDeleteAsset,
       sourcePriority,
       splitAsset,
@@ -3317,21 +5906,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       teams,
       tenant,
       testConnector,
+      testOutboundWebhook,
+      testSlackWebhook,
+      ticketingIntegrations,
       toggleConnectorStatus,
+      transitionFinding,
       triggerConnectorSync,
       triggerEnrichmentSync,
+      triggerRemediationSweep,
+      unreadNotificationsCount,
       updateAsset,
       updateCollector,
       updateConnector,
+      updateNotificationChannel,
+      updateOutboundWebhook,
       updateRiskScoringConfig,
+      updateSlaPolicy,
       updateSourcePriority,
+      updateUserNotificationPreferences,
       updateUserRole,
       updateUserStatus,
       uploadAndIngestScan,
+      uploadFindingAttachment,
+      upsertTicketingIntegration,
       user,
+      userNotificationPreferences,
       users,
       verifyMfa,
+      visibleInAppNotifications,
+      visibleSavedFilters,
       vulnerabilities,
+      webhookDeliveries,
     ],
   );
 

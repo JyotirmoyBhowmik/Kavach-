@@ -35,10 +35,14 @@ from app.models.scan import EnrichmentFeed
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.connector_repository import ConnectorRepository
 from app.repositories.enrichment_repository import EnrichmentRepository
+from app.repositories.finding_repository import FindingRepository
 from app.repositories.iam_repository import IamRepository
+from app.repositories.integration_repository import IntegrationRepository
 from app.repositories.scheduler_repository import SchedulerRepository
 from app.schemas.connector import SyncRunTriggerRequest
 from app.schemas.enrichment import EnrichmentSyncStepResult
+from app.schemas.finding import RemediationSweepSummaryResponse
+from app.schemas.integration import OutboundWebhookRetrySummaryResponse
 from app.schemas.scheduler import (
     ConnectorAlertListResponse,
     ConnectorAlertResponse,
@@ -49,6 +53,9 @@ from app.schemas.scheduler import (
 )
 from app.services.connector_service import ConnectorService
 from app.services.enrichment_service import EnrichmentSyncService
+from app.services.finding_service import FindingService
+from app.services.outbound_webhook_service import OutboundWebhookService
+from app.services.remediation_notifications import NotificationDispatcher
 
 logger = logging.getLogger("kavach.services.scheduler")
 
@@ -153,6 +160,8 @@ class SchedulerSystemSession:
     commit: Callable[[], Any]
     rollback: Callable[[], Any]
     enrichment_repo: Any = None
+    finding_repo: Any = None
+    integration_repo: Any = None
 
 
 @dataclass
@@ -165,6 +174,8 @@ class SchedulerTenantSession:
     audit_repo: Any
     commit: Callable[[], Any]
     rollback: Callable[[], Any]
+    finding_service: FindingService | None = None
+    outbound_webhook_service: OutboundWebhookService | None = None
 
 
 class SchedulerSessionProvider(Protocol):
@@ -189,6 +200,8 @@ class PostgresSchedulerSessionProvider:
             yield SchedulerSystemSession(
                 scheduler_repo=SchedulerRepository(session),
                 enrichment_repo=EnrichmentRepository(session),
+                finding_repo=FindingRepository(session),
+                integration_repo=IntegrationRepository(session),
                 commit=session.commit,
                 rollback=session.rollback,
             )
@@ -200,12 +213,28 @@ class PostgresSchedulerSessionProvider:
             await set_rls_context(session, tenant_id=tenant_id, bypass_rls=False, auth_lookup=False)
             connector_repo = ConnectorRepository(session)
             audit_repo = AuditRepository(session)
+            finding_repo = FindingRepository(session)
+            integration_repo = IntegrationRepository(session)
+            encryption = CredentialEncryptionService.from_settings(self._settings)
+            webhook_service = OutboundWebhookService(
+                integration_repo=integration_repo,
+                audit_repo=audit_repo,
+                settings=self._settings,
+                encryption_service=encryption,
+            )
             connector_service = ConnectorService(
                 connector_repo=connector_repo,
                 iam_repo=IamRepository(session),
                 audit_repo=audit_repo,
-                encryption_service=CredentialEncryptionService.from_settings(self._settings),
+                encryption_service=encryption,
                 time_budget_seconds=self._settings.connector_time_budget_seconds,
+            )
+            finding_service = FindingService(
+                finding_repo=finding_repo,
+                audit_repo=audit_repo,
+                settings=self._settings,
+                dispatcher=NotificationDispatcher(settings=self._settings),
+                outbound_webhook_service=webhook_service,
             )
             yield SchedulerTenantSession(
                 scheduler_repo=SchedulerRepository(session),
@@ -214,6 +243,8 @@ class PostgresSchedulerSessionProvider:
                 audit_repo=audit_repo,
                 commit=session.commit,
                 rollback=session.rollback,
+                finding_service=finding_service,
+                outbound_webhook_service=webhook_service,
             )
 
 
@@ -456,6 +487,70 @@ class SchedulerService:
                     await sys_ctx.commit()
                     enrichment_results.append(step)
 
+        # Phase 5: Remediation SLA approaching/breached & expired-exception auto-reopen sweep
+        remediation_sweep: RemediationSweepSummaryResponse | None = None
+        if payload.include_remediation_sweep and not payload.dry_run and (deadline - time.monotonic()) > 0.2:
+            tenant_ids_to_sweep: list[UUID] = []
+            async with self._sessions.open_system_session() as sys_ctx:
+                if sys_ctx.finding_repo is not None:
+                    tenant_ids_to_sweep = await sys_ctx.finding_repo.list_tenant_ids_needing_sweep(
+                        now=invoked_at
+                    )
+            agg_tenants = 0
+            agg_reopened = 0
+            agg_approaching = 0
+            agg_breached = 0
+            for tid in tenant_ids_to_sweep:
+                if (deadline - time.monotonic()) <= 0.15:
+                    break
+                async with self._sessions.open_tenant_session(tid) as ctx:
+                    if ctx.finding_service is None:
+                        await ctx.rollback()
+                        continue
+                    sweep_res = await ctx.finding_service.sweep_tenant_remediation(
+                        tenant_id=tid,
+                        now=invoked_at,
+                    )
+                    await ctx.commit()
+                    agg_tenants += sweep_res.tenants_swept
+                    agg_reopened += sweep_res.expired_exceptions_reopened
+                    agg_approaching += sweep_res.sla_approaching_notified
+                    agg_breached += sweep_res.sla_breached_notified
+            remediation_sweep = RemediationSweepSummaryResponse(
+                tenants_swept=agg_tenants,
+                expired_exceptions_reopened=agg_reopened,
+                sla_approaching_notified=agg_approaching,
+                sla_breached_notified=agg_breached,
+            )
+
+        # Phase 6: Outbound webhook retry sweep
+        webhook_retries: OutboundWebhookRetrySummaryResponse | None = None
+        if payload.include_webhook_retries and not payload.dry_run and (deadline - time.monotonic()) > 0.2:
+            webhook_tenant_ids: list[UUID] = []
+            async with self._sessions.open_system_session() as sys_ctx:
+                if sys_ctx.integration_repo is not None:
+                    webhook_tenant_ids = await sys_ctx.integration_repo.list_tenants_with_due_webhook_deliveries(
+                        now=invoked_at
+                    )
+            agg_wh = OutboundWebhookRetrySummaryResponse()
+            for tid in webhook_tenant_ids:
+                if (deadline - time.monotonic()) <= 0.15:
+                    break
+                async with self._sessions.open_tenant_session(tid) as ctx:
+                    if ctx.outbound_webhook_service is None:
+                        await ctx.rollback()
+                        continue
+                    wh_res = await ctx.outbound_webhook_service.sweep_due_deliveries(
+                        tenant_id=tid,
+                        now=invoked_at,
+                    )
+                    await ctx.commit()
+                    agg_wh.attempted += wh_res.attempted
+                    agg_wh.delivered += wh_res.delivered
+                    agg_wh.retrying += wh_res.retrying
+                    agg_wh.dead_lettered += wh_res.dead_lettered
+            webhook_retries = agg_wh
+
         # Count connectors still needing work on the next serverless invocation
         unfinished_processed = sum(1 for item in processed if item.has_more_work)
         unvisited_due = max(0, len(eligible_due) - candidates_considered)
@@ -471,6 +566,8 @@ class SchedulerService:
             remaining_due=remaining_due,
             alerts_raised=alerts_raised,
             enrichment=enrichment_results,
+            remediation_sweep=remediation_sweep,
+            webhook_retries=webhook_retries,
         )
 
     async def _reap_stuck_run(

@@ -3,10 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
   BarChart3,
+  ClipboardList,
   FileClock,
   HardDrive,
   KeyRound,
   Layers,
+  LineChart,
   LogOut,
   Menu,
   Plug,
@@ -15,16 +17,20 @@ import {
   ShieldAlert,
   ShieldCheck,
   Users,
+  Webhook,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import { AccessControlSection } from './components/AccessControlSection';
+import { AnalystDashboardSection } from './components/AnalystDashboardSection';
 import { ArchitectureSection } from './components/ArchitectureSection';
 import { AssetsSection } from './components/AssetsSection';
 import { AuditLogsSection } from './components/AuditLogsSection';
 import { CollectorsSection } from './components/CollectorsSection';
 import { ConnectorsSection } from './components/ConnectorsSection';
 import { ExecutiveDashboardSection } from './components/ExecutiveDashboardSection';
+import { FindingsSection } from './components/FindingsSection';
+import { IntegrationsSection } from './components/IntegrationsSection';
 import { LoginPage } from './components/LoginPage';
 import { MfaSetupSection } from './components/MfaSetupSection';
 import { MfaVerifyStep } from './components/MfaVerifyStep';
@@ -44,12 +50,15 @@ import type { AppRouteId } from './types/api';
 
 const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
   executive: BarChart3,
+  'analyst-dashboard': LineChart,
   overview: Activity,
   assets: Server,
   scans: ScanSearch,
+  findings: ClipboardList,
   vulnerabilities: ShieldAlert,
   connectors: Plug,
   collectors: HardDrive,
+  integrations: Webhook,
   'users-teams': Users,
   'audit-logs': FileClock,
   'access-control': ShieldCheck,
@@ -301,6 +310,7 @@ export default function App() {
             <div className="mx-auto max-w-6xl">
               <ProtectedRoute routeId={resolvedSection} onNavigateFallback={handleSelectSection}>
                 {resolvedSection === 'executive' && <ExecutiveDashboardSection />}
+                {resolvedSection === 'analyst-dashboard' && <AnalystDashboardSection />}
                 {resolvedSection === 'overview' && (
                   <OverviewSection
                     snapshot={probeQuery.data}
@@ -318,9 +328,11 @@ export default function App() {
                 )}
                 {resolvedSection === 'assets' && <AssetsSection />}
                 {resolvedSection === 'scans' && <ScansSection />}
+                {resolvedSection === 'findings' && <FindingsSection />}
                 {resolvedSection === 'vulnerabilities' && <VulnerabilitiesSection />}
                 {resolvedSection === 'connectors' && <ConnectorsSection />}
                 {resolvedSection === 'collectors' && <CollectorsSection />}
+                {resolvedSection === 'integrations' && <IntegrationsSection />}
                 {resolvedSection === 'users-teams' && <UsersTeamsSection />}
                 {resolvedSection === 'audit-logs' && <AuditLogsSection />}
                 {resolvedSection === 'access-control' && <AccessControlSection />}

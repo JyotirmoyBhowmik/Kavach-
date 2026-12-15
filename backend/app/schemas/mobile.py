@@ -192,6 +192,9 @@ class NotificationPreferencesResponse(BaseModel):
     user_id: UUID
     push_enabled: bool
     email_enabled: bool
+    slack_enabled: bool = False
+    slack_handle: str | None = None
+    slack_dm_enabled: bool = False
     critical_findings_enabled: bool
     high_findings_enabled: bool
     scan_completed_enabled: bool
@@ -208,6 +211,9 @@ class NotificationPreferencesUpdateRequest(BaseModel):
 
     push_enabled: bool | None = None
     email_enabled: bool | None = None
+    slack_enabled: bool | None = None
+    slack_handle: str | None = Field(default=None, max_length=120)
+    slack_dm_enabled: bool | None = None
     critical_findings_enabled: bool | None = None
     high_findings_enabled: bool | None = None
     scan_completed_enabled: bool | None = None
@@ -216,6 +222,18 @@ class NotificationPreferencesUpdateRequest(BaseModel):
     quiet_hours_start: str | None = None
     quiet_hours_end: str | None = None
     timezone: str | None = Field(default=None, min_length=2, max_length=64)
+
+    @field_validator("slack_handle")
+    @classmethod
+    def clean_slack_handle(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if len(cleaned) > 120:
+            raise ValueError("Slack handle must be 120 characters or fewer.")
+        return cleaned
 
     @field_validator("quiet_hours_start", "quiet_hours_end")
     @classmethod

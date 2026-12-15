@@ -23,7 +23,9 @@ INSPECTOR_REF_PATTERN = re.compile(r"^inspector_score:(\d+(?:\.\d+)?)$", re.IGNO
 CLOSED_SLA_STATUSES: frozenset[str] = frozenset(
     {
         FindingStatus.FIXED.value,
+        FindingStatus.VERIFIED.value,
         FindingStatus.FALSE_POSITIVE.value,
+        FindingStatus.RISK_ACCEPTED.value,
         FindingStatus.ACCEPTED_RISK.value,
     }
 )

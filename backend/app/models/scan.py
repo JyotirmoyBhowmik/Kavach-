@@ -66,11 +66,14 @@ class FindingStatus(StrEnum):
     """Lifecycle states of a deduplicated asset-vulnerability finding."""
 
     OPEN = "open"
+    ASSIGNED = "assigned"
     IN_PROGRESS = "in_progress"
     FIXED = "fixed"
+    VERIFIED = "verified"
     REOPENED = "reopened"
     POSSIBLY_FIXED = "possibly_fixed"
     STALE = "stale"
+    RISK_ACCEPTED = "risk_accepted"
     ACCEPTED_RISK = "accepted_risk"
     FALSE_POSITIVE = "false_positive"
 
@@ -259,8 +262,18 @@ class Finding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             ["scans.tenant_id", "scans.id"],
             name="fk_findings_tenant_last_scan",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "assigned_to_user_id"],
+            ["users.tenant_id", "users.id"],
+            name="fk_findings_tenant_assignee_user",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "assigned_to_group_id"],
+            ["groups.tenant_id", "groups.id"],
+            name="fk_findings_tenant_assignee_group",
+        ),
         CheckConstraint(
-            "status IN ('open', 'in_progress', 'fixed', 'reopened', 'possibly_fixed', 'stale', 'accepted_risk', 'false_positive')",
+            "status IN ('open', 'assigned', 'in_progress', 'fixed', 'verified', 'reopened', 'possibly_fixed', 'stale', 'risk_accepted', 'accepted_risk', 'false_positive')",
             name="ck_findings_status_valid",
         ),
         CheckConstraint(
@@ -277,6 +290,8 @@ class Finding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Index("ix_findings_tenant_sla_due", "tenant_id", "sla_due"),
         Index("ix_findings_tenant_asset_scanner", "tenant_id", "asset_id", "scanner"),
         Index("ix_findings_tenant_last_scan", "tenant_id", "last_scan_id"),
+        Index("ix_findings_tenant_assignee_user", "tenant_id", "assigned_to_user_id"),
+        Index("ix_findings_tenant_assignee_group", "tenant_id", "assigned_to_group_id"),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -305,6 +320,27 @@ class Finding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     risk_breakdown: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     sla_due: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     risk_scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    assigned_to_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    assigned_to_group_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    assigned_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    fixed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    sla_approaching_notified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    sla_breached_notified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     @property
     def organization_id(self) -> uuid.UUID:

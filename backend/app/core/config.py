@@ -323,6 +323,23 @@ class Settings(BaseSettings):
     enrichment_kev_sync_interval_hours: int = Field(default=12, ge=1, le=168)
     enrichment_epss_sync_interval_hours: int = Field(default=24, ge=1, le=168)
 
+    # Remediation workflow attachments & outbound email notifications (optional SMTP)
+    remediation_attachment_max_bytes: int = Field(
+        default=2 * 1024 * 1024,
+        ge=1024,
+        le=4 * 1024 * 1024,
+    )
+    smtp_host: str | None = Field(default=None)
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = Field(default=None)
+    smtp_password: SecretStr | None = Field(default=None)
+    smtp_from_email: str = Field(default="alerts@kavach.local")
+    smtp_use_tls: bool = Field(default=True)
+
+    # Dashboards & serverless report exports
+    dashboard_cache_ttl_seconds: int = Field(default=120, ge=10, le=3600)
+    report_export_ttl_hours: int = Field(default=168, ge=1, le=720)
+
     @field_validator("database_url", "migration_database_url", mode="before")
     @classmethod
     def normalize_db_url(cls, value: object) -> object:
@@ -352,6 +369,8 @@ class Settings(BaseSettings):
         "oidc_authorize_url",
         "oidc_token_url",
         "aws_kavach_principal_arn",
+        "smtp_host",
+        "smtp_username",
         mode="before",
     )
     @classmethod
@@ -382,6 +401,7 @@ class Settings(BaseSettings):
         "collector_config_signing_key",
         "internal_job_secret",
         "nvd_api_key",
+        "smtp_password",
         mode="before",
     )
     @classmethod
