@@ -312,3 +312,17 @@ def test_alembic_env_get_database_url_applies_same_normalization(
         module.get_database_url()
         == "postgresql+asyncpg://owner:pass@ep-direct.aws.neon.tech/neondb?ssl=require"
     )
+
+    # Verify PostgreSQL connections widen alembic_version.version_num to VARCHAR(128)
+    executed_sql: list[str] = []
+
+    class _FakePgConn:
+        dialect = types.SimpleNamespace(name="postgresql")
+
+        def execute(self, stmt: Any) -> None:
+            executed_sql.append(str(stmt))
+
+    module._ensure_wide_alembic_version_column(_FakePgConn())
+    joined_sql = "\n".join(executed_sql)
+    assert "VARCHAR(128)" in joined_sql
+    assert "ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)" in joined_sql
