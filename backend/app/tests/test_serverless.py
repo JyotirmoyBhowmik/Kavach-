@@ -152,7 +152,9 @@ def test_vercel_pyproject_configures_automatic_production_migration_script() -> 
     assert 'build = "python scripts/vercel_migrate.py"' in pyproject_text
 
 
-def test_vercel_migrate_script_runs_only_in_production_and_prefers_unpooled_url() -> None:
+def test_vercel_migrate_script_runs_only_in_production_and_prefers_unpooled_url(
+    tmp_path: Path,
+) -> None:
     import io
     import types
 
@@ -184,7 +186,7 @@ def test_vercel_migrate_script_runs_only_in_production_and_prefers_unpooled_url(
     assert called_cmds == []
     assert "Skipping database migration" in out.getvalue()
 
-    # Production deploy runs alembic upgrade 0021_performance_indexes using DATABASE_URL_UNPOOLED
+    # Clean single-head repo automatically runs 'upgrade head' (so future 0022+ run automatically)
     out_prod = io.StringIO()
     err_prod = io.StringIO()
     rc_prod = mod.run_alembic_upgrade(
@@ -198,11 +200,22 @@ def test_vercel_migrate_script_runs_only_in_production_and_prefers_unpooled_url(
         runner=_fake_runner,
     )
     assert rc_prod == 0
-    assert called_cmds[-1][-3:] == [
-        str(BACKEND_ROOT / "alembic.ini"),
-        "upgrade",
-        "0021_performance_indexes",
-    ]
+    assert called_cmds[-1][-3:] == [str(BACKEND_ROOT / "alembic.ini"), "upgrade", "head"]
     assert "DATABASE_URL_UNPOOLED" in out_prod.getvalue()
     assert "owner:pass" not in out_prod.getvalue()
+
+    # If a stray orphan migration exists alongside future 0022, automatically pick 0022
+    (tmp_path / "0001_init.py").write_text('revision = "0001_initial_baseline"\ndown_revision = None\n')
+    (tmp_path / "0007_rls.py").write_text(
+        'revision = "0007_multi_tenancy_rls"\ndown_revision = "0001_initial_baseline"\n'
+    )
+    (tmp_path / "0022_future.py").write_text(
+        'revision = "0022_future_feature"\ndown_revision = "0007_multi_tenancy_rls"\n'
+    )
+    (tmp_path / "0005_orphan.py").write_text(
+        'revision = "0005_orphan_old"\ndown_revision = "0001_initial_baseline"\n'
+    )
+    target, ignored = mod.resolve_target_revision({}, versions_dir=tmp_path)
+    assert target == "0022_future_feature"
+    assert ignored == ["0005_orphan_old"]
 

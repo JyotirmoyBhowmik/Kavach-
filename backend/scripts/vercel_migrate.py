@@ -9,15 +9,18 @@ Safety guarantees:
   so Vercel preview deployments never mutate the production Neon database.
 - Resolves the migration connection string in order:
   ``MIGRATION_DATABASE_URL`` -> ``DATABASE_URL_UNPOOLED`` -> ``DATABASE_URL``.
-- Targets the explicit canonical head revision (``0021_performance_indexes`` by default)
-  so leftover/orphan migration files in a synced Git repository cannot trigger Alembic's
-  ``Multiple head revisions`` error.
+- Dynamically discovers the latest Alembic head from ``alembic/versions/*.py`` so future
+  migrations (0022, 0023, ...) always run automatically. If a stale/orphan migration file
+  creates multiple heads in a synced Git repository, it automatically selects the latest
+  head on the canonical Kavach lineage (``0001_initial_baseline`` -> ``0007_multi_tenancy_rls``
+  -> latest) instead of failing with ``Multiple head revisions``.
 - Never prints database URLs or credentials to build logs.
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
 import importlib.util
 import os
 import subprocess
@@ -28,7 +31,8 @@ from typing import TextIO
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ALEMBIC_INI = BACKEND_DIR / "alembic.ini"
-CANONICAL_HEAD_REVISION = "0021_performance_indexes"
+ALEMBIC_VERSIONS_DIR = BACKEND_DIR / "alembic" / "versions"
+CANONICAL_ANCHOR_REVISION = "0007_multi_tenancy_rls"
 MIGRATION_ENV_ORDER: tuple[str, ...] = (
     "MIGRATION_DATABASE_URL",
     "DATABASE_URL_UNPOOLED",
@@ -45,10 +49,108 @@ def select_migration_env_var(env: Mapping[str, str]) -> str | None:
     return None
 
 
-def resolve_target_revision(env: Mapping[str, str]) -> str:
-    """Return the Alembic target revision (defaulting to the canonical linear head)."""
+def _extract_revision_metadata(file_path: Path) -> tuple[str | None, tuple[str, ...]]:
+    """Parse ``revision`` and ``down_revision`` from an Alembic migration file via AST."""
+    tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
+    revision: str | None = None
+    down_raw: object = None
+    for node in tree.body:
+        target_name: str | None = None
+        value_node: ast.expr | None = None
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            if isinstance(node.targets[0], ast.Name):
+                target_name = node.targets[0].id
+                value_node = node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            target_name = node.target.id
+            value_node = node.value
+
+        if target_name == "revision" and value_node is not None:
+            parsed = ast.literal_eval(value_node)
+            if isinstance(parsed, str) and parsed.strip():
+                revision = parsed.strip()
+        elif target_name == "down_revision" and value_node is not None:
+            down_raw = ast.literal_eval(value_node)
+
+    parents: tuple[str, ...]
+    if isinstance(down_raw, str) and down_raw.strip():
+        parents = (down_raw.strip(),)
+    elif isinstance(down_raw, (tuple, list)):
+        parents = tuple(str(item).strip() for item in down_raw if str(item).strip())
+    else:
+        parents = ()
+    return revision, parents
+
+
+def _ancestors_and_depth(
+    rev: str,
+    parents_map: Mapping[str, tuple[str, ...]],
+) -> tuple[set[str], int]:
+    """Return the ancestor revision set and longest parent chain depth for a revision."""
+    visited: set[str] = set()
+    memo_depth: dict[str, int] = {}
+
+    def _walk(node: str, stack: set[str]) -> int:
+        if node in memo_depth:
+            return memo_depth[node]
+        if node in stack:
+            return 0
+        stack.add(node)
+        visited.add(node)
+        best = 1
+        for parent in parents_map.get(node, ()):
+            if parent in parents_map:
+                best = max(best, 1 + _walk(parent, stack))
+        stack.remove(node)
+        memo_depth[node] = best
+        return best
+
+    depth = _walk(rev, set())
+    return visited, depth
+
+
+def resolve_target_revision(
+    env: Mapping[str, str],
+    *,
+    versions_dir: Path = ALEMBIC_VERSIONS_DIR,
+) -> tuple[str, list[str]]:
+    """Determine the Alembic target revision dynamically (returns ``(target, ignored_heads)``)."""
     override = env.get("ALEMBIC_TARGET_REVISION", "").strip()
-    return override or CANONICAL_HEAD_REVISION
+    if override:
+        return override, []
+
+    if not versions_dir.is_dir():
+        return "head", []
+
+    parents_map: dict[str, tuple[str, ...]] = {}
+    referenced_parents: set[str] = set()
+    for py_file in sorted(versions_dir.glob("*.py")):
+        if py_file.name == "__init__.py":
+            continue
+        try:
+            rev, parents = _extract_revision_metadata(py_file)
+        except (SyntaxError, ValueError):
+            continue
+        if rev:
+            parents_map[rev] = parents
+            referenced_parents.update(parents)
+
+    heads = sorted(rev for rev in parents_map if rev not in referenced_parents)
+    if len(heads) <= 1:
+        return "head", []
+
+    # Multiple heads detected (e.g. a stale migration file left in GitHub):
+    # prefer the deepest head descending from the canonical multi-tenancy anchor.
+    ranked: list[tuple[int, int, str]] = []
+    for head in heads:
+        ancestors, depth = _ancestors_and_depth(head, parents_map)
+        on_canonical_lineage = 1 if CANONICAL_ANCHOR_REVISION in ancestors else 0
+        ranked.append((on_canonical_lineage, depth, head))
+    ranked.sort(reverse=True)
+
+    chosen = ranked[0][2]
+    ignored = [head for head in heads if head != chosen]
+    return chosen, ignored
 
 
 def should_run_migrations(env: Mapping[str, str], *, force: bool = False) -> tuple[bool, str]:
@@ -94,6 +196,7 @@ def run_alembic_upgrade(
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
     runner: object | None = None,
+    versions_dir: Path = ALEMBIC_VERSIONS_DIR,
 ) -> int:
     """Execute ``alembic upgrade <target>`` when running a production Vercel build."""
     effective_env = dict(os.environ if env is None else env)
@@ -116,16 +219,23 @@ def run_alembic_upgrade(
         return 1
 
     python_exe = resolve_python_executable()
-    target_revision = resolve_target_revision(effective_env)
+    target_revision, ignored_heads = resolve_target_revision(
+        effective_env,
+        versions_dir=versions_dir,
+    )
     exec_run = runner if callable(runner) else subprocess.run
 
+    if ignored_heads:
+        out.write(
+            f"[kavach-migrate] Notice: Multiple Alembic heads detected; targeting canonical "
+            f"head '{target_revision}' and ignoring orphan head(s): {', '.join(ignored_heads)}.\n"
+        )
     out.write(
         f"[kavach-migrate] Upgrading Neon schema to {target_revision} "
         f"({reason}) using {selected_var}...\n"
     )
     out.flush()
 
-    # Log current DB revision and discovered heads (helps spot stale files in GitHub)
     for diag_args in (["current"], ["heads"]):
         exec_run(
             [python_exe, "-m", "alembic", "-c", str(ALEMBIC_INI), *diag_args],
