@@ -184,7 +184,7 @@ def test_vercel_migrate_script_runs_only_in_production_and_prefers_unpooled_url(
     assert called_cmds == []
     assert "Skipping database migration" in out.getvalue()
 
-    # Production deploy runs alembic upgrade head using DATABASE_URL_UNPOOLED
+    # Production deploy runs alembic upgrade 0021_performance_indexes using DATABASE_URL_UNPOOLED
     out_prod = io.StringIO()
     err_prod = io.StringIO()
     rc_prod = mod.run_alembic_upgrade(
@@ -198,8 +198,11 @@ def test_vercel_migrate_script_runs_only_in_production_and_prefers_unpooled_url(
         runner=_fake_runner,
     )
     assert rc_prod == 0
-    assert len(called_cmds) == 1
-    assert called_cmds[0][-3:] == [str(BACKEND_ROOT / "alembic.ini"), "upgrade", "head"][-3:]
+    assert called_cmds[-1][-3:] == [
+        str(BACKEND_ROOT / "alembic.ini"),
+        "upgrade",
+        "0021_performance_indexes",
+    ]
     assert "DATABASE_URL_UNPOOLED" in out_prod.getvalue()
     assert "owner:pass" not in out_prod.getvalue()
 

@@ -9,6 +9,9 @@ Safety guarantees:
   so Vercel preview deployments never mutate the production Neon database.
 - Resolves the migration connection string in order:
   ``MIGRATION_DATABASE_URL`` -> ``DATABASE_URL_UNPOOLED`` -> ``DATABASE_URL``.
+- Targets the explicit canonical head revision (``0021_performance_indexes`` by default)
+  so leftover/orphan migration files in a synced Git repository cannot trigger Alembic's
+  ``Multiple head revisions`` error.
 - Never prints database URLs or credentials to build logs.
 """
 
@@ -25,6 +28,7 @@ from typing import TextIO
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ALEMBIC_INI = BACKEND_DIR / "alembic.ini"
+CANONICAL_HEAD_REVISION = "0021_performance_indexes"
 MIGRATION_ENV_ORDER: tuple[str, ...] = (
     "MIGRATION_DATABASE_URL",
     "DATABASE_URL_UNPOOLED",
@@ -39,6 +43,12 @@ def select_migration_env_var(env: Mapping[str, str]) -> str | None:
         if value:
             return name
     return None
+
+
+def resolve_target_revision(env: Mapping[str, str]) -> str:
+    """Return the Alembic target revision (defaulting to the canonical linear head)."""
+    override = env.get("ALEMBIC_TARGET_REVISION", "").strip()
+    return override or CANONICAL_HEAD_REVISION
 
 
 def should_run_migrations(env: Mapping[str, str], *, force: bool = False) -> tuple[bool, str]:
@@ -85,7 +95,7 @@ def run_alembic_upgrade(
     stderr: TextIO | None = None,
     runner: object | None = None,
 ) -> int:
-    """Execute ``alembic upgrade head`` when running a production Vercel build."""
+    """Execute ``alembic upgrade <target>`` when running a production Vercel build."""
     effective_env = dict(os.environ if env is None else env)
     out = stdout if stdout is not None else sys.stdout
     err = stderr if stderr is not None else sys.stderr
@@ -93,6 +103,7 @@ def run_alembic_upgrade(
     should_run, reason = should_run_migrations(effective_env, force=force)
     if not should_run:
         out.write(f"[kavach-migrate] Skipping database migration: {reason}.\n")
+        out.flush()
         return 0
 
     selected_var = select_migration_env_var(effective_env)
@@ -101,15 +112,29 @@ def run_alembic_upgrade(
             "[kavach-migrate] Error: None of MIGRATION_DATABASE_URL, "
             "DATABASE_URL_UNPOOLED, or DATABASE_URL is set.\n"
         )
+        err.flush()
         return 1
 
     python_exe = resolve_python_executable()
-    out.write(
-        f"[kavach-migrate] Running Alembic upgrade head ({reason}) using {selected_var}...\n"
-    )
-
-    cmd = [python_exe, "-m", "alembic", "-c", str(ALEMBIC_INI), "upgrade", "head"]
+    target_revision = resolve_target_revision(effective_env)
     exec_run = runner if callable(runner) else subprocess.run
+
+    out.write(
+        f"[kavach-migrate] Upgrading Neon schema to {target_revision} "
+        f"({reason}) using {selected_var}...\n"
+    )
+    out.flush()
+
+    # Log current DB revision and discovered heads (helps spot stale files in GitHub)
+    for diag_args in (["current"], ["heads"]):
+        exec_run(
+            [python_exe, "-m", "alembic", "-c", str(ALEMBIC_INI), *diag_args],
+            cwd=str(BACKEND_DIR),
+            env=effective_env,
+            check=False,
+        )
+
+    cmd = [python_exe, "-m", "alembic", "-c", str(ALEMBIC_INI), "upgrade", target_revision]
     result = exec_run(
         cmd,
         cwd=str(BACKEND_DIR),
@@ -118,10 +143,14 @@ def run_alembic_upgrade(
     )
     returncode = int(getattr(result, "returncode", 1))
     if returncode != 0:
-        err.write(f"[kavach-migrate] Alembic upgrade head failed with exit code {returncode}.\n")
+        err.write(
+            f"[kavach-migrate] Alembic upgrade {target_revision} failed with exit code {returncode}.\n"
+        )
+        err.flush()
         return returncode
 
-    out.write("[kavach-migrate] Neon database schema is up to date (head).\n")
+    out.write(f"[kavach-migrate] Neon database schema is up to date ({target_revision}).\n")
+    out.flush()
     return 0
 
 
