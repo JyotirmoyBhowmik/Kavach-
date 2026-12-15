@@ -25,5 +25,5 @@
     "noEmit": true,
     "strict": true
   },
-  "exclude": ["dist", "frontend", "backend"]
+  "exclude": ["dist", "frontend", "backend", "loadtests"]
 }

@@ -4,6 +4,7 @@ import json
 from typing import Any
 from urllib.parse import urlparse
 
+from app.core.encoding import sanitize_reference_urls, validate_json_depth
 from app.core.errors import KavachError
 from app.models.asset import AssetType
 from app.models.scan import ScannerType
@@ -67,12 +68,25 @@ class NucleiJsonScanParser(ScanParserPlugin):
     scanner = ScannerType.NUCLEI
 
     def parse(self, raw_bytes: bytes) -> ParseResult:
-        text = raw_bytes.decode("utf-8-sig")
+        try:
+            text = raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise KavachError(
+                code="MALFORMED_NUCLEI_JSON",
+                message="Nuclei scan report must be valid UTF-8 encoded text.",
+                status_code=422,
+            ) from exc
         raw_items = _decode_nuclei_records(text)
         if not raw_items:
             raise KavachError(
                 code="MALFORMED_NUCLEI_JSON",
                 message="Nuclei scan file contains no records.",
+                status_code=422,
+            )
+        if len(raw_items) > 10_000:
+            raise KavachError(
+                code="MALFORMED_NUCLEI_JSON",
+                message="Nuclei scan file exceeds maximum allowed limit of 10,000 records per upload.",
                 status_code=422,
             )
 
@@ -104,6 +118,7 @@ class NucleiJsonScanParser(ScanParserPlugin):
                 )
                 continue
 
+            validate_json_depth(entry, max_depth=24, max_nodes=25_000, error_code="MALFORMED_NUCLEI_JSON")
             valid_json_seen = True
             template_id = str(entry.get("template-id") or entry.get("templateID") or "").strip()
             info = entry.get("info") if isinstance(entry.get("info"), dict) else {}
@@ -156,9 +171,13 @@ class NucleiJsonScanParser(ScanParserPlugin):
 
             refs_raw = info.get("reference")
             references = (
-                tuple(str(r) for r in refs_raw[:10] if isinstance(r, str))
+                sanitize_reference_urls([str(r) for r in refs_raw if isinstance(r, str)], limit=10)
                 if isinstance(refs_raw, list)
-                else ((str(refs_raw),) if isinstance(refs_raw, str) and refs_raw.strip() else ())
+                else (
+                    sanitize_reference_urls([str(refs_raw)], limit=10)
+                    if isinstance(refs_raw, str) and refs_raw.strip()
+                    else ()
+                )
             )
             extracted = entry.get("extracted-results")
             evidence = (

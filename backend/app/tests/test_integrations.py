@@ -463,6 +463,7 @@ async def test_api_key_lifecycle_hashed_storage_scopes_and_revocation(
         headers=auth_headers_for(admin, test_settings),
     )
     assert create_res.status_code == 201, create_res.text
+    assert create_res.headers.get("cache-control") == "no-store"
     created = create_res.json()
     raw_key = created["plaintext_key"]
     key_id = UUID(created["api_key"]["id"])
@@ -520,13 +521,19 @@ async def test_api_key_lifecycle_hashed_storage_scopes_and_revocation(
     revoked_auth = await client.get("/api/v1/findings", headers={"X-API-Key": raw_key})
     assert revoked_auth.status_code == 401
 
-    # Expired key rejected with 401
+    # Expired key rejected with 401; also verify dashboards:read & reports:read scopes are accepted
     exp_create = await client.post(
         "/api/v1/integrations/api-keys",
-        json={"name": "Short Key", "role": "auditor", "scopes": ["findings:read"], "expires_in_days": 1},
+        json={
+            "name": "Short Key",
+            "role": "auditor",
+            "scopes": ["findings:read", "dashboards:read", "reports:read"],
+            "expires_in_days": 1,
+        },
         headers=auth_headers_for(admin, test_settings),
     )
     assert exp_create.status_code == 201
+    assert exp_create.headers.get("cache-control") == "no-store"
     exp_raw = exp_create.json()["plaintext_key"]
     exp_id = UUID(exp_create.json()["api_key"]["id"])
     store.tenant_api_keys[exp_id].expires_at = datetime.now(UTC) - timedelta(minutes=1)
@@ -585,6 +592,7 @@ async def test_outbound_webhooks_ssrf_hmac_and_scheduler_retry(
         headers=auth_headers_for(admin, test_settings),
     )
     assert create_res.status_code == 201, create_res.text
+    assert create_res.headers.get("cache-control") == "no-store"
     wh_id = create_res.json()["webhook"]["id"]
     signing_secret = create_res.json()["signing_secret_once"]
 
@@ -656,6 +664,7 @@ async def test_outbound_webhooks_ssrf_hmac_and_scheduler_retry(
         headers=auth_headers_for(admin, test_settings),
     )
     assert rot_res.status_code == 200
+    assert rot_res.headers.get("cache-control") == "no-store"
     new_secret = rot_res.json()["signing_secret_once"]
     assert new_secret != signing_secret
 

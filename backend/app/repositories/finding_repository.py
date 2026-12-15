@@ -172,7 +172,77 @@ class FindingRepository(TenantScopedRepository):
         tid = self._require_tenant_id(tenant_id)
         ts = now or datetime.now(UTC)
 
-        base_stmt = (
+        filters: list[Any] = [Finding.tenant_id == tid, Asset.deleted_at.is_(None)]
+        needs_vuln_filter = False
+
+        if allowed_group_ids is not None:
+            if not allowed_group_ids:
+                return [], 0, {}
+            filters.append(Asset.owner_group_id.in_(allowed_group_ids))
+
+        if statuses:
+            cleaned_statuses = [s.strip().lower() for s in statuses if s and s.strip()]
+            if cleaned_statuses:
+                filters.append(Finding.status.in_(cleaned_statuses))
+        if severities:
+            cleaned_sevs = [s.strip().lower() for s in severities if s and s.strip()]
+            if cleaned_sevs:
+                filters.append(Finding.severity.in_(cleaned_sevs))
+        if asset_id is not None:
+            filters.append(Finding.asset_id == asset_id)
+        if assigned_to_user_id is not None:
+            filters.append(Finding.assigned_to_user_id == assigned_to_user_id)
+        if assigned_to_group_id is not None:
+            filters.append(Finding.assigned_to_group_id == assigned_to_group_id)
+        if unassigned_only:
+            filters.append(Finding.assigned_to_user_id.is_(None))
+            filters.append(Finding.assigned_to_group_id.is_(None))
+        if scanner and scanner.strip():
+            filters.append(Finding.scanner.ilike(f"%{scanner.strip()}%"))
+        if is_kev is not None:
+            needs_vuln_filter = True
+            filters.append(Vulnerability.is_kev.is_(is_kev))
+        if overdue_only:
+            filters.append(Finding.sla_due.is_not(None))
+            filters.append(Finding.sla_due <= ts)
+            filters.append(~Finding.status.in_(list(CLOSED_SLA_STATUSES)))
+        if search and search.strip():
+            needs_vuln_filter = True
+            term = f"%{search.strip()}%"
+            filters.append(
+                or_(
+                    Vulnerability.title.ilike(term),
+                    Vulnerability.external_id.ilike(term),
+                    Vulnerability.cve_id.ilike(term),
+                    Asset.name.ilike(term),
+                    Finding.location.ilike(term),
+                )
+            )
+
+        # Compute exact status counts in SQL without hydrating full ORM triples
+        count_stmt = (
+            select(Finding.status, func.count(Finding.id))
+            .join(
+                Asset,
+                (Asset.id == Finding.asset_id) & (Asset.tenant_id == Finding.tenant_id),
+            )
+        )
+        if needs_vuln_filter:
+            count_stmt = count_stmt.join(
+                Vulnerability,
+                (Vulnerability.id == Finding.vulnerability_id)
+                & (Vulnerability.tenant_id == Finding.tenant_id),
+            )
+        count_rows = (
+            await self._session.execute(count_stmt.where(*filters).group_by(Finding.status))
+        ).all()
+
+        by_status: dict[str, int] = {str(st): int(cnt) for st, cnt in count_rows}
+        total = sum(by_status.values())
+        if total == 0 or offset >= total:
+            return [], total, by_status
+
+        page_stmt = (
             select(Finding, Asset, Vulnerability)
             .join(
                 Asset,
@@ -183,66 +253,12 @@ class FindingRepository(TenantScopedRepository):
                 (Vulnerability.id == Finding.vulnerability_id)
                 & (Vulnerability.tenant_id == Finding.tenant_id),
             )
-            .where(Finding.tenant_id == tid, Asset.deleted_at.is_(None))
+            .where(*filters)
+            .order_by(Finding.risk_score.desc(), Finding.last_seen_at.desc(), Finding.id.asc())
+            .limit(limit)
+            .offset(offset)
         )
-        if allowed_group_ids is not None:
-            if not allowed_group_ids:
-                return [], 0, {}
-            base_stmt = base_stmt.where(Asset.owner_group_id.in_(allowed_group_ids))
-
-        if statuses:
-            cleaned_statuses = [s.strip().lower() for s in statuses if s and s.strip()]
-            if cleaned_statuses:
-                base_stmt = base_stmt.where(Finding.status.in_(cleaned_statuses))
-        if severities:
-            cleaned_sevs = [s.strip().lower() for s in severities if s and s.strip()]
-            if cleaned_sevs:
-                base_stmt = base_stmt.where(Finding.severity.in_(cleaned_sevs))
-        if asset_id is not None:
-            base_stmt = base_stmt.where(Finding.asset_id == asset_id)
-        if assigned_to_user_id is not None:
-            base_stmt = base_stmt.where(Finding.assigned_to_user_id == assigned_to_user_id)
-        if assigned_to_group_id is not None:
-            base_stmt = base_stmt.where(Finding.assigned_to_group_id == assigned_to_group_id)
-        if unassigned_only:
-            base_stmt = base_stmt.where(
-                Finding.assigned_to_user_id.is_(None),
-                Finding.assigned_to_group_id.is_(None),
-            )
-        if scanner and scanner.strip():
-            base_stmt = base_stmt.where(Finding.scanner.ilike(f"%{scanner.strip()}%"))
-        if is_kev is not None:
-            base_stmt = base_stmt.where(Vulnerability.is_kev.is_(is_kev))
-        if overdue_only:
-            base_stmt = base_stmt.where(
-                Finding.sla_due.is_not(None),
-                Finding.sla_due <= ts,
-                ~Finding.status.in_(list(CLOSED_SLA_STATUSES)),
-            )
-        if search and search.strip():
-            term = f"%{search.strip()}%"
-            base_stmt = base_stmt.where(
-                or_(
-                    Vulnerability.title.ilike(term),
-                    Vulnerability.external_id.ilike(term),
-                    Vulnerability.cve_id.ilike(term),
-                    Asset.name.ilike(term),
-                    Finding.location.ilike(term),
-                )
-            )
-
-        rows = (
-            await self._session.execute(
-                base_stmt.order_by(Finding.risk_score.desc(), Finding.last_seen_at.desc())
-            )
-        ).all()
-
-        total = len(rows)
-        by_status: dict[str, int] = {}
-        for f, _a, _v in rows:
-            by_status[f.status] = by_status.get(f.status, 0) + 1
-
-        sliced = rows[offset : offset + limit]
+        sliced = (await self._session.execute(page_stmt)).all()
         if not sliced:
             return [], total, by_status
 

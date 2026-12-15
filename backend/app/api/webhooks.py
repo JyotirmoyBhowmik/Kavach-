@@ -10,6 +10,7 @@ from app.core.config import Settings, get_settings
 from app.core.database import get_session_factory, set_rls_context
 from app.core.encryption import CredentialEncryptionService
 from app.core.errors import ConnectorError, ErrorCode, ErrorEnvelope
+from app.core.rate_limit import extract_client_ip, rate_limit_ip
 from app.models.integration import TicketingProvider
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.connector_repository import ConnectorRepository
@@ -93,6 +94,7 @@ def get_webhook_ticketing_dependencies(
     "/aws-inspector/{tenant_id}/{connector_id}",
     response_model=AwsInspectorWebhookResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit_ip("webhook_aws_inspector", max_requests_override=120))],
     responses={
         400: {"model": ErrorEnvelope},
         401: {"model": ErrorEnvelope},
@@ -100,6 +102,7 @@ def get_webhook_ticketing_dependencies(
         404: {"model": ErrorEnvelope},
         409: {"model": ErrorEnvelope},
         413: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
     },
     summary="Ingest a signed AWS EventBridge Inspector2 Finding push event",
     description=(
@@ -147,6 +150,7 @@ async def ingest_aws_inspector_eventbridge_webhook(
     "/generic/{tenant_id}/{connector_id}",
     response_model=GenericWebhookResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit_ip("webhook_generic", max_requests_override=120))],
     responses={
         400: {"model": ErrorEnvelope},
         401: {"model": ErrorEnvelope},
@@ -154,6 +158,7 @@ async def ingest_aws_inspector_eventbridge_webhook(
         404: {"model": ErrorEnvelope},
         409: {"model": ErrorEnvelope},
         413: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
     },
     summary="Ingest a signed generic connector webhook payload (single finding or batch)",
     description=(
@@ -197,12 +202,14 @@ async def ingest_generic_connector_webhook(
     "/jira/{tenant_id}/{integration_id}",
     response_model=TicketingWebhookAckResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit_ip("webhook_jira", max_requests_override=120))],
     responses={
         401: {"model": ErrorEnvelope},
         404: {"model": ErrorEnvelope},
         409: {"model": ErrorEnvelope},
         413: {"model": ErrorEnvelope},
         422: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
     },
     summary="Receive signed Jira issue status change webhook for two-way finding sync",
 )
@@ -251,12 +258,14 @@ async def receive_jira_ticketing_webhook(
     "/servicenow/{tenant_id}/{integration_id}",
     response_model=TicketingWebhookAckResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit_ip("webhook_servicenow", max_requests_override=120))],
     responses={
         401: {"model": ErrorEnvelope},
         404: {"model": ErrorEnvelope},
         409: {"model": ErrorEnvelope},
         413: {"model": ErrorEnvelope},
         422: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
     },
     summary="Receive signed ServiceNow ticket status change webhook for two-way finding sync",
 )

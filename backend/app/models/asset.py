@@ -72,6 +72,20 @@ class Asset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             unique=True,
             postgresql_where=text("deleted_at IS NULL"),
         ),
+        Index(
+            "ix_assets_tenant_active_updated_id",
+            "tenant_id",
+            text("updated_at DESC"),
+            "id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index(
+            "ix_assets_tenant_active_unmerged_group",
+            "tenant_id",
+            "owner_group_id",
+            "id",
+            postgresql_where=text("deleted_at IS NULL AND merged_into_asset_id IS NULL"),
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(

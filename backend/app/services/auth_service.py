@@ -515,6 +515,25 @@ class AuthService:
                     family_id=stored.family_id,
                 )
 
+        if (
+            device_session is not None
+            and device_session.client_type == ClientType.WEB.value
+            and client_type == ClientType.MOBILE
+        ):
+            await self._audit_repo.create_event(
+                tenant_id=stored.tenant_id,
+                actor_user_id=stored.user_id,
+                actor_email=None,
+                action="auth.refresh.channel_mismatch",
+                target_type="refresh_token_family",
+                target_id=str(stored.family_id),
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                outcome="denied",
+                details={"expected_client_type": "web", "received_client_type": "mobile"},
+            )
+            raise AuthenticationError("Web sessions must refresh via the HttpOnly cookie channel.")
+
         effective_client_type = (
             ClientType(device_session.client_type) if device_session is not None else client_type
         )

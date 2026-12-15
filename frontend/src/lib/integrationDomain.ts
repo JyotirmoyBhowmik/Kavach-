@@ -16,6 +16,8 @@ export const ALLOWED_API_KEY_SCOPES: readonly string[] = [
   'tickets:write',
   'integrations:read',
   'integrations:write',
+  'dashboards:read',
+  'reports:read',
 ];
 
 export const API_KEY_SCOPE_LABELS: Record<string, string> = {
@@ -28,6 +30,8 @@ export const API_KEY_SCOPE_LABELS: Record<string, string> = {
   'tickets:write': 'Create Jira & ServiceNow tickets',
   'integrations:read': 'Read integration configuration',
   'integrations:write': 'Manage integrations, API keys & webhooks',
+  'dashboards:read': 'Read executive & analyst dashboard metrics',
+  'reports:read': 'Export & download compliance reports',
 };
 
 export const ALLOWED_WEBHOOK_EVENTS: readonly string[] = [
@@ -225,4 +229,15 @@ export function formatApiKeyScopeLabel(scope: string): string {
 
 export function formatWebhookEventLabel(eventType: string): string {
   return WEBHOOK_EVENT_LABELS[eventType] ?? eventType;
+}
+
+export function getApiKeyStatusLabel(key: {
+  is_active: boolean;
+  revoked_at: string | null;
+  expires_at: string | null;
+}): 'Active' | 'Revoked' | 'Expired' {
+  if (key.revoked_at) return 'Revoked';
+  if (!key.is_active) return 'Expired';
+  if (key.expires_at && Date.parse(key.expires_at) <= Date.now()) return 'Expired';
+  return 'Active';
 }

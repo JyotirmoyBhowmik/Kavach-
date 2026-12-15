@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from app.core.encoding import sanitize_reference_urls, validate_json_depth
 from app.core.errors import KavachError
 from app.models.asset import AssetType
 from app.models.scan import ScannerType
@@ -57,6 +58,8 @@ class TrivyJsonScanParser(ScanParserPlugin):
                 status_code=422,
             ) from exc
 
+        validate_json_depth(payload, max_depth=32, max_nodes=150_000, error_code="MALFORMED_TRIVY_JSON")
+
         if not isinstance(payload, dict) or not isinstance(payload.get("Results"), list):
             raise KavachError(
                 code="MALFORMED_TRIVY_JSON",
@@ -108,6 +111,12 @@ class TrivyJsonScanParser(ScanParserPlugin):
 
             for vuln in vulns:
                 record_idx += 1
+                if record_idx > 10_000:
+                    raise KavachError(
+                        code="MALFORMED_TRIVY_JSON",
+                        message="Trivy report exceeds maximum allowed limit of 10,000 findings per upload.",
+                        status_code=422,
+                    )
                 if not isinstance(vuln, dict):
                     result.errors.append(
                         ParserErrorEntry(
@@ -142,7 +151,7 @@ class TrivyJsonScanParser(ScanParserPlugin):
                 )
                 refs_raw = vuln.get("References")
                 references = (
-                    tuple(str(r) for r in refs_raw[:10] if isinstance(r, str))
+                    sanitize_reference_urls([str(r) for r in refs_raw if isinstance(r, str)], limit=10)
                     if isinstance(refs_raw, list)
                     else ()
                 )

@@ -5,6 +5,7 @@ from xml.etree.ElementTree import ParseError
 from defusedxml import ElementTree as DefusedET
 from defusedxml.common import DefusedXmlException
 
+from app.core.encoding import sanitize_reference_urls, validate_xml_limits
 from app.core.errors import KavachError
 from app.models.asset import AssetType
 from app.models.scan import ScannerType
@@ -57,6 +58,13 @@ class NessusXmlScanParser(ScanParserPlugin):
                 status_code=422,
             )
 
+        validate_xml_limits(
+            root,
+            max_elements=50_000,
+            max_depth=24,
+            error_code="MALFORMED_NESSUS_XML",
+        )
+
         report_hosts = root.findall(".//ReportHost")
         if not report_hosts:
             raise KavachError(
@@ -105,6 +113,12 @@ class NessusXmlScanParser(ScanParserPlugin):
 
             for item_el in host_el.findall("./ReportItem"):
                 record_idx += 1
+                if record_idx > 10_000:
+                    raise KavachError(
+                        code="MALFORMED_NESSUS_XML",
+                        message="Nessus report exceeds maximum allowed limit of 10,000 findings per upload.",
+                        status_code=422,
+                    )
                 plugin_id = (item_el.attrib.get("pluginID") or "").strip()
                 plugin_name = (item_el.attrib.get("pluginName") or "").strip()
                 if not plugin_id or not plugin_name:
@@ -139,8 +153,8 @@ class NessusXmlScanParser(ScanParserPlugin):
                     else (cwe_raw[:32] if cwe_raw else None)
                 )
                 see_also = _child_text(item_el, "see_also")
-                references = tuple(
-                    line.strip() for line in (see_also or "").splitlines() if line.strip()
+                references = sanitize_reference_urls(
+                    [line.strip() for line in (see_also or "").splitlines() if line.strip()]
                 )
                 port = parse_optional_port(item_el.attrib.get("port"))
                 protocol = (item_el.attrib.get("protocol") or "").strip().lower() or None

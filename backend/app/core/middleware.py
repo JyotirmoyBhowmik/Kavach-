@@ -5,11 +5,14 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from fastapi import Request, Response
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.core.logging import actor_id_ctx, request_id_ctx
+from app.core.logging import actor_id_ctx, request_id_ctx, tenant_id_ctx
+from app.core.observability import bind_observability_context
 
 logger = logging.getLogger("kavach.http")
 
@@ -43,7 +46,7 @@ class ApiVersionMiddleware(BaseHTTPMiddleware):
 
 
 class RequestContextLoggingMiddleware(BaseHTTPMiddleware):
-    """Attaches a sanitized request ID to contextvars, response headers, and structured logs."""
+    """Attaches a sanitized request ID to contextvars, Sentry scope, response headers, and JSON logs."""
 
     async def dispatch(
         self,
@@ -53,7 +56,9 @@ class RequestContextLoggingMiddleware(BaseHTTPMiddleware):
         req_id = sanitize_request_id(request.headers.get(REQUEST_ID_HEADER))
         req_token = request_id_ctx.set(req_id)
         actor_token = actor_id_ctx.set(None)
+        tenant_token = tenant_id_ctx.set(None)
         request.state.request_id = req_id
+        bind_observability_context(request_id=req_id)
 
         start = time.perf_counter()
         status_code = 500
@@ -77,10 +82,136 @@ class RequestContextLoggingMiddleware(BaseHTTPMiddleware):
             )
             request_id_ctx.reset(req_token)
             actor_id_ctx.reset(actor_token)
+            tenant_id_ctx.reset(tenant_token)
+
+
+class RequestBodyLimitMiddleware:
+    """Pure ASGI middleware enforcing strict request body byte ceilings BEFORE buffering into memory.
+
+    Checks both the declared Content-Length header and the actual streamed byte count so
+    chunked Transfer-Encoding payloads cannot exhaust serverless memory.
+    """
+
+    def __init__(
+        self,
+        app: Any,
+        *,
+        default_max_bytes: int = 1 * 1024 * 1024,
+        upload_max_bytes: int = 4_500_000,
+    ) -> None:
+        self._app = app
+        self._default_max_bytes = default_max_bytes
+        self._upload_max_bytes = upload_max_bytes
+
+    def _limit_for_path(self, path: str) -> int:
+        if path.startswith("/internal/jobs/"):
+            return 16 * 1024
+        if path.endswith("/collectors/heartbeat") or path.endswith("/collectors/rotate"):
+            return 64 * 1024
+        if (
+            path.endswith("/scans/upload")
+            or path.endswith("/assets/import")
+            or path.endswith("/attachments")
+            or "/collectors/ingest/" in path
+            or "/webhooks/" in path
+        ):
+            return self._upload_max_bytes
+        return self._default_max_bytes
+
+    @staticmethod
+    def _too_large_response(max_bytes: int) -> JSONResponse:
+        return JSONResponse(
+            status_code=413,
+            content={
+                "error": {
+                    "code": "REQUEST_BODY_TOO_LARGE",
+                    "message": f"Request body exceeds the maximum allowed limit of {max_bytes} bytes.",
+                    "request_id": request_id_ctx.get(),
+                    "details": [],
+                }
+            },
+        )
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self._app(scope, receive, send)
+            return
+
+        method = str(scope.get("method", "GET")).upper()
+        if method in ("GET", "HEAD", "OPTIONS"):
+            await self._app(scope, receive, send)
+            return
+
+        path = str(scope.get("path", ""))
+        max_bytes = self._limit_for_path(path)
+
+        headers = {k.lower(): v for k, v in scope.get("headers", ())}
+        content_length_raw = headers.get(b"content-length")
+        if content_length_raw is not None:
+            try:
+                declared_length = int(content_length_raw.decode("ascii").strip())
+            except (ValueError, UnicodeDecodeError):
+                declared_length = -1
+            if declared_length < 0:
+                bad_resp = JSONResponse(
+                    status_code=400,
+                    content={
+                        "error": {
+                            "code": "INVALID_CONTENT_LENGTH",
+                            "message": "Invalid Content-Length header.",
+                            "request_id": request_id_ctx.get(),
+                            "details": [],
+                        }
+                    },
+                )
+                await bad_resp(scope, receive, send)
+                return
+            if declared_length > max_bytes:
+                resp = self._too_large_response(max_bytes)
+                await resp(scope, receive, send)
+                return
+
+        received_bytes = 0
+        limit_exceeded = False
+
+        async def _limited_receive() -> dict[str, Any]:
+            nonlocal received_bytes, limit_exceeded
+            message = await receive()
+            if message.get("type") == "http.request":
+                chunk = message.get("body", b"")
+                received_bytes += len(chunk)
+                if received_bytes > max_bytes:
+                    limit_exceeded = True
+                    raise _BodySizeExceededError(max_bytes)
+            return message
+
+        try:
+            await self._app(scope, _limited_receive, send)
+        except _BodySizeExceededError as exc:
+            resp = self._too_large_response(exc.max_bytes)
+            await resp(scope, receive, send)
+        except Exception:
+            if limit_exceeded:
+                resp = self._too_large_response(max_bytes)
+                await resp(scope, receive, send)
+                return
+            raise
+
+
+class _BodySizeExceededError(Exception):
+    def __init__(self, max_bytes: int) -> None:
+        super().__init__(f"Body exceeded {max_bytes} bytes")
+        self.max_bytes = max_bytes
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Applies baseline defensive HTTP response headers (HSTS, nosniff, Referrer-Policy) to API responses."""
+    """Applies OWASP ASVS V14.4 defensive HTTP response headers to every API response."""
+
+    _API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    _DOCS_CSP = (
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+    )
 
     def __init__(
         self,
@@ -97,13 +228,26 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         response = await call_next(request)
+        path = request.url.path
+        is_docs_route = path.endswith("/docs") or path.endswith("/redoc")
+
         response.headers.setdefault("Strict-Transport-Security", self._hsts_value)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault(
             "Permissions-Policy",
-            "camera=(), microphone=(), geolocation=()",
+            "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
         )
-        if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        response.headers.setdefault("Cross-Origin-Resource-Policy", "same-site")
+        response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+        response.headers.setdefault("X-DNS-Prefetch-Control", "off")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            self._DOCS_CSP if is_docs_route else self._API_CSP,
+        )
+        if path.startswith("/api/") or path.startswith("/internal/"):
             response.headers.setdefault("Cache-Control", "no-store")
+            response.headers.setdefault("Pragma", "no-cache")
         return response

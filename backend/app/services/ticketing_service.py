@@ -1049,22 +1049,34 @@ class TicketingIntegrationService:
         }
         if integration.provider == TicketingProvider.JIRA.value:
             endpoint = f"{safe_base}/rest/api/3/issue/{quote(ticket.external_ticket_key)}/transitions"
-            await self._send_http(
+            resp = await self._send_http(
                 "POST",
                 endpoint,
                 headers=headers,
                 json_body={"transition": {"name": target_status}},
             )
+            if resp.status_code >= 400:
+                raise KavachError(
+                    code=ErrorCode.CONNECTOR_SYNC_FAILED,
+                    message=f"Jira status transition failed with HTTP {resp.status_code}.",
+                    status_code=502,
+                )
             return
 
         table = quote(integration.project_or_table)
         endpoint = f"{safe_base}/api/now/table/{table}/{quote(ticket.external_ticket_id)}"
-        await self._send_http(
+        resp = await self._send_http(
             "PATCH",
             endpoint,
             headers=headers,
             json_body={"state": target_status},
         )
+        if resp.status_code >= 400:
+            raise KavachError(
+                code=ErrorCode.CONNECTOR_SYNC_FAILED,
+                message=f"ServiceNow status update failed with HTTP {resp.status_code}.",
+                status_code=502,
+            )
 
     async def _send_http(
         self,

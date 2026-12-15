@@ -7,10 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_tenant_db_session
+from app.core.encoding import build_content_disposition
 from app.core.encryption import CredentialEncryptionService
 from app.core.errors import AuthorizationError, ErrorEnvelope
 from app.core.etag import apply_etag_or_304
-from app.core.rate_limit import rate_limit_tenant
+from app.core.rate_limit import extract_client_ip, rate_limit_tenant
 from app.core.security import Principal, require_scope
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.finding_repository import FindingRepository
@@ -173,7 +174,7 @@ async def update_sla_policy(
     summary="List personal and shared saved filter presets for findings",
 )
 async def list_saved_filters(
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(require_scope("findings:read")),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingSavedFilterListResponse:
     return await service.list_saved_filters(principal=principal)
@@ -189,11 +190,11 @@ async def list_saved_filters(
 async def create_saved_filter(
     payload: FindingSavedFilterCreateRequest,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(require_scope("findings:write")),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingSavedFilterResponse:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request)
     result = await service.create_saved_filter(
         payload=payload,
         principal=principal,
@@ -212,11 +213,11 @@ async def create_saved_filter(
 async def delete_saved_filter(
     filter_id: UUID,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(require_scope("findings:write")),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> Response:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request)
     await service.delete_saved_filter(
         filter_id=filter_id,
         principal=principal,
@@ -235,11 +236,11 @@ async def delete_saved_filter(
 async def bulk_finding_action(
     payload: FindingBulkActionRequest,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(require_scope("findings:write")),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingBulkActionResponse:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request)
     result = await service.bulk_action(
         payload=payload,
         principal=principal,
@@ -256,7 +257,7 @@ async def bulk_finding_action(
     summary="Run SLA approaching/breach and expired-exception auto-reopen sweep for the tenant (tenant_admin)",
 )
 async def sweep_sla_and_exceptions(
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(require_scope("findings:write")),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> RemediationSweepSummaryResponse:
@@ -381,11 +382,11 @@ async def add_finding_comment(
     finding_id: UUID,
     payload: FindingCommentCreateRequest,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(require_scope("findings:write")),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingCommentResponse:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request)
     try:
         result = await service.add_comment(
             finding_id=finding_id,
@@ -418,11 +419,11 @@ async def upload_finding_attachment(
     finding_id: UUID,
     request: Request,
     file: UploadFile = File(...),
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(require_scope("findings:write")),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingAttachmentResponse:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request)
     max_bytes = int(get_settings().remediation_attachment_max_bytes)
     content = await file.read(max_bytes + 1)
     try:
@@ -450,11 +451,11 @@ async def download_finding_attachment(
     finding_id: UUID,
     attachment_id: UUID,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(require_scope("findings:read")),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> Response:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request)
     try:
         att = await service.download_attachment(
             finding_id=finding_id,
@@ -466,7 +467,8 @@ async def download_finding_attachment(
             content=att.content_bytes,
             media_type="application/octet-stream",
             headers={
-                "Content-Disposition": f'attachment; filename="{att.filename}"',
+                "Content-Disposition": build_content_disposition(att.filename, fallback="attachment.bin"),
+                "Content-Security-Policy": "sandbox; default-src 'none'",
                 "X-Content-Type-Options": "nosniff",
             },
         )
@@ -486,11 +488,11 @@ async def request_finding_exception(
     finding_id: UUID,
     payload: FindingExceptionRequest,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(require_scope("findings:write")),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingExceptionResponse:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request)
     try:
         result = await service.request_exception(
             finding_id=finding_id,
@@ -522,11 +524,11 @@ async def decide_finding_exception(
     exception_id: UUID,
     payload: FindingExceptionDecisionRequest,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(require_scope("findings:write")),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingExceptionResponse:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request)
     try:
         result = await service.decide_exception(
             finding_id=finding_id,

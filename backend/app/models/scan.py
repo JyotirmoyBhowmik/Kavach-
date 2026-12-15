@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -292,6 +293,30 @@ class Finding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Index("ix_findings_tenant_last_scan", "tenant_id", "last_scan_id"),
         Index("ix_findings_tenant_assignee_user", "tenant_id", "assigned_to_user_id"),
         Index("ix_findings_tenant_assignee_group", "tenant_id", "assigned_to_group_id"),
+        Index("ix_findings_tenant_scanner", "tenant_id", "scanner"),
+        Index(
+            "ix_findings_tenant_risk_last_seen_id",
+            "tenant_id",
+            text("risk_score DESC"),
+            text("last_seen_at DESC"),
+            "id",
+        ),
+        Index(
+            "ix_findings_tenant_status_risk_last_seen",
+            "tenant_id",
+            "status",
+            text("risk_score DESC"),
+            text("last_seen_at DESC"),
+        ),
+        Index(
+            "ix_findings_tenant_open_sla_due",
+            "tenant_id",
+            "sla_due",
+            text("risk_score DESC"),
+            postgresql_where=text(
+                "sla_due IS NOT NULL AND status NOT IN ('fixed', 'verified', 'risk_accepted', 'accepted_risk', 'false_positive')"
+            ),
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(

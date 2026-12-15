@@ -11,28 +11,31 @@
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.{ts,tsx,css,json}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\"",
-    "test:bundle": "node scripts/verify-prod-bundle.mjs"
+    "test:bundle": "node scripts/verify-prod-bundle.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.66.0",
-    "lucide-react": "^0.475.0",
-    "react": "^19.0.1",
-    "react-dom": "^19.0.1"
+    "@tanstack/react-query": "5.66.0",
+    "lucide-react": "0.475.0",
+    "react": "19.0.1",
+    "react-dom": "19.0.1"
   },
   "devDependencies": {
-    "@eslint/js": "^9.19.0",
-    "@tailwindcss/vite": "^4.0.6",
-    "@types/react": "^19.0.10",
-    "@types/react-dom": "^19.0.4",
-    "@vitejs/plugin-react": "^4.3.4",
-    "eslint": "^9.19.0",
-    "eslint-plugin-jsx-a11y": "^6.10.2",
-    "eslint-plugin-react-hooks": "^5.1.0",
-    "globals": "^15.14.0",
-    "prettier": "^3.4.2",
-    "tailwindcss": "^4.0.6",
-    "typescript": "^5.7.3",
-    "typescript-eslint": "^8.23.0",
-    "vite": "^6.1.0"
+    "@eslint/js": "9.19.0",
+    "@playwright/test": "1.50.1",
+    "@tailwindcss/vite": "4.0.6",
+    "@types/react": "19.0.10",
+    "@types/react-dom": "19.0.4",
+    "@vitejs/plugin-react": "4.3.4",
+    "eslint": "9.19.0",
+    "eslint-plugin-jsx-a11y": "6.10.2",
+    "eslint-plugin-react-hooks": "5.1.0",
+    "globals": "15.14.0",
+    "prettier": "3.4.2",
+    "tailwindcss": "4.0.6",
+    "typescript": "5.7.3",
+    "typescript-eslint": "8.23.0",
+    "vite": "6.1.0"
   }
 }

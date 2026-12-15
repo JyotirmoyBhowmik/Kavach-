@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_engine
@@ -12,6 +12,7 @@ from app.core.security import Principal, Role, require_roles
 from app.repositories.health_repository import HealthRepository
 from app.schemas.health import (
     HealthResponse,
+    LivenessResponse,
     OrganizationStatusResponse,
     ReadinessResponse,
 )
@@ -31,6 +32,20 @@ def get_health_service(settings: Settings = Depends(get_settings)) -> HealthServ
 
 
 @probe_router.get(
+    "/live",
+    response_model=LivenessResponse,
+    summary="Liveness probe (zero-dependency)",
+    description="Confirms the FastAPI process is alive without waking Neon compute or hitting Redis.",
+)
+async def liveness_check(
+    response: Response,
+    service: HealthService = Depends(get_health_service),
+) -> LivenessResponse:
+    response.headers["Cache-Control"] = "no-store"
+    return service.get_liveness()
+
+
+@probe_router.get(
     "/health",
     response_model=HealthResponse,
     responses={503: {"model": ErrorEnvelope, "description": "Database unavailable"}},
@@ -41,8 +56,10 @@ def get_health_service(settings: Settings = Depends(get_settings)) -> HealthServ
     ),
 )
 async def health_check(
+    response: Response,
     service: HealthService = Depends(get_health_service),
 ) -> HealthResponse:
+    response.headers["Cache-Control"] = "no-store"
     return await service.get_health()
 
 
@@ -54,8 +71,10 @@ async def health_check(
     description="Verifies PostgreSQL and Redis connectivity.",
 )
 async def readiness_check(
+    response: Response,
     service: HealthService = Depends(get_health_service),
 ) -> ReadinessResponse:
+    response.headers["Cache-Control"] = "no-store"
     return await service.get_readiness(raise_on_degraded=True)
 
 

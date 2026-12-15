@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Header, Request
 
 from app.core.config import Settings, get_settings
 from app.core.errors import ErrorCode, ErrorEnvelope, KavachError
+from app.core.rate_limit import extract_client_ip, rate_limit_ip
 from app.schemas.scheduler import InternalJobRunRequest, InternalJobRunResponse
 from app.services.scheduler_service import SchedulerService
 
@@ -23,11 +24,13 @@ def get_scheduler_service(
 @internal_jobs_router.post(
     "/run",
     response_model=InternalJobRunResponse,
+    dependencies=[Depends(rate_limit_ip("internal_jobs", max_requests_override=60))],
     responses={
         400: {"model": ErrorEnvelope},
         401: {"model": ErrorEnvelope},
         413: {"model": ErrorEnvelope},
         422: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
         503: {"model": ErrorEnvelope},
     },
     summary=(
@@ -40,11 +43,13 @@ async def run_internal_sync_jobs(
     x_kavach_timestamp: str | None = Header(default=None, alias="X-Kavach-Timestamp"),
     x_kavach_nonce: str | None = Header(default=None, alias="X-Kavach-Nonce"),
     x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
+    settings: Settings = Depends(get_settings),
     service: SchedulerService = Depends(get_scheduler_service),
 ) -> InternalJobRunResponse:
     """Trigger one serverless sync-scheduler pass across due connectors.
 
     Security controls:
+    - Per-IP rate limited before HMAC/database work.
     - Requires ``X-Kavach-Timestamp`` (Unix epoch seconds within the replay window),
       ``X-Kavach-Nonce`` (16-128 char single-use token), and
       ``X-Kavach-Signature`` (``sha256=<HMAC-SHA256(INTERNAL_JOB_SECRET, f"{ts}.{nonce}." + raw_body)>``).
@@ -87,7 +92,7 @@ async def run_internal_sync_jobs(
     else:
         payload = InternalJobRunRequest()
 
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     return await service.run_scheduled_tick(
         payload=payload,
         client_ip=client_ip,

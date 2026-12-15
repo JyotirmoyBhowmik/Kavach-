@@ -33,38 +33,65 @@
 
 | Layer | Technology | Notes |
 | --- | --- | --- |
-| **API & Workers** | FastAPI (`>=0.115`), Python 3.12+, Pydantic v2, SQLAlchemy 2 Async (`asyncpg`) | Deployed either as Uvicorn/Docker or Vercel Python Serverless (`backend/api/index.py`); optional Celery worker for non-serverless Docker setups |
-| **Database** | PostgreSQL 16+ / Neon Serverless Postgres | 17 Alembic migrations with **Row-Level Security (`FORCE ROW LEVEL SECURITY`)** via a `NOBYPASSRLS` application role |
-| **Cache & Rate Limiting** | Redis 7 / Upstash TLS Redis (`rediss://`) | Sliding-window per-IP/per-tenant rate limits & graceful fallback if temporarily unreachable |
-| **Web Console** | React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Query, Lucide Icons | Strict CSP-friendly SPA with responsive layout and interactive demo/offline mode support |
+| **API & Workers** | FastAPI (`>=0.115`), Python 3.12+, Pydantic v2, SQLAlchemy 2 Async (`asyncpg`) | Modular monolith deployed on Vercel Python Serverless (`backend/api/index.py`) or Docker/Uvicorn; optional Celery worker (`JOBS_MODE=celery`) |
+| **Database** | PostgreSQL 16+ / Neon Serverless Postgres | 21 Alembic migrations with **`FORCE ROW LEVEL SECURITY`** via a `NOBYPASSRLS` application role (`kavach_app`) and `pg_trgm` performance indexes |
+| **Cache & Rate Limiting** | Redis 7 / Upstash TLS Redis (`rediss://`) | Tenant-keyed dashboard metric cache and sliding-window per-IP/per-tenant rate limits with graceful fallback |
+| **Web Console** | React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Query, Recharts | Read-only executive dashboard, analyst dashboard, remediation Kanban, admin integration console, and accessible data-table toggles |
 | **Private Collector** | Python Docker agent (`collector/`) | Outbound HTTPS only, zero inbound ports, optional mTLS, local SQLite WAL buffer |
-| **Scheduler & CI/CD** | GitHub Actions Cron / Vercel Cron + Trivy + `pip-audit` + `npm audit` | Signed `/internal/jobs/run` execution with PgBouncer-safe advisory locking |
+| **Scheduler, Ops & CI/CD** | GitHub Actions (CI/CD + Cron + Nightly `age`-encrypted `pg_dump`) + Sentry + Trivy | Signed `/internal/jobs/run` execution, isolated Neon PR preview branches, weekly automated restore drills |
 
-```text
-  Cloud / SaaS APIs                     Private Networks                    Manual / CI Uploads
-  ├─ Tenable.io                         └─ Kavach Collector (Docker)        └─ CSV / Nessus / Trivy
-  ├─ AWS Inspector2 (+ EventBridge)        ├─ /watch folder ingestion           Nuclei / SARIF
-  ├─ Microsoft Defender (Cloud + MDE)      ├─ Local private connectors
-  ├─ CrowdStrike Falcon Spotlight          └─ Outbound HTTPS + mTLS
-  └─ Generic REST / Webhook / CSV
-               │                                      │                              │
-               └──────────────────────┬───────────────┴──────────────────────────────┘
-                                      ▼
-                     FastAPI Ingestion, Normalization & RBAC API
-                                      │
-          ┌───────────────────────────┼───────────────────────────┐
-          ▼                           ▼                           ▼
-   Identity Engine             Threat Feeds (B8)           PostgreSQL + RLS
-   ├─ Asset Identifier         ├─ NVD CVE 2.0              ├─ tenants / domains / groups
-   │  Confidence Graph         ├─ CISA KEV Catalog         ├─ assets / asset_identifiers
-   └─ Finding Source           └─ FIRST EPSS API           ├─ vulnerabilities / findings
-      Reconciliation                  │                    ├─ connectors / collectors
-          │                           │                    └─ audit_logs (immutable)
-          └───────────────────────────┼───────────────────────────┘
-                                      ▼
-                    0–100 Composite Risk Score & SLA Engine
-                     (CVSS · EPSS · KEV · Vendor · Asset)
+```mermaid
+flowchart TB
+  subgraph Sources["Ingestion Sources"]
+    S1["Cloud & Endpoint Connectors<br/>Tenable.io · AWS Inspector2<br/>MS Defender · CrowdStrike · Generic"]
+    S2["Private Network Agent<br/>Kavach Collector (Docker)<br/>Outbound HTTPS + Optional mTLS"]
+    S3["Direct Scan Uploads<br/>Nessus · Trivy · Nuclei · SARIF · CSV"]
+  end
+
+  subgraph Edge["Edge & Web Console (Vercel)"]
+    UI["React 19 + TypeScript SPA<br/>Executive & Analyst Dashboards<br/>Findings Kanban & Admin UI"]
+  end
+
+  subgraph API["Kavach FastAPI Modular Monolith"]
+    AUTH["Auth & RBAC Layer<br/>Argon2id · TOTP MFA · OIDC PKCE<br/>Rotating Refresh Cookies · API Keys"]
+    INGEST["Normalization & Identity Engine<br/>Asset Confidence Graph · Multi-Source Dedup"]
+    ENRICH["Threat Intel & Risk Engine<br/>NVD 2.0 · CISA KEV · FIRST EPSS<br/>0-100 Risk Score · SLA & Exceptions"]
+    WORKFLOW["Remediation, Integrations & Reporting<br/>State Machine · Jira/ServiceNow · Webhooks<br/>Streaming CSV & PDF Exports"]
+    SCHED["Serverless Scheduler<br/>POST /internal/jobs/run (HMAC + Nonce)"]
+  end
+
+  subgraph Data["Backing Infrastructure"]
+    PG[("Neon PostgreSQL 16<br/>FORCE Row-Level Security<br/>pg_trgm + Composite Indexes")]
+    REDIS[("Upstash TLS Redis<br/>Dashboard Cache & Rate Limits")]
+    SENTRY["Sentry + Structured JSON Logs"]
+    R2[("Private R2 / S3 Storage<br/>Nightly age-Encrypted pg_dump")]
+  end
+
+  S1 --> INGEST
+  S2 --> INGEST
+  S3 --> INGEST
+  UI -->|HTTPS + JWT / Cookie + CSRF| AUTH
+  AUTH --> INGEST
+  AUTH --> WORKFLOW
+  INGEST --> ENRICH
+  ENRICH --> PG
+  WORKFLOW --> PG
+  WORKFLOW --> REDIS
+  SCHED -->|PgBouncer-Safe Advisory Locks| INGEST
+  SCHED --> ENRICH
+  API --> SENTRY
+  PG -.->|GitHub Action Nightly Backup| R2
 ```
+
+### Documentation Map
+
+| Category | Document |
+| --- | --- |
+| **Architecture Decisions (ADRs)** | [`docs/adr/README.md`](./docs/adr/README.md) · [0001 Modular Monolith](./docs/adr/0001-modular-monolith.md) · [0002 FastAPI](./docs/adr/0002-fastapi-async-python.md) · [0003 PostgreSQL RLS](./docs/adr/0003-postgresql-rls-multitenancy.md) · [0004 Connector Framework](./docs/adr/0004-connector-framework.md) · [0005 Serverless Scheduling](./docs/adr/0005-serverless-scheduling.md) · [0006 Auth & RBAC](./docs/adr/0006-authentication-and-rbac.md) |
+| **API Reference (Auto-Generated)** | [`docs/api/API-REFERENCE.md`](./docs/api/API-REFERENCE.md) · Generators: `backend/scripts/generate_api_docs.py` & `backend/scripts/export_openapi.py` |
+| **Guides** | [Admin Guide](./docs/guides/admin-guide.md) · [User Guide by Role](./docs/guides/user-guide-by-role.md) · [Vendor Connector Setup Guides](./docs/guides/connector-setup-guides.md) |
+| **Compliance & Governance** | [DPDP Act Compliance Checklist](./docs/compliance/dpdp-act-compliance-checklist.md) · [ISO 27001 Annex A & SOC 2 Control Mapping](./docs/compliance/iso27001-soc2-control-mapping.md) |
+| **Operations & Performance** | [Observability & Uptime](./docs/ops/observability-and-uptime.md) · [Backup & Restore](./docs/ops/backup-and-restore.md) · [Disaster Recovery](./docs/ops/disaster-recovery-runbook.md) · [Secrets Rotation](./docs/ops/secrets-rotation-runbook.md) · [Incident Response](./docs/ops/incident-response-checklist.md) · [Free-Tier Scaling Guide](./docs/ops/free-tier-scaling-guide.md) · [Performance & EXPLAIN Tuning](./docs/performance-and-load-testing.md) |
 
 ---
 
@@ -196,20 +223,20 @@ Built in `frontend/src/` (and mirrored in `src/` for root applet builds), provid
 ```text
 .
 ├── backend/
-│   ├── alembic/versions/            # Migrations 0001 through 0017 (schema + Postgres RLS)
+│   ├── alembic/versions/            # Migrations 0001 through 0021 (schema, Postgres RLS, integrations, pg_trgm indexes)
 │   ├── api/index.py                 # Vercel serverless ASGI entrypoint
 │   ├── app/
-│   │   ├── api/                     # FastAPI v1 routers, webhooks, health & /internal/jobs/run
+│   │   ├── api/                     # FastAPI v1 routers, webhooks, health & /internal/jobs/run (161 endpoints)
 │   │   ├── connectors/              # tenable, aws_inspector, microsoft_defender, crowdstrike_falcon, generic, safe_jsonpath
-│   │   ├── core/                    # config, database/RLS, AES-256-GCM encryption, JWT/Argon2/PKCE, rate limiting
-│   │   ├── models/                  # SQLAlchemy ORM definitions (iam, asset, scan, connector, collector, mobile)
+│   │   ├── core/                    # config, database/RLS, AES-256-GCM encryption, JWT/Argon2/PKCE, CSRF, rate limiting, Sentry
+│   │   ├── models/                  # SQLAlchemy ORM definitions (iam, asset, scan, finding, integration, connector, collector, mobile)
 │   │   ├── parsers/                 # CSV, Nessus XML, Trivy, Nuclei, SARIF scan parsers
 │   │   ├── repositories/            # Async tenant-bound data access layer
 │   │   ├── schemas/                 # Pydantic v2 API & connector validation contracts
-│   │   ├── services/                # Risk scoring, enrichment, identity engine, scheduler, collector, IAM, assets
-│   │   └── tests/                   # 22 pytest test modules + fixtures + in-memory multi-tenant test harness
+│   │   ├── services/                # Risk scoring, enrichment, identity engine, remediation, integrations, reporting, scheduler, collector
+│   │   └── tests/                   # 26 pytest test modules + fixtures + security & multi-tenant test harness
 │   ├── docs/SCHEDULER.md            # GitHub Actions & Vercel Cron scheduler setup guide
-│   ├── scripts/                     # Seed & operational helper scripts
+│   ├── scripts/                     # Seed (100k findings), OpenAPI/API-doc generators, secret rotation scripts
 │   ├── .env.example                 # Backend/Vercel environment variable reference
 │   ├── pyproject.toml               # Python 3.12 dependencies + ruff, black, mypy, pytest config
 │   └── vercel.json                  # Vercel Python function config
@@ -217,14 +244,24 @@ Built in `frontend/src/` (and mirrored in `src/` for root applet builds), provid
 │   ├── kavach_collector/            # Enrollment, signed config, watcher, local connector runner, SQLite buffer
 │   ├── Dockerfile                   # Hardened non-root Python agent container
 │   └── README.md
+├── docs/
+│   ├── adr/                         # 6 Architecture Decision Records (0001–0006)
+│   ├── api/                         # Auto-generated REST API reference (API-REFERENCE.md)
+│   ├── compliance/                  # India DPDP Act checklist & ISO 27001 / SOC 2 control mapping
+│   ├── guides/                      # Admin guide, per-role user guide, and 4 vendor connector guides
+│   └── ops/                         # Observability, backup/restore, DR, secrets rotation, IR, scaling runbooks
 ├── frontend/
-│   ├── src/                         # Components, AuthContext, TanStack Query client, pure domain modules
-│   ├── tests/                       # Node native test runner suite (tsx --test)
+│   ├── src/                         # Components, AuthContext, TanStack Query client, Recharts dashboards, pure domain modules
+│   ├── tests/                       # Node native test runner suite (tsx --test) + Playwright E2E tests
 │   ├── package.json                 # Standalone frontend scripts (lint, typecheck, build, test:bundle)
 │   └── vercel.json                  # Frontend Vercel config
+├── loadtests/                       # k6 load tests with free-tier p95 < 300ms thresholds
+├── scripts/                         # Operational scripts (age-encrypted pg_dump & restore drill)
 ├── src/                             # Root applet source mirror used by root Vite/tsc commands
 ├── .github/workflows/
-│   ├── ci.yml                       # Ruff, Black, Mypy, Pytest, pip-audit, ESLint, Prettier, tsc, npm audit, Trivy
+│   ├── ci.yml                       # Ruff, Black, Mypy, Pytest, pip-audit, ESLint, Prettier, tsc, npm audit, Trivy, Vercel deploy + Neon PR branches
+│   ├── neon-branch-cleanup.yml      # Automatic cleanup of ephemeral Neon preview branches on PR close
+│   ├── nightly-backup.yml           # Nightly age-encrypted pg_dump + weekly restore verification drill
 │   └── sync-scheduler.yml           # 15-minute signed POST /internal/jobs/run cron job
 ├── docker-compose.yml               # Local Postgres 16, Redis 7, FastAPI API, Celery worker, Frontend Nginx
 ├── Makefile                         # Unified developer commands
@@ -236,33 +273,37 @@ Built in `frontend/src/` (and mirrored in `src/` for root applet builds), provid
 
 ## Database Schema & Migrations
 
-Migrations (`backend/alembic/versions/0001_*` through `0017_*`) manage 26 PostgreSQL tables with foreign keys, composite indexes, and row-level security:
+Migrations (`backend/alembic/versions/0001_*` through `0021_*`) manage PostgreSQL tables with foreign keys, composite & `pg_trgm` performance indexes, and `FORCE ROW LEVEL SECURITY`:
 
 - **IAM & Auditing**: `tenants`, `roles`, `domains`, `groups`, `users`, `domain_memberships`, `group_memberships`, `tenant_invites`, `mfa_recovery_codes`, `refresh_tokens`, `audit_logs`
-- **Mobile & Notifications**: `device_sessions`, `push_tokens`, `notification_preferences`
+- **Mobile & Notifications**: `device_sessions`, `push_tokens`, `notification_preferences`, `user_notification_settings`
 - **Assets & Identity Resolution**: `assets`, `asset_identifiers`, `asset_match_candidates`, `asset_merge_events`, `tenant_source_priorities`
-- **Scans, Vulnerabilities & Scoring**: `scans`, `vulnerabilities`, `findings`, `finding_sources`, `enrichment_sync_states`, `tenant_risk_scoring_configs`
+- **Scans, Vulnerabilities, Remediation & SLA**: `scans`, `vulnerabilities`, `findings`, `finding_sources`, `finding_comments`, `finding_exceptions`, `finding_status_events`, `enrichment_sync_states`, `tenant_risk_scoring_configs`, `tenant_sla_policies`
+- **Integrations, API Keys & Reporting**: `ticketing_integrations`, `finding_tickets`, `api_keys`, `outbound_webhooks`, `webhook_deliveries`, `report_exports`
 - **Connectors, Collectors & Scheduler**: `connectors`, `sync_runs`, `connector_mapping_templates`, `connector_alerts`, `collectors`, `collector_batches`, `internal_job_nonces`
 
 ---
 
 ## REST API Reference
 
-All versioned endpoints are mounted under `/api/v1` (plus root health probes and `/internal/jobs/run`):
+All versioned endpoints are mounted under `/api/v1` (plus root health probes and `/internal/jobs/run`). See the auto-generated endpoint catalog in [`docs/api/API-REFERENCE.md`](./docs/api/API-REFERENCE.md) for all 161 routes:
 
 | Router Prefix | Purpose |
 | --- | --- |
-| `/health`, `/ready`, `/api/v1/system/*` | Liveness/readiness probes (Postgres & Redis status) |
+| `/live`, `/health`, `/ready`, `/api/v1/system/*` | Liveness/readiness probes (Postgres & Redis status) |
 | `/api/v1/auth/*` | Login, refresh rotation, logout, MFA setup/verify, OIDC PKCE authorize/callback |
-| `/api/v1/sessions/*`, `/api/v1/notifications/*` | Active mobile/web device session revocation, push token registration & preferences |
+| `/api/v1/sessions/*`, `/api/v1/notifications/*` | Active mobile/web device session revocation, push tokens, Slack/email preferences |
 | `/api/v1/tenants/*`, `/api/v1/iam/*` | Tenant onboarding/invites, Domains, Groups, Users, Role assignments, Audit logs |
 | `/api/v1/assets/*` | Asset CRUD, CSV bulk import, criticality/internet-exposure updates (triggers risk recomputation) |
 | `/api/v1/scans/*` | Multipart scan uploads (CSV/Nessus/Trivy/Nuclei/SARIF), scan status, finding status/triage |
+| `/api/v1/findings/*` | Remediation workflow state machine, assignment, comments, exception requests/approvals, SLA policies |
+| `/api/v1/integrations/*` | Jira & ServiceNow ticket creation/sync, scoped API keys, HMAC outbound webhooks |
+| `/api/v1/reporting/*` | Redis-cached dashboard metrics (10 endpoints), streaming CSV & PDF exports |
 | `/api/v1/connectors/*` | Connector lifecycle, credential rotation, test connections, trigger sync, alerts, Generic mapping templates |
 | `/api/v1/collectors/*` | Collector provisioning, enrollment exchange, signed config fetch, heartbeats, batch ingest, revocation |
 | `/api/v1/identity/*` | Match candidates queue, manual asset merge/split, merge audit history, deduplicated findings & source priority |
 | `/api/v1/vulnerabilities/*` | Enriched CVE catalog, vulnerability detail + 6-factor score breakdown, `tenant_admin` scoring config & feed status/sync |
-| `/api/v1/webhooks/*` | Signed HMAC push ingestion for AWS EventBridge Inspector2 and Generic connectors |
+| `/api/v1/webhooks/*` | Signed HMAC push ingestion for AWS EventBridge Inspector2, Generic connectors, Jira, and ServiceNow |
 | `/internal/jobs/run` | Signed internal scheduler tick for connector syncs, stuck-run reaping, and NVD/KEV/EPSS enrichment |
 
 ---
@@ -391,14 +432,14 @@ Kavach runs cleanly on **Vercel Serverless** without managing Celery workers or 
 
 ```bash
 cd backend
-pytest                              # Runs all 22 unit & API integration suites in app/tests/
+pytest                              # Runs all 26 unit, API integration & security suites in app/tests/
 ruff check .                        # Lint & security rules (S, B, ASYNC, etc.)
 black --check .                     # Formatting verification
 mypy app                            # Strict Typechecking (strict = true)
 pip-audit --strict --desc           # Python dependency vulnerability scan
 ```
 
-Covered backend suites include multi-tenancy & RLS (`test_multi_tenancy.py`), RBAC matrix (`test_rbac_matrix.py`), auth/MFA/sessions (`test_auth.py`, `test_mobile_api.py`), scan parsing (`test_scans.py`), every connector (`test_tenable_connector.py`, `test_aws_inspector_connector.py`, `test_microsoft_defender_connector.py`, `test_crowdstrike_falcon_connector.py`, `test_generic_connector.py`), collectors (`test_collectors.py`), serverless scheduler (`test_scheduler.py`, `test_serverless.py`), identity merge/split (`test_identity_resolution.py`), and enrichment/risk scoring (`test_enrichment_and_risk_scoring.py`).
+Covered backend suites include multi-tenancy & RLS (`test_multi_tenancy.py`), RBAC matrix (`test_rbac_matrix.py`), auth/MFA/sessions (`test_auth.py`, `test_mobile_api.py`), security hardening (`test_security_hardening.py`), scan parsing (`test_scans.py`), every connector (`test_tenable_connector.py`, `test_aws_inspector_connector.py`, `test_microsoft_defender_connector.py`, `test_crowdstrike_falcon_connector.py`, `test_generic_connector.py`), collectors (`test_collectors.py`), serverless scheduler (`test_scheduler.py`, `test_serverless.py`), identity merge/split (`test_identity_resolution.py`), enrichment/risk scoring (`test_enrichment_and_risk_scoring.py`), remediation workflow (`test_findings_workflow.py`), integrations (`test_integrations.py`), and reporting metrics (`test_reporting.py`).
 
 ### Frontend & Domain Suites
 

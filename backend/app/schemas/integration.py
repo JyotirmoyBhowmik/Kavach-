@@ -18,6 +18,8 @@ ALLOWED_API_KEY_SCOPES: tuple[str, ...] = (
     "tickets:write",
     "integrations:read",
     "integrations:write",
+    "dashboards:read",
+    "reports:read",
 )
 
 ALLOWED_WEBHOOK_EVENTS: tuple[str, ...] = (

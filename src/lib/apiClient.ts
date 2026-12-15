@@ -130,6 +130,23 @@ export function createKavachApiClient(options: KavachApiClientOptions): KavachAp
     }
   };
 
+  const readCsrfToken = (): string | null => {
+    if (typeof document === 'undefined' || typeof document.cookie !== 'string') {
+      return null;
+    }
+    const pairs = document.cookie.split(';');
+    for (const pair of pairs) {
+      const idx = pair.indexOf('=');
+      if (idx === -1) continue;
+      const key = pair.slice(0, idx).trim();
+      if (key === 'kavach_csrf_token') {
+        const val = decodeURIComponent(pair.slice(idx + 1).trim());
+        return val || null;
+      }
+    }
+    return null;
+  };
+
   const refreshSession = async (): Promise<TokenResponse> => {
     if (inFlightRefresh) {
       return inFlightRefresh;
@@ -137,15 +154,20 @@ export function createKavachApiClient(options: KavachApiClientOptions): KavachAp
 
     const refreshPromise = (async (): Promise<TokenResponse> => {
       const requestId = generateRequestId();
+      const csrfToken = readCsrfToken();
+      const refreshHeaders: Record<string, string> = {
+        Accept: 'application/json',
+        'X-Client-Type': 'web',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-Request-ID': requestId,
+      };
+      if (csrfToken) {
+        refreshHeaders['X-CSRF-Token'] = csrfToken;
+      }
       const response = await executeFetch(resolveApiUrl(normalizedBase, '/api/v1/auth/refresh'), {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          Accept: 'application/json',
-          'X-Client-Type': 'web',
-          'X-Requested-With': 'XMLHttpRequest',
-          'X-Request-ID': requestId,
-        },
+        headers: refreshHeaders,
       });
 
       const payload: unknown = await response.json().catch(() => null);
@@ -200,6 +222,10 @@ export function createKavachApiClient(options: KavachApiClientOptions): KavachAp
 
     if (isAuth && method !== 'GET') {
       headers['X-Requested-With'] = headers['X-Requested-With'] ?? 'XMLHttpRequest';
+      const csrfToken = readCsrfToken();
+      if (csrfToken && !headers['X-CSRF-Token']) {
+        headers['X-CSRF-Token'] = csrfToken;
+      }
     }
 
     const effectiveToken = tokenOverride !== undefined ? tokenOverride : memoryAccessToken;

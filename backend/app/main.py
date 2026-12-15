@@ -17,9 +17,11 @@ from app.core.logging import configure_logging
 from app.core.middleware import (
     API_VERSION_HEADER,
     ApiVersionMiddleware,
+    RequestBodyLimitMiddleware,
     RequestContextLoggingMiddleware,
     SecurityHeadersMiddleware,
 )
+from app.core.observability import init_sentry
 from app.core.openapi import OPENAPI_TAGS, configure_openapi, generate_stable_operation_id
 from app.core.redis import close_redis_client
 from app.core.security import AuditDenialCallback, get_denial_audit_recorder
@@ -50,23 +52,30 @@ def _build_db_denial_recorder() -> AuditDenialCallback:
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Application factory constructing a fully configured Kavach FastAPI instance."""
     cfg = settings or get_settings()
-    configure_logging(cfg.log_level)
+    configure_logging(cfg.log_level, service=cfg.app_name, environment=cfg.app_env)
+    init_sentry(cfg)
 
+    expose_docs = cfg.app_env != "production" or cfg.enable_api_docs
     application = FastAPI(
         title=f"{cfg.app_name} API",
         version=cfg.app_version,
-        openapi_url=f"{cfg.api_v1_prefix}/openapi.json",
-        docs_url=f"{cfg.api_v1_prefix}/docs",
-        redoc_url=f"{cfg.api_v1_prefix}/redoc",
+        openapi_url=f"{cfg.api_v1_prefix}/openapi.json" if expose_docs else None,
+        docs_url=f"{cfg.api_v1_prefix}/docs" if expose_docs else None,
+        redoc_url=f"{cfg.api_v1_prefix}/redoc" if expose_docs else None,
         openapi_tags=OPENAPI_TAGS,
         generate_unique_id_function=generate_stable_operation_id,
         lifespan=_lifespan,
     )
 
     # Starlette executes the last-added middleware outermost:
-    # RequestContextLogging -> SecurityHeaders -> CORS -> ApiVersion -> routes.
-    # This ensures preflight OPTIONS and error responses carry security + CORS headers.
+    # RequestContextLogging -> SecurityHeaders -> CORS -> RequestBodyLimit -> ApiVersion -> routes.
+    # This ensures preflight OPTIONS, 413 body rejections, and error responses carry security + CORS headers.
     application.add_middleware(ApiVersionMiddleware, api_version=cfg.api_version)
+    application.add_middleware(
+        RequestBodyLimitMiddleware,
+        default_max_bytes=cfg.max_request_body_bytes,
+        upload_max_bytes=cfg.max_upload_request_body_bytes,
+    )
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origins,
@@ -78,6 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "Content-Type",
             "If-None-Match",
             "X-API-Key",
+            "X-CSRF-Token",
             "X-Request-ID",
             "X-Requested-With",
             "X-Client-Type",
@@ -103,7 +113,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(probe_router)
     application.include_router(internal_jobs_router)
     application.include_router(api_v1_router, prefix=cfg.api_v1_prefix)
-    configure_openapi(application, cfg)
+    if expose_docs:
+        configure_openapi(application, cfg)
 
     return application
 

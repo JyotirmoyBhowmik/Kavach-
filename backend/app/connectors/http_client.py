@@ -17,20 +17,40 @@ from app.core.errors import ConnectorError, ConnectorHostNotAllowedError, ErrorC
 
 logger = logging.getLogger("kavach.connectors.http")
 
+BLOCKED_HOSTNAMES: frozenset[str] = frozenset(
+    {
+        "localhost",
+        "metadata.google.internal",
+        "metadata.goog",
+        "instance-data",
+        "metadata",
+    }
+)
 BLOCKED_HOST_SUFFIXES: tuple[str, ...] = (
     ".local",
     ".localhost",
     ".internal",
     ".localdomain",
     ".home.arpa",
+    ".svc",
+    ".cluster.local",
+    ".lan",
+    ".corp",
 )
+_CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+_EC2_IPV6_METADATA = ipaddress.ip_network("fd00:ec2::/32")
 RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 
 
 def _is_disallowed_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    """Reject loopback, RFC1918 private, link-local (AWS/GCP/Azure metadata), multicast, and reserved IPs."""
-    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
-        return _is_disallowed_ip(ip_obj.ipv4_mapped)
+    """Reject loopback, RFC1918 private, CGNAT (100.64/10), link-local (AWS/GCP/Azure metadata), multicast, and reserved IPs."""
+    if isinstance(ip_obj, ipaddress.IPv6Address):
+        if ip_obj.ipv4_mapped is not None:
+            return _is_disallowed_ip(ip_obj.ipv4_mapped)
+        if ip_obj in _EC2_IPV6_METADATA:
+            return True
+    elif ip_obj in _CGNAT_NETWORK:
+        return True
     return (
         ip_obj.is_private
         or ip_obj.is_loopback
@@ -137,11 +157,15 @@ def validate_outbound_url(
         raise ConnectorHostNotAllowedError(
             "Embedded credentials in outbound connector URLs are not permitted."
         )
+    if parsed.port not in (None, 443):
+        raise ConnectorHostNotAllowedError(
+            f"Outbound connector requests only permit standard HTTPS port 443 (got port {parsed.port})."
+        )
     hostname = (parsed.hostname or "").strip().lower().rstrip(".")
     if not hostname:
         raise ConnectorHostNotAllowedError("Outbound connector URL is missing a hostname.")
 
-    if hostname == "localhost" or any(hostname.endswith(sfx) for sfx in BLOCKED_HOST_SUFFIXES):
+    if hostname in BLOCKED_HOSTNAMES or any(hostname.endswith(sfx) for sfx in BLOCKED_HOST_SUFFIXES):
         raise ConnectorHostNotAllowedError(
             f"Outbound connector target '{hostname}' is a restricted internal host."
         )

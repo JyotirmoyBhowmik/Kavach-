@@ -322,11 +322,17 @@ def require_scope(*required_scopes: str) -> Callable[..., Awaitable[Principal]]:
     return _scope_checker
 
 
-def require_role(*allowed_roles: Role) -> Callable[..., Awaitable[Principal]]:
-    """Reusable FastAPI dependency enforcing RBAC role membership and auditing denials.
+def require_role(
+    *allowed_roles: Role,
+    required_scopes: tuple[str, ...] | None = None,
+) -> Callable[..., Awaitable[Principal]]:
+    """Reusable FastAPI dependency enforcing RBAC role membership, API key scopes, and auditing denials.
 
     ``platform_admin`` is implicitly permitted wherever ``tenant_admin`` is permitted,
     unless a route explicitly requires only ``Role.PLATFORM_ADMIN``.
+    When an automation API key invokes a ``require_role`` route, it must ALSO hold either
+    one of ``required_scopes`` (if specified) or an explicit wildcard/admin scope (``*``)
+    so narrowly scoped API keys (e.g., ``findings:read``) cannot escalate to admin endpoints.
     """
     expanded = set(allowed_roles)
     if Role.TENANT_ADMIN in expanded:
@@ -368,6 +374,30 @@ def require_role(*allowed_roles: Role) -> Callable[..., Awaitable[Principal]]:
                 },
             )
             raise AuthorizationError(reason)
+
+        if principal.api_key_id is not None:
+            effective_scopes = required_scopes or ("*",)
+            if not any(principal.has_scope(scope) for scope in effective_scopes):
+                await record_denial(
+                    tenant_id=principal.tenant_id,
+                    actor_user_id=principal.user_id,
+                    actor_email=principal.email,
+                    action="permission.denied",
+                    target_type="api_key_scope",
+                    target_id=str(principal.api_key_id),
+                    request_id=request_id_ctx.get(),
+                    ip_address=request.client.host if request.client else None,
+                    outcome="denied",
+                    details={
+                        "reason": "api_key_scope_required_for_route",
+                        "required_scopes": list(effective_scopes),
+                        "granted_scopes": list(principal.api_key_scopes),
+                        "path": request.url.path,
+                    },
+                )
+                raise AuthorizationError(
+                    "API key does not have permission scope for this endpoint."
+                )
         return principal
 
     return _checker

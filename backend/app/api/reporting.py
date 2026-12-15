@@ -8,8 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_tenant_db_session
+from app.core.encoding import build_content_disposition
 from app.core.errors import ErrorEnvelope
-from app.core.rate_limit import rate_limit_tenant
+from app.core.rate_limit import extract_client_ip, rate_limit_tenant
 from app.core.redis import CacheService, get_redis_client
 from app.core.security import Principal, Role, require_role, require_scope
 from app.models.reporting import ReportType
@@ -60,7 +61,7 @@ def get_reporting_service(
     "/dashboards/metrics",
     response_model=DashboardMetricsResponse,
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("dashboards:read",))),
         Depends(rate_limit_tenant("dashboards_read")),
     ],
     responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
@@ -78,7 +79,7 @@ async def get_dashboard_metrics(
     "/dashboards/open-by-severity",
     response_model=OpenFindingsBySeverityResponse,
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("dashboards:read",))),
         Depends(rate_limit_tenant("dashboards_read")),
     ],
     summary="Open findings grouped by severity (Redis-cached, keyed by tenant)",
@@ -95,7 +96,7 @@ async def get_open_by_severity(
     "/dashboards/mttr",
     response_model=MttrBySeverityResponse,
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("dashboards:read",))),
         Depends(rate_limit_tenant("dashboards_read")),
     ],
     summary="Mean Time To Remediate (MTTR) by severity (Redis-cached, keyed by tenant)",
@@ -112,7 +113,7 @@ async def get_mttr_by_severity(
     "/dashboards/sla",
     response_model=SlaComplianceResponse,
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("dashboards:read",))),
         Depends(rate_limit_tenant("dashboards_read")),
     ],
     summary="SLA compliance percentage and overdue finding count (Redis-cached, keyed by tenant)",
@@ -129,7 +130,7 @@ async def get_sla_compliance(
     "/dashboards/top-risky-assets",
     response_model=TopRiskyAssetsResponse,
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("dashboards:read",))),
         Depends(rate_limit_tenant("dashboards_read")),
     ],
     summary="Top 10 risky assets ranked by aggregate open risk score (Redis-cached, keyed by tenant)",
@@ -146,14 +147,14 @@ async def get_top_risky_assets(
     "/dashboards/trend-90d",
     response_model=Trend90dResponse,
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("dashboards:read",))),
         Depends(rate_limit_tenant("dashboards_read")),
     ],
     summary="90-day new vs closed findings trend (Redis-cached, keyed by tenant)",
 )
 async def get_trend_90d(
     refresh: bool = Query(default=False),
-    principal: Principal = Depends(require_scope("dashboards_read")),
+    principal: Principal = Depends(require_scope("dashboards:read")),
     service: ReportingService = Depends(get_reporting_service),
 ) -> Trend90dResponse:
     return await service.get_trend_90d(principal=principal, refresh=refresh)
@@ -163,7 +164,7 @@ async def get_trend_90d(
     "/dashboards/open-kev",
     response_model=OpenKevResponse,
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("dashboards:read",))),
         Depends(rate_limit_tenant("dashboards_read")),
     ],
     summary="Open CISA KEV findings summary (Redis-cached, keyed by tenant)",
@@ -180,7 +181,7 @@ async def get_open_kev(
     "/dashboards/by-group",
     response_model=FindingsByGroupResponse,
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("dashboards:read",))),
         Depends(rate_limit_tenant("dashboards_read")),
     ],
     summary="Open findings grouped by owning group (Redis-cached, keyed by tenant)",
@@ -197,7 +198,7 @@ async def get_findings_by_group(
     "/dashboards/source-coverage",
     response_model=SourceCoverageResponse,
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("dashboards:read",))),
         Depends(rate_limit_tenant("dashboards_read")),
     ],
     summary="Asset and finding coverage by scanner/connector source (Redis-cached, keyed by tenant)",
@@ -214,14 +215,14 @@ async def get_source_coverage(
     "/dashboards/connector-health",
     response_model=ConnectorHealthResponse,
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("dashboards:read",))),
         Depends(rate_limit_tenant("dashboards_read")),
     ],
     summary="Connector and collector operational health summary (Redis-cached, keyed by tenant)",
 )
 async def get_connector_health(
     refresh: bool = Query(default=False),
-    principal: Principal = Depends(require_scope("dashboards_read")),
+    principal: Principal = Depends(require_scope("dashboards:read")),
     service: ReportingService = Depends(get_reporting_service),
 ) -> ConnectorHealthResponse:
     return await service.get_connector_health(principal=principal, refresh=refresh)
@@ -231,7 +232,7 @@ async def get_connector_health(
     "/reports",
     response_model=ReportExportListResponse,
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("reports:read",))),
         Depends(rate_limit_tenant("reports_read")),
     ],
     summary="List CSV/PDF report exports requested by the current authenticated user",
@@ -248,7 +249,7 @@ async def list_my_reports(
     response_model=ReportExportSummary,
     status_code=status.HTTP_201_CREATED,
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("reports:read",))),
         Depends(rate_limit_tenant("reports_write")),
     ],
     responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
@@ -273,7 +274,7 @@ async def create_report_export(
 @reporting_v1_router.get(
     "/reports/stream.csv",
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("reports:read",))),
         Depends(rate_limit_tenant("reports_read")),
     ],
     summary="Stream a security posture dashboard CSV report within serverless execution limits",
@@ -295,7 +296,8 @@ async def stream_csv_report(
         chunk_iter,
         media_type="text/csv; charset=utf-8",
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Disposition": build_content_disposition(filename, fallback="kavach-report.csv"),
+            "Content-Security-Policy": "sandbox; default-src 'none'",
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
         },
@@ -305,7 +307,7 @@ async def stream_csv_report(
 @reporting_v1_router.get(
     "/reports/{report_id}/download",
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES)),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("reports:read",))),
         Depends(rate_limit_tenant("reports_read")),
     ],
     responses={
@@ -326,14 +328,15 @@ async def download_report_export(
     record = await service.download_report(
         principal=principal,
         report_id=report_id,
-        ip_address=request.client.host if request.client else None,
+        ip_address=extract_client_ip(request),
     )
     await session.commit()
     return Response(
         content=record.payload_bytes,
         media_type=record.content_type,
         headers={
-            "Content-Disposition": f'attachment; filename="{record.filename}"',
+            "Content-Disposition": build_content_disposition(record.filename, fallback="kavach-report.bin"),
+            "Content-Security-Policy": "sandbox; default-src 'none'",
             "Content-Length": str(record.size_bytes),
             "X-Report-SHA256": record.sha256,
             "Cache-Control": "no-store",

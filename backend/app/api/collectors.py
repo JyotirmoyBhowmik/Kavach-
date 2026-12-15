@@ -10,7 +10,14 @@ from app.core.database import get_auth_db_session, get_tenant_db_session
 from app.core.encryption import CredentialEncryptionService
 from app.core.errors import ErrorCode, ErrorEnvelope, KavachError
 from app.core.etag import apply_etag_or_304
-from app.core.rate_limit import AuthRateLimiter, get_auth_rate_limiter, rate_limit_auth, rate_limit_tenant
+from app.core.rate_limit import (
+    AuthRateLimiter,
+    extract_client_ip,
+    get_auth_rate_limiter,
+    rate_limit_auth,
+    rate_limit_ip,
+    rate_limit_tenant,
+)
 from app.core.security import Principal, Role, require_roles
 from app.models.collector import CollectorStatus
 from app.repositories.asset_repository import AssetRepository
@@ -138,9 +145,11 @@ async def enroll_collector(
     "/rotate",
     response_model=CollectorRotateResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(rate_limit_ip("collector_rotate", max_requests_override=60))],
     responses={
         401: {"model": ErrorEnvelope},
         403: {"model": ErrorEnvelope},
+        413: {"model": ErrorEnvelope},
         429: {"model": ErrorEnvelope},
     },
     summary="Rotate collector API key and HMAC signing secret with zero-downtime grace period",
@@ -153,11 +162,18 @@ async def rotate_collector_credentials(
     x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
     session: AsyncSession = Depends(get_auth_db_session),
+    settings: Settings = Depends(get_settings),
     service: CollectorService = Depends(get_collector_machine_service),
 ) -> CollectorRotateResponse:
     collector_id = _parse_collector_id_header(x_kavach_collector_id)
     raw_body = await request.body()
-    client_ip = request.client.host if request.client else None
+    if len(raw_body) > 64 * 1024:
+        raise KavachError(
+            code=ErrorCode.VALIDATION_ERROR,
+            message="Rotate payload exceeds maximum allowed size of 65536 bytes.",
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
+    client_ip = extract_client_ip(request, settings)
     result = await service.rotate_credentials(
         collector_id=collector_id,
         authorization_header=authorization,
@@ -175,10 +191,12 @@ async def rotate_collector_credentials(
     "/heartbeat",
     response_model=CollectorHeartbeatResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(rate_limit_ip("collector_heartbeat", max_requests_override=180))],
     responses={
         400: {"model": ErrorEnvelope},
         401: {"model": ErrorEnvelope},
         403: {"model": ErrorEnvelope},
+        413: {"model": ErrorEnvelope},
         429: {"model": ErrorEnvelope},
     },
     summary="Receive signed collector heartbeat with version, host info, and disk queue depth",
@@ -191,11 +209,18 @@ async def collector_heartbeat(
     x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
     session: AsyncSession = Depends(get_auth_db_session),
+    settings: Settings = Depends(get_settings),
     service: CollectorService = Depends(get_collector_machine_service),
 ) -> CollectorHeartbeatResponse:
     collector_id = _parse_collector_id_header(x_kavach_collector_id)
     raw_body = await request.body()
-    client_ip = request.client.host if request.client else None
+    if len(raw_body) > 64 * 1024:
+        raise KavachError(
+            code=ErrorCode.VALIDATION_ERROR,
+            message="Heartbeat payload exceeds maximum allowed size of 65536 bytes.",
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
+    client_ip = extract_client_ip(request, settings)
     result = await service.record_heartbeat(
         collector_id=collector_id,
         authorization_header=authorization,
@@ -213,6 +238,7 @@ async def collector_heartbeat(
     "/ingest/batch",
     response_model=CollectorBatchIngestResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit_ip("collector_ingest_batch", max_requests_override=120))],
     responses={
         400: {"model": ErrorEnvelope},
         401: {"model": ErrorEnvelope},
@@ -242,7 +268,7 @@ async def collector_ingest_batch(
             message=f"Batch payload exceeds maximum allowed size of {MAX_COLLECTOR_BATCH_BYTES} bytes.",
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
         )
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request)
     result = await service.ingest_signed_batch(
         collector_id=collector_id,
         authorization_header=authorization,
@@ -261,6 +287,7 @@ async def collector_ingest_batch(
     "/ingest/scan",
     response_model=CollectorScanIngestResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit_ip("collector_ingest_scan", max_requests_override=60))],
     responses={
         400: {"model": ErrorEnvelope},
         401: {"model": ErrorEnvelope},

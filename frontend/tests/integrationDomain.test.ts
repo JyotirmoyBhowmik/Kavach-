@@ -6,12 +6,15 @@ import {
   ALLOWED_API_KEY_SCOPES,
   ALLOWED_WEBHOOK_EVENTS,
   canManageIntegrations,
+  DEFAULT_JIRA_INBOUND_MAP,
+  DEFAULT_JIRA_OUTBOUND_MAP,
+  DEFAULT_SERVICENOW_INBOUND_MAP,
+  DEFAULT_SERVICENOW_OUTBOUND_MAP,
+  getApiKeyStatusLabel,
   validateApiKeyCreate,
   validateHttpsTargetUrl,
   validateOutboundWebhookCreate,
   validateTicketingForm,
-  DEFAULT_JIRA_INBOUND_MAP,
-  DEFAULT_JIRA_OUTBOUND_MAP,
 } from '../src/lib/integrationDomain';
 
 test('validateHttpsTargetUrl blocks HTTP, loopback, private IPs, and internal hosts', () => {
@@ -51,14 +54,38 @@ test('validateTicketingForm enforces Jira project key and ServiceNow table', () 
     outbound_status_map: DEFAULT_JIRA_OUTBOUND_MAP,
   });
   assert.ok(missingProject?.includes('project key'));
+
+  const validServiceNow = validateTicketingForm('servicenow', {
+    name: 'ServiceNow SecOps',
+    base_url: 'https://acme.service-now.com',
+    project_or_table: 'sn_vul_vulnerable_item',
+    default_issue_type: 'Security Vulnerability',
+    is_enabled: true,
+    two_way_sync_enabled: true,
+    inbound_status_map: DEFAULT_SERVICENOW_INBOUND_MAP,
+    outbound_status_map: DEFAULT_SERVICENOW_OUTBOUND_MAP,
+  });
+  assert.equal(validServiceNow, null);
+
+  const missingTable = validateTicketingForm('servicenow', {
+    name: 'ServiceNow SecOps',
+    base_url: 'https://acme.service-now.com',
+    project_or_table: '  ',
+    default_issue_type: 'Security Vulnerability',
+    is_enabled: true,
+    two_way_sync_enabled: true,
+    inbound_status_map: DEFAULT_SERVICENOW_INBOUND_MAP,
+    outbound_status_map: DEFAULT_SERVICENOW_OUTBOUND_MAP,
+  });
+  assert.ok(missingTable?.includes('table name'));
 });
 
-test('validateApiKeyCreate validates scopes and expiry window', () => {
+test('validateApiKeyCreate validates scopes including dashboards/reports and expiry window', () => {
   assert.equal(
     validateApiKeyCreate({
       name: 'CI Automation',
       role: 'analyst',
-      scopes: [ALLOWED_API_KEY_SCOPES[0]],
+      scopes: [ALLOWED_API_KEY_SCOPES[0], 'dashboards:read', 'reports:read'],
       expires_in_days: 90,
     }),
     null,
@@ -78,6 +105,41 @@ test('validateApiKeyCreate validates scopes and expiry window', () => {
       scopes: ['findings:read'],
       expires_in_days: 999,
     }),
+  );
+});
+
+test('getApiKeyStatusLabel distinguishes Active, Revoked, and Expired keys', () => {
+  assert.equal(
+    getApiKeyStatusLabel({
+      is_active: true,
+      revoked_at: null,
+      expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    }),
+    'Active',
+  );
+  assert.equal(
+    getApiKeyStatusLabel({
+      is_active: false,
+      revoked_at: '2026-12-01T12:00:00Z',
+      expires_at: null,
+    }),
+    'Revoked',
+  );
+  assert.equal(
+    getApiKeyStatusLabel({
+      is_active: false,
+      revoked_at: null,
+      expires_at: '2025-01-01T00:00:00Z',
+    }),
+    'Expired',
+  );
+  assert.equal(
+    getApiKeyStatusLabel({
+      is_active: true,
+      revoked_at: null,
+      expires_at: '2020-01-01T00:00:00Z',
+    }),
+    'Expired',
   );
 });
 

@@ -51,7 +51,7 @@ def validate_webhook_target_url(
     *,
     dns_resolver: Callable[[str], list[str]] | None = _default_dns_resolver,
 ) -> str:
-    """Validate an outbound webhook URL against HTTPS and private/metadata-IP SSRF rules."""
+    """Validate an outbound webhook URL against HTTPS, port 443, and fail-closed private/metadata-IP SSRF rules."""
     cleaned = (raw_url or "").strip()
     parsed = urlsplit(cleaned)
     if parsed.scheme.lower() != "https":
@@ -62,11 +62,21 @@ def validate_webhook_target_url(
         raise ConnectorHostNotAllowedError(
             "Embedded credentials in outbound webhook URLs are not allowed."
         )
+    if parsed.port not in (None, 443):
+        raise ConnectorHostNotAllowedError(
+            f"Outbound webhook targets only permit standard HTTPS port 443 (got port {parsed.port})."
+        )
     hostname = (parsed.hostname or "").strip().lower().rstrip(".")
     if not hostname:
         raise ConnectorHostNotAllowedError("Outbound webhook URL is missing a hostname.")
 
-    if hostname == "localhost" or any(hostname.endswith(sfx) for sfx in BLOCKED_HOST_SUFFIXES):
+    if hostname in (
+        "localhost",
+        "metadata.google.internal",
+        "metadata.goog",
+        "instance-data",
+        "metadata",
+    ) or any(hostname.endswith(sfx) for sfx in BLOCKED_HOST_SUFFIXES):
         raise ConnectorHostNotAllowedError(
             f"Outbound webhook target '{hostname}' is an internal/restricted hostname."
         )
@@ -83,8 +93,14 @@ def validate_webhook_target_url(
     if dns_resolver is not None:
         try:
             resolved_ips = dns_resolver(hostname)
-        except OSError:
-            resolved_ips = []
+        except OSError as exc:
+            raise ConnectorHostNotAllowedError(
+                f"DNS resolution failed for webhook host '{hostname}'; refusing fail-open outbound request."
+            ) from exc
+        if not resolved_ips:
+            raise ConnectorHostNotAllowedError(
+                f"Webhook host '{hostname}' resolved to no routable IP addresses."
+            )
         for ip_text in resolved_ips:
             try:
                 ip_obj = ipaddress.ip_address(ip_text)

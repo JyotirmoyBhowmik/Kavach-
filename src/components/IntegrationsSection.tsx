@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
+  Bell,
   CheckCircle2,
   Copy,
   KeyRound,
@@ -23,20 +24,25 @@ import {
   DEFAULT_JIRA_OUTBOUND_MAP,
   DEFAULT_SERVICENOW_INBOUND_MAP,
   DEFAULT_SERVICENOW_OUTBOUND_MAP,
+  getApiKeyStatusLabel,
   validateApiKeyCreate,
+  validateHttpsTargetUrl,
   validateOutboundWebhookCreate,
   validateTicketingForm,
   WEBHOOK_EVENT_LABELS,
 } from '../lib/integrationDomain';
 import type {
   ApiKeyRole,
+  DigestFrequency,
+  NotificationPreferencesUpdate,
   OutboundWebhookCreatedResult,
+  TenantNotificationChannelUpdate,
   TicketingIntegration,
   TicketingIntegrationUpsert,
   TicketingProvider,
 } from '../types/api';
 
-type IntegrationsTab = 'ticketing' | 'api-keys' | 'webhooks';
+type IntegrationsTab = 'ticketing' | 'notifications' | 'api-keys' | 'webhooks';
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return '—';
@@ -113,7 +119,14 @@ export function IntegrationsSection() {
     apiKeys,
     outboundWebhooks,
     webhookDeliveries,
+    notificationChannel,
+    userNotificationPreferences,
     refreshIntegrations,
+    refreshNotificationChannel,
+    refreshUserNotificationPreferences,
+    updateNotificationChannel,
+    testSlackWebhook,
+    updateUserNotificationPreferences,
     upsertTicketingIntegration,
     deleteTicketingIntegration,
     createApiKey,
@@ -174,11 +187,82 @@ export function IntegrationsSection() {
   } | null>(null);
   const [selectedWebhookId, setSelectedWebhookId] = useState<string | null>(null);
 
+  // Tenant Slack & Email Channel State
+  const [channelDraft, setChannelDraft] = useState<TenantNotificationChannelUpdate>(() => ({
+    in_app_enabled: notificationChannel.in_app_enabled,
+    email_enabled: notificationChannel.email_enabled,
+    slack_enabled: notificationChannel.slack_enabled,
+    slack_webhook_url: '',
+    clear_slack_webhook: false,
+    slack_channel_label: notificationChannel.slack_channel_label ?? '',
+    notify_on_assignment: notificationChannel.notify_on_assignment,
+    notify_on_sla_approaching: notificationChannel.notify_on_sla_approaching,
+    notify_on_sla_breach: notificationChannel.notify_on_sla_breach,
+    notify_on_exception_expiry: notificationChannel.notify_on_exception_expiry,
+  }));
+
+  // Per-User Slack & Email Preferences State
+  const [prefsDraft, setPrefsDraft] = useState<NotificationPreferencesUpdate>(() => ({
+    email_enabled: userNotificationPreferences?.email_enabled ?? true,
+    slack_enabled: userNotificationPreferences?.slack_enabled ?? false,
+    slack_handle: userNotificationPreferences?.slack_handle ?? '',
+    slack_dm_enabled: userNotificationPreferences?.slack_dm_enabled ?? false,
+    critical_findings_enabled: userNotificationPreferences?.critical_findings_enabled ?? true,
+    high_findings_enabled: userNotificationPreferences?.high_findings_enabled ?? true,
+    scan_completed_enabled: userNotificationPreferences?.scan_completed_enabled ?? false,
+    remediation_assigned_enabled:
+      userNotificationPreferences?.remediation_assigned_enabled ?? true,
+    digest_frequency: userNotificationPreferences?.digest_frequency ?? 'realtime',
+    quiet_hours_start: userNotificationPreferences?.quiet_hours_start ?? '',
+    quiet_hours_end: userNotificationPreferences?.quiet_hours_end ?? '',
+    timezone: userNotificationPreferences?.timezone ?? 'UTC',
+  }));
+
   useEffect(() => {
     if (authMode === 'live') {
       void refreshIntegrations();
+      void refreshNotificationChannel();
+      void refreshUserNotificationPreferences();
     }
-  }, [authMode, refreshIntegrations]);
+  }, [
+    authMode,
+    refreshIntegrations,
+    refreshNotificationChannel,
+    refreshUserNotificationPreferences,
+  ]);
+
+  useEffect(() => {
+    setChannelDraft({
+      in_app_enabled: notificationChannel.in_app_enabled,
+      email_enabled: notificationChannel.email_enabled,
+      slack_enabled: notificationChannel.slack_enabled,
+      slack_webhook_url: '',
+      clear_slack_webhook: false,
+      slack_channel_label: notificationChannel.slack_channel_label ?? '',
+      notify_on_assignment: notificationChannel.notify_on_assignment,
+      notify_on_sla_approaching: notificationChannel.notify_on_sla_approaching,
+      notify_on_sla_breach: notificationChannel.notify_on_sla_breach,
+      notify_on_exception_expiry: notificationChannel.notify_on_exception_expiry,
+    });
+  }, [notificationChannel]);
+
+  useEffect(() => {
+    if (!userNotificationPreferences) return;
+    setPrefsDraft({
+      email_enabled: userNotificationPreferences.email_enabled,
+      slack_enabled: userNotificationPreferences.slack_enabled,
+      slack_handle: userNotificationPreferences.slack_handle ?? '',
+      slack_dm_enabled: userNotificationPreferences.slack_dm_enabled,
+      critical_findings_enabled: userNotificationPreferences.critical_findings_enabled,
+      high_findings_enabled: userNotificationPreferences.high_findings_enabled,
+      scan_completed_enabled: userNotificationPreferences.scan_completed_enabled,
+      remediation_assigned_enabled: userNotificationPreferences.remediation_assigned_enabled,
+      digest_frequency: userNotificationPreferences.digest_frequency,
+      quiet_hours_start: userNotificationPreferences.quiet_hours_start ?? '',
+      quiet_hours_end: userNotificationPreferences.quiet_hours_end ?? '',
+      timezone: userNotificationPreferences.timezone,
+    });
+  }, [userNotificationPreferences]);
 
   useEffect(() => {
     if (existingJira) {
@@ -433,6 +517,101 @@ export function IntegrationsSection() {
     }
   };
 
+  const handleDeleteWebhook = async (webhookId: string, webhookName: string) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setIsBusy(true);
+    try {
+      await deleteOutboundWebhook(webhookId);
+      if (selectedWebhookId === webhookId) {
+        setSelectedWebhookId(null);
+      }
+      setStatusMessage(`Outbound webhook "${webhookName}" deleted.`);
+    } catch (e) {
+      setErrorMessage(e instanceof Error ? e.message : 'Unable to delete outbound webhook.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleSaveChannel = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const trimmedUrl = channelDraft.slack_webhook_url?.trim() ?? '';
+    if (trimmedUrl) {
+      const urlErr = validateHttpsTargetUrl(trimmedUrl);
+      if (urlErr) {
+        setErrorMessage(urlErr);
+        return;
+      }
+    }
+    setIsBusy(true);
+    try {
+      await updateNotificationChannel({
+        ...channelDraft,
+        slack_webhook_url: trimmedUrl || null,
+        slack_channel_label: channelDraft.slack_channel_label?.trim() || null,
+      });
+      setStatusMessage(
+        'Organization Slack & email channel settings saved (webhook secret encrypted at rest).',
+      );
+    } catch (e) {
+      setErrorMessage(e instanceof Error ? e.message : 'Unable to save notification channel.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleTestSlack = async () => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const candidateUrl = channelDraft.slack_webhook_url?.trim() || null;
+    if (candidateUrl) {
+      const urlErr = validateHttpsTargetUrl(candidateUrl);
+      if (urlErr) {
+        setErrorMessage(urlErr);
+        return;
+      }
+    }
+    setIsBusy(true);
+    try {
+      const res = await testSlackWebhook(candidateUrl);
+      if (res.ok) {
+        setStatusMessage(res.detail || 'Test Slack message delivered successfully.');
+      } else {
+        setErrorMessage(res.detail || 'Slack webhook test failed.');
+      }
+    } catch (e) {
+      setErrorMessage(e instanceof Error ? e.message : 'Unable to test Slack webhook.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleSaveUserPrefs = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setIsBusy(true);
+    try {
+      await updateUserNotificationPreferences({
+        ...prefsDraft,
+        slack_handle: prefsDraft.slack_handle?.trim() || null,
+        quiet_hours_start: prefsDraft.quiet_hours_start?.trim() || null,
+        quiet_hours_end: prefsDraft.quiet_hours_end?.trim() || null,
+        timezone: prefsDraft.timezone?.trim() || 'UTC',
+      });
+      setStatusMessage('Personal Slack & email notification preferences saved.');
+    } catch (e) {
+      setErrorMessage(
+        e instanceof Error ? e.message : 'Unable to save personal notification preferences.',
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
   const renderProviderCard = (
     provider: TicketingProvider,
     title: string,
@@ -524,13 +703,13 @@ export function IntegrationsSection() {
       )}
 
       {existing && (
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-1.5 text-xs">
+        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium text-slate-700">Inbound Two-Way Sync Webhook URL</span>
             <button
               type="button"
               onClick={() => void copyText('Inbound webhook URL', existing.inbound_webhook_url)}
-              className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-slate-900"
+              className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
             >
               <Copy className="h-3 w-3" aria-hidden="true" />
               <span>Copy URL</span>
@@ -543,6 +722,43 @@ export function IntegrationsSection() {
             Signing secret prefix: {existing.webhook_secret_prefix ?? 'Configured'} · Last synced:{' '}
             {formatDateTime(existing.last_sync_at)}
           </p>
+          {existing.last_error && (
+            <p className="rounded border border-red-200 bg-red-50 px-2.5 py-1.5 text-red-800">
+              Last sync error: {existing.last_error}
+            </p>
+          )}
+          <details className="pt-1">
+            <summary className="cursor-pointer font-medium text-slate-700 hover:text-slate-900">
+              Two-way status mapping ({Object.keys(existing.outbound_status_map).length} outbound ·{' '}
+              {Object.keys(existing.inbound_status_map).length} inbound)
+            </summary>
+            <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2 border-t border-slate-200 pt-2 font-mono text-[11px] text-slate-700">
+              <div>
+                <p className="font-sans font-semibold text-slate-800 mb-1">
+                  Kavach → {provider === 'jira' ? 'Jira' : 'ServiceNow'}
+                </p>
+                <ul className="space-y-0.5">
+                  {Object.entries(existing.outbound_status_map).map(([k, v]) => (
+                    <li key={k}>
+                      {k} → <span className="text-slate-900">{v}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <p className="font-sans font-semibold text-slate-800 mb-1">
+                  {provider === 'jira' ? 'Jira' : 'ServiceNow'} → Kavach
+                </p>
+                <ul className="space-y-0.5">
+                  {Object.entries(existing.inbound_status_map).map(([k, v]) => (
+                    <li key={k}>
+                      {k} → <span className="text-slate-900">{v}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </details>
         </div>
       )}
 
@@ -775,9 +991,16 @@ export function IntegrationsSection() {
             [
               { id: 'ticketing', label: 'Jira & ServiceNow', count: ticketingIntegrations.length },
               {
+                id: 'notifications',
+                label: 'Slack & Notifications',
+                count:
+                  (notificationChannel.slack_enabled ? 1 : 0) +
+                  (notificationChannel.email_enabled ? 1 : 0),
+              },
+              {
                 id: 'api-keys',
                 label: 'Automation API Keys',
-                count: apiKeys.filter((k) => k.is_active).length,
+                count: apiKeys.filter((k) => getApiKeyStatusLabel(k) === 'Active').length,
               },
               { id: 'webhooks', label: 'Outbound Webhooks', count: outboundWebhooks.length },
             ] as const
@@ -788,7 +1011,7 @@ export function IntegrationsSection() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`border-b-2 pb-3 text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`border-b-2 pb-3 text-sm font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
                   active
                     ? 'border-slate-900 text-slate-900'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -1005,24 +1228,33 @@ export function IntegrationsSection() {
                           {key.last_used_ip && <p className="text-slate-500">{key.last_used_ip}</p>}
                         </td>
                         <td className="px-4 py-3 align-top font-mono tabular-nums">
-                          <p
-                            className={`font-semibold ${
-                              key.is_active ? 'text-emerald-700' : 'text-red-700'
-                            }`}
-                          >
-                            {key.is_active ? 'Active' : 'Revoked'}
-                          </p>
+                          {(() => {
+                            const statusLabel = getApiKeyStatusLabel(key);
+                            return (
+                              <p
+                                className={`font-semibold ${
+                                  statusLabel === 'Active'
+                                    ? 'text-emerald-700'
+                                    : statusLabel === 'Expired'
+                                      ? 'text-amber-700'
+                                      : 'text-red-700'
+                                }`}
+                              >
+                                {statusLabel}
+                              </p>
+                            );
+                          })()}
                           <p className="text-slate-500">
                             {key.expires_at ? `Expires ${formatDateTime(key.expires_at)}` : 'No expiry'}
                           </p>
                         </td>
                         <td className="px-4 py-3 align-top text-right">
-                          {canManage && key.is_active && (
+                          {canManage && getApiKeyStatusLabel(key) === 'Active' && (
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleRevokeKey(key.id)}
-                              className="inline-flex min-h-8 items-center rounded-md border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+                              className="inline-flex min-h-8 items-center rounded-md border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60 whitespace-nowrap shrink-0"
                             >
                               Revoke
                             </button>
@@ -1034,6 +1266,467 @@ export function IntegrationsSection() {
                 </table>
               </div>
             )}
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: SLACK & EMAIL NOTIFICATIONS */}
+      {activeTab === 'notifications' && (
+        <div className="space-y-6">
+          {/* Organization Slack & Email Channel (Admin) */}
+          <section
+            aria-labelledby="org-slack-channel-heading"
+            className="rounded-lg border border-slate-200 bg-white p-6 space-y-5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Bell className="h-4 w-4 text-slate-700" aria-hidden="true" />
+                  <h2
+                    id="org-slack-channel-heading"
+                    className="text-base font-semibold text-slate-900"
+                  >
+                    Organization Slack &amp; Email Channel
+                  </h2>
+                </div>
+                <p className="mt-1 text-xs text-slate-600">
+                  Slack incoming webhook URL:{' '}
+                  <span className="font-mono text-slate-800">
+                    {notificationChannel.slack_webhook_configured
+                      ? notificationChannel.slack_webhook_masked ?? 'Encrypted at rest'
+                      : 'Not configured'}
+                  </span>
+                  {notificationChannel.slack_channel_label
+                    ? ` · Channel ${notificationChannel.slack_channel_label}`
+                    : ''}
+                </p>
+              </div>
+              {canManage && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleTestSlack()}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap shrink-0"
+                >
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Send Test Slack</span>
+                </button>
+              )}
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSaveChannel(e)}
+              className="space-y-4 border-t border-slate-200 pt-4"
+            >
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="org-slack-webhook"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Slack Incoming Webhook URL (write-only · encrypted at rest)
+                  </label>
+                  <input
+                    id="org-slack-webhook"
+                    type="password"
+                    autoComplete="new-password"
+                    disabled={!canManage}
+                    value={channelDraft.slack_webhook_url ?? ''}
+                    onChange={(e) =>
+                      setChannelDraft({ ...channelDraft, slack_webhook_url: e.target.value })
+                    }
+                    placeholder={
+                      notificationChannel.slack_webhook_configured
+                        ? '•••••••• (stored encrypted — enter only to replace)'
+                        : 'https://hooks.slack.com/services/...'
+                    }
+                    className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="org-slack-label"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Slack Channel Label
+                  </label>
+                  <input
+                    id="org-slack-label"
+                    type="text"
+                    disabled={!canManage}
+                    value={channelDraft.slack_channel_label ?? ''}
+                    onChange={(e) =>
+                      setChannelDraft({ ...channelDraft, slack_channel_label: e.target.value })
+                    }
+                    placeholder="#secops-alerts"
+                    className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 text-xs text-slate-700">
+                <label className="flex items-center gap-2 rounded border border-slate-200 px-3 py-2">
+                  <input
+                    type="checkbox"
+                    disabled={!canManage}
+                    checked={channelDraft.slack_enabled}
+                    onChange={(e) =>
+                      setChannelDraft({ ...channelDraft, slack_enabled: e.target.checked })
+                    }
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span className="font-medium text-slate-900">Enable Slack delivery</span>
+                </label>
+                <label className="flex items-center gap-2 rounded border border-slate-200 px-3 py-2">
+                  <input
+                    type="checkbox"
+                    disabled={!canManage}
+                    checked={channelDraft.email_enabled}
+                    onChange={(e) =>
+                      setChannelDraft({ ...channelDraft, email_enabled: e.target.checked })
+                    }
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span className="font-medium text-slate-900">Enable Email delivery</span>
+                </label>
+                <label className="flex items-center gap-2 rounded border border-slate-200 px-3 py-2">
+                  <input
+                    type="checkbox"
+                    disabled={!canManage}
+                    checked={channelDraft.in_app_enabled}
+                    onChange={(e) =>
+                      setChannelDraft({ ...channelDraft, in_app_enabled: e.target.checked })
+                    }
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span className="font-medium text-slate-900">Enable In-App inbox</span>
+                </label>
+              </div>
+
+              <div>
+                <span className="block text-xs font-medium text-slate-700 mb-2">
+                  Organization Event Triggers
+                </span>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs text-slate-700">
+                  <label className="flex items-center gap-2 rounded border border-slate-200 px-3 py-2">
+                    <input
+                      type="checkbox"
+                      disabled={!canManage}
+                      checked={channelDraft.notify_on_assignment}
+                      onChange={(e) =>
+                        setChannelDraft({
+                          ...channelDraft,
+                          notify_on_assignment: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    <span>Finding assigned</span>
+                  </label>
+                  <label className="flex items-center gap-2 rounded border border-slate-200 px-3 py-2">
+                    <input
+                      type="checkbox"
+                      disabled={!canManage}
+                      checked={channelDraft.notify_on_sla_approaching}
+                      onChange={(e) =>
+                        setChannelDraft({
+                          ...channelDraft,
+                          notify_on_sla_approaching: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    <span>Approaching SLA</span>
+                  </label>
+                  <label className="flex items-center gap-2 rounded border border-slate-200 px-3 py-2">
+                    <input
+                      type="checkbox"
+                      disabled={!canManage}
+                      checked={channelDraft.notify_on_sla_breach}
+                      onChange={(e) =>
+                        setChannelDraft({
+                          ...channelDraft,
+                          notify_on_sla_breach: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    <span>SLA breach</span>
+                  </label>
+                  <label className="flex items-center gap-2 rounded border border-slate-200 px-3 py-2">
+                    <input
+                      type="checkbox"
+                      disabled={!canManage}
+                      checked={channelDraft.notify_on_exception_expiry}
+                      onChange={(e) =>
+                        setChannelDraft({
+                          ...channelDraft,
+                          notify_on_exception_expiry: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    <span>Exception expiry</span>
+                  </label>
+                </div>
+              </div>
+
+              {notificationChannel.slack_webhook_configured && canManage && (
+                <label className="inline-flex items-center gap-2 text-xs text-red-700">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(channelDraft.clear_slack_webhook)}
+                    onChange={(e) =>
+                      setChannelDraft({
+                        ...channelDraft,
+                        clear_slack_webhook: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>Clear stored Slack webhook URL</span>
+                </label>
+              )}
+
+              {canManage && (
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isBusy}
+                    className="inline-flex min-h-10 items-center rounded-md bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+                  >
+                    Save Organization Channel
+                  </button>
+                </div>
+              )}
+            </form>
+          </section>
+
+          {/* Personal Slack & Email Notification Preferences (Per-User) */}
+          <section
+            aria-labelledby="my-slack-email-prefs-heading"
+            className="rounded-lg border border-slate-200 bg-white p-6 space-y-5"
+          >
+            <div>
+              <h2
+                id="my-slack-email-prefs-heading"
+                className="text-base font-semibold text-slate-900"
+              >
+                My Personal Slack &amp; Email Preferences
+              </h2>
+              <p className="mt-1 text-xs text-slate-600">
+                Per-user notification controls for{' '}
+                <span className="font-mono text-slate-800">{user?.email ?? 'your account'}</span>.
+                Every user can customize their own Slack handle, direct mentions, email frequency,
+                and quiet hours.
+              </p>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSaveUserPrefs(e)}
+              className="space-y-4 border-t border-slate-200 pt-4"
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs text-slate-700">
+                <label className="flex items-start gap-2.5 rounded-md border border-slate-200 p-3">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(prefsDraft.email_enabled)}
+                    onChange={(e) =>
+                      setPrefsDraft({ ...prefsDraft, email_enabled: e.target.checked })
+                    }
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>
+                    <span className="font-semibold text-slate-900">Email Alerts</span>
+                    <span className="block text-slate-500">
+                      Deliver remediation updates to your inbox
+                    </span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2.5 rounded-md border border-slate-200 p-3">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(prefsDraft.slack_enabled)}
+                    onChange={(e) =>
+                      setPrefsDraft({ ...prefsDraft, slack_enabled: e.target.checked })
+                    }
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>
+                    <span className="font-semibold text-slate-900">Slack Channel Alerts</span>
+                    <span className="block text-slate-500">
+                      Include your handle in Slack channel dispatches
+                    </span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2.5 rounded-md border border-slate-200 p-3">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(prefsDraft.slack_dm_enabled)}
+                    onChange={(e) =>
+                      setPrefsDraft({ ...prefsDraft, slack_dm_enabled: e.target.checked })
+                    }
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>
+                    <span className="font-semibold text-slate-900">Slack Direct Mention / DM</span>
+                    <span className="block text-slate-500">
+                      Mention directly on personal assignments &amp; SLA alerts
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label
+                    htmlFor="int-pref-slack-handle"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Slack Handle / Member ID
+                  </label>
+                  <input
+                    id="int-pref-slack-handle"
+                    type="text"
+                    value={prefsDraft.slack_handle ?? ''}
+                    onChange={(e) =>
+                      setPrefsDraft({ ...prefsDraft, slack_handle: e.target.value })
+                    }
+                    placeholder="@sec-engineer or U012345"
+                    className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="int-pref-digest"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Email Digest Frequency
+                  </label>
+                  <select
+                    id="int-pref-digest"
+                    value={prefsDraft.digest_frequency ?? 'realtime'}
+                    onChange={(e) =>
+                      setPrefsDraft({
+                        ...prefsDraft,
+                        digest_frequency: e.target.value as DigestFrequency,
+                      })
+                    }
+                    className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    <option value="realtime">Realtime</option>
+                    <option value="daily">Daily Digest</option>
+                    <option value="weekly">Weekly Digest</option>
+                    <option value="off">Off</option>
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="int-pref-quiet-start"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Quiet Hours Start (HH:MM)
+                  </label>
+                  <input
+                    id="int-pref-quiet-start"
+                    type="text"
+                    value={prefsDraft.quiet_hours_start ?? ''}
+                    onChange={(e) =>
+                      setPrefsDraft({ ...prefsDraft, quiet_hours_start: e.target.value })
+                    }
+                    placeholder="22:00"
+                    className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="int-pref-quiet-end"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Quiet Hours End (HH:MM)
+                  </label>
+                  <input
+                    id="int-pref-quiet-end"
+                    type="text"
+                    value={prefsDraft.quiet_hours_end ?? ''}
+                    onChange={(e) =>
+                      setPrefsDraft({ ...prefsDraft, quiet_hours_end: e.target.value })
+                    }
+                    placeholder="07:00"
+                    className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs text-slate-700">
+                <label className="flex items-center gap-2 rounded border border-slate-200 px-3 py-2">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(prefsDraft.remediation_assigned_enabled)}
+                    onChange={(e) =>
+                      setPrefsDraft({
+                        ...prefsDraft,
+                        remediation_assigned_enabled: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>Assigned to me</span>
+                </label>
+                <label className="flex items-center gap-2 rounded border border-slate-200 px-3 py-2">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(prefsDraft.critical_findings_enabled)}
+                    onChange={(e) =>
+                      setPrefsDraft({
+                        ...prefsDraft,
+                        critical_findings_enabled: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>Critical findings</span>
+                </label>
+                <label className="flex items-center gap-2 rounded border border-slate-200 px-3 py-2">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(prefsDraft.high_findings_enabled)}
+                    onChange={(e) =>
+                      setPrefsDraft({
+                        ...prefsDraft,
+                        high_findings_enabled: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>High findings</span>
+                </label>
+                <label className="flex items-center gap-2 rounded border border-slate-200 px-3 py-2">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(prefsDraft.scan_completed_enabled)}
+                    onChange={(e) =>
+                      setPrefsDraft({
+                        ...prefsDraft,
+                        scan_completed_enabled: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>Scan completions</span>
+                </label>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={isBusy}
+                  className="inline-flex min-h-10 items-center rounded-md bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+                >
+                  Save My Notification Preferences
+                </button>
+              </div>
+            </form>
           </section>
         </div>
       )}
@@ -1050,9 +1743,13 @@ export function IntegrationsSection() {
                 Webhook Signing Secret for &ldquo;{revealedHookSecret.name}&rdquo;
               </p>
               <p>
-                Verify deliveries using <code className="font-mono">X-Kavach-Signature: sha256=&lt;hmac&gt;</code>{' '}
-                computed over <code className="font-mono">&lt;timestamp&gt;.&lt;raw_body&gt;</code>.
-                Stored encrypted at rest and never shown again.
+                Verify deliveries using{' '}
+                <code className="font-mono">X-Kavach-Signature: sha256=&lt;hmac&gt;</code> computed
+                over{' '}
+                <code className="font-mono">&lt;timestamp&gt;.&lt;delivery_id&gt;.&lt;raw_body&gt;</code>{' '}
+                using the <code className="font-mono">X-Kavach-Timestamp</code> and{' '}
+                <code className="font-mono">X-Kavach-Delivery</code> headers. Stored encrypted at
+                rest and never shown again.
               </p>
               <div className="flex items-center justify-between gap-2 rounded border border-amber-200 bg-white px-3 py-2 font-mono text-sm text-slate-900">
                 <span className="break-all select-all">{revealedHookSecret.secret}</span>
@@ -1248,8 +1945,8 @@ export function IntegrationsSection() {
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => void deleteOutboundWebhook(wh.id)}
-                            className="inline-flex min-h-9 items-center rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
+                            onClick={() => void handleDeleteWebhook(wh.id, wh.name)}
+                            className="inline-flex min-h-9 items-center rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60 whitespace-nowrap shrink-0"
                           >
                             Delete
                           </button>

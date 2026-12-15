@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -477,6 +478,19 @@ class AuditLog(UUIDPrimaryKeyMixin, Base):
         Index("ix_audit_logs_tenant_id", "tenant_id"),
         Index("ix_audit_logs_tenant_created", "tenant_id", "created_at"),
         Index("ix_audit_logs_action", "tenant_id", "action"),
+        Index(
+            "ix_audit_logs_tenant_created_id_desc",
+            "tenant_id",
+            text("created_at DESC"),
+            text("id DESC"),
+        ),
+        Index(
+            "ix_audit_logs_tenant_action_created_id_desc",
+            "tenant_id",
+            "action",
+            text("created_at DESC"),
+            text("id DESC"),
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(

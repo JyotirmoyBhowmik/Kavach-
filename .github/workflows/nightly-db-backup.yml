@@ -1,0 +1,103 @@
+name: Nightly Encrypted Database Backup & Weekly Restore Drill
+
+on:
+  schedule:
+    # Nightly logical backup at 03:15 UTC
+    - cron: "15 3 * * *"
+    # Weekly automated restore verification drill every Sunday at 04:30 UTC
+    - cron: "30 4 * * 0"
+  workflow_dispatch:
+    inputs:
+      run_restore_drill:
+        description: "Also run automated decrypt + pg_restore verification drill"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+concurrency:
+  group: kavach-db-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  nightly-encrypted-backup:
+    name: Encrypted pg_dump to Private Storage (R2/S3)
+    runs-on: ubuntu-latest
+    if: github.event.schedule != '30 4 * * 0'
+    environment: backup-writer
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 16 client, age encryption, and AWS CLI
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-16 age awscli coreutils
+
+      - name: Run encrypted logical pg_dump and upload to private bucket
+        env:
+          PROD_BACKUP_DATABASE_URL: ${{ secrets.PROD_BACKUP_DATABASE_URL }}
+          BACKUP_AGE_PUBLIC_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.BACKUP_S3_REGION || 'auto' }}
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          BACKUP_RETENTION_DAYS: "30"
+        run: |
+          chmod +x scripts/backup_and_restore.sh
+          ./scripts/backup_and_restore.sh backup
+
+      - name: Scrub temporary backup workspace
+        if: always()
+        run: rm -rf /tmp/kavach-backup-*
+
+  weekly-restore-drill:
+    name: Automated Decrypt & pg_restore Verification Drill
+    runs-on: ubuntu-latest
+    if: github.event.schedule == '30 4 * * 0' || inputs.run_restore_drill == 'true'
+    environment: backup-restore-drill
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: restore_verifier
+          POSTGRES_PASSWORD: ephemeral-drill-password
+          POSTGRES_DB: kavach_restore_drill
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 16 client, age, and AWS CLI
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-16 age awscli coreutils
+
+      - name: Download latest encrypted backup, decrypt, restore, and verify RLS & schema
+        env:
+          BACKUP_AGE_PRIVATE_KEY: ${{ secrets.BACKUP_AGE_PRIVATE_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.BACKUP_S3_REGION || 'auto' }}
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          RESTORE_DATABASE_URL: "postgresql://restore_verifier:ephemeral-drill-password@127.0.0.1:5432/kavach_restore_drill"
+        run: |
+          chmod +x scripts/backup_and_restore.sh
+          ./scripts/backup_and_restore.sh verify-latest
+
+      - name: Scrub temporary restore artifacts and key material
+        if: always()
+        run: rm -rf /tmp/kavach-restore-*

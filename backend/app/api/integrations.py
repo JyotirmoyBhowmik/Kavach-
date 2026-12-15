@@ -117,6 +117,7 @@ async def upsert_ticketing_integration(
     provider: TicketingProvider,
     payload: TicketingIntegrationUpsertRequest,
     request: Request,
+    response: Response,
     principal: Principal = Depends(require_scope("integrations:write")),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: TicketingIntegrationService = Depends(get_ticketing_service),
@@ -130,6 +131,8 @@ async def upsert_ticketing_integration(
             ip_address=client_ip,
         )
         await session.commit()
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
         return result
     except Exception:
         await session.commit()
@@ -236,6 +239,7 @@ async def list_api_keys(
 async def create_api_key(
     payload: ApiKeyCreateRequest,
     request: Request,
+    response: Response,
     principal: Principal = Depends(require_scope("integrations:write")),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: ApiKeyService = Depends(get_api_key_service),
@@ -248,6 +252,8 @@ async def create_api_key(
             ip_address=client_ip,
         )
         await session.commit()
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
         return result
     except Exception:
         await session.commit()
@@ -315,6 +321,7 @@ async def list_outbound_webhooks(
 async def create_outbound_webhook(
     payload: OutboundWebhookCreateRequest,
     request: Request,
+    response: Response,
     principal: Principal = Depends(require_scope("integrations:write")),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: OutboundWebhookService = Depends(get_outbound_webhook_service),
@@ -327,6 +334,8 @@ async def create_outbound_webhook(
             ip_address=client_ip,
         )
         await session.commit()
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
         return result
     except Exception:
         await session.commit()
@@ -343,6 +352,7 @@ async def update_outbound_webhook(
     webhook_id: UUID,
     payload: OutboundWebhookUpdateRequest,
     request: Request,
+    response: Response,
     principal: Principal = Depends(require_scope("integrations:write")),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: OutboundWebhookService = Depends(get_outbound_webhook_service),
@@ -356,6 +366,8 @@ async def update_outbound_webhook(
             ip_address=client_ip,
         )
         await session.commit()
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
         return result
     except Exception:
         await session.commit()

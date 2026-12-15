@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import hmac
+import secrets
+from urllib.parse import urlparse
+
 from fastapi import APIRouter, Body, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -7,7 +11,7 @@ from app.core.config import Settings, get_settings
 from app.core.database import get_auth_db_session, get_tenant_db_session
 from app.core.errors import AuthorizationError, ErrorEnvelope
 from app.core.etag import apply_etag_or_304
-from app.core.rate_limit import rate_limit_auth, rate_limit_tenant
+from app.core.rate_limit import extract_client_ip, rate_limit_auth, rate_limit_tenant
 from app.core.security import Principal, get_current_principal
 from app.models.mobile import ClientType
 from app.repositories.audit_repository import AuditRepository
@@ -137,42 +141,108 @@ def _resolve_client_context(
 
 
 def _set_refresh_cookie(response: Response, raw_token: str, settings: Settings) -> None:
-    """Set a host-only (domain=None), HttpOnly, Secure, SameSite=Lax refresh cookie scoped to auth routes."""
+    """Set a host-only HttpOnly refresh cookie and a companion double-submit CSRF cookie."""
+    max_age = settings.refresh_token_expire_days * 24 * 60 * 60
     response.set_cookie(
         key=settings.refresh_cookie_name,
         value=raw_token,
-        max_age=settings.refresh_token_expire_days * 24 * 60 * 60,
+        max_age=max_age,
         httponly=True,
         secure=settings.refresh_cookie_secure,
         samesite=settings.refresh_cookie_samesite,
         path=settings.refresh_cookie_path,
         domain=None,
     )
-
-
-def _clear_refresh_cookie(response: Response, settings: Settings) -> None:
-    """Clear the host-only auth-scoped refresh cookie."""
-    response.delete_cookie(
-        key=settings.refresh_cookie_name,
-        httponly=True,
+    response.set_cookie(
+        key=settings.csrf_cookie_name,
+        value=secrets.token_urlsafe(32),
+        max_age=max_age,
+        httponly=False,
         secure=settings.refresh_cookie_secure,
         samesite=settings.refresh_cookie_samesite,
-        path=settings.refresh_cookie_path,
+        path="/",
         domain=None,
     )
+
+
+def _cookie_delete_specs(settings: Settings) -> list[dict[str, object]]:
+    return [
+        {
+            "key": settings.refresh_cookie_name,
+            "httponly": True,
+            "secure": settings.refresh_cookie_secure,
+            "samesite": settings.refresh_cookie_samesite,
+            "path": settings.refresh_cookie_path,
+            "domain": None,
+        },
+        {
+            "key": settings.csrf_cookie_name,
+            "httponly": False,
+            "secure": settings.refresh_cookie_secure,
+            "samesite": settings.refresh_cookie_samesite,
+            "path": "/",
+            "domain": None,
+        },
+    ]
+
+
+def _clear_refresh_cookie(
+    response: Response,
+    settings: Settings,
+    request: Request | None = None,
+) -> None:
+    """Clear both the HttpOnly refresh cookie and companion CSRF cookie (including on error responses)."""
+    specs = _cookie_delete_specs(settings)
+    for spec in specs:
+        response.delete_cookie(**spec)
+    if request is not None:
+        request.state.clear_cookies = specs
 
 
 def _verify_cookie_csrf(request: Request, settings: Settings) -> None:
-    """Verify Origin allowlist (or X-Requested-With when Origin is absent) on cookie-authenticated POST routes."""
+    """Enforce defense-in-depth CSRF protection on cookie-authenticated POST routes.
+
+    1. Validates Origin (or Referer origin if Origin is absent) strictly against CORS_ORIGINS.
+    2. When a double-submit CSRF cookie is present, requires matching X-CSRF-Token header
+       (constant-time comparison).
+    3. When neither Origin nor Referer is present, requires either valid double-submit
+       X-CSRF-Token or X-Requested-With: XMLHttpRequest (non-simple CORS preflight header).
+    """
+    allowed_origins = {o.strip().rstrip("/") for o in settings.cors_origins if o.strip()}
     origin = request.headers.get("origin")
+    referer = request.headers.get("referer")
+
+    origin_verified = False
     if origin is not None:
         normalized_origin = origin.strip().rstrip("/")
-        if normalized_origin in settings.cors_origins:
-            return
-        raise AuthorizationError("Cross-site cookie request rejected.")
+        if normalized_origin not in allowed_origins:
+            raise AuthorizationError("Cross-site cookie request rejected.")
+        origin_verified = True
+    elif referer is not None:
+        parsed_ref = urlparse(referer.strip())
+        if parsed_ref.scheme and parsed_ref.netloc:
+            ref_origin = f"{parsed_ref.scheme}://{parsed_ref.netloc}".rstrip("/")
+            if ref_origin not in allowed_origins:
+                raise AuthorizationError("Cross-site cookie request rejected.")
+            origin_verified = True
+        else:
+            raise AuthorizationError("Cross-site cookie request rejected.")
 
-    requested_with = request.headers.get("x-requested-with")
-    if requested_with == "XMLHttpRequest":
+    csrf_cookie = request.cookies.get(settings.csrf_cookie_name)
+    csrf_header = request.headers.get("x-csrf-token")
+    if csrf_cookie:
+        if csrf_header and hmac.compare_digest(csrf_cookie, csrf_header.strip()):
+            return
+        # Reject explicitly mismatched CSRF tokens even if Origin matched
+        if csrf_header is not None:
+            raise AuthorizationError("Invalid CSRF token.")
+        if origin_verified and request.headers.get("x-requested-with") == "XMLHttpRequest":
+            return
+        raise AuthorizationError("Missing required X-CSRF-Token header for cookie request.")
+
+    if origin_verified:
+        return
+    if request.headers.get("x-requested-with") == "XMLHttpRequest":
         return
     raise AuthorizationError("Cross-site cookie request rejected.")
 
@@ -435,7 +505,7 @@ async def refresh_token(
         client_type = ClientType.WEB
         app_version = _trim_header(request.headers.get("x-app-version"), max_length=40)
 
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     user_agent = _trim_header(request.headers.get("user-agent"), max_length=255)
     try:
         issued = await service.refresh_session(
@@ -449,7 +519,7 @@ async def refresh_token(
     except Exception:
         await session.commit()
         if not is_mobile_body:
-            _clear_refresh_cookie(response, settings)
+            _clear_refresh_cookie(response, settings, request=request)
         raise
 
     if issued.refresh_token and issued.client_type == ClientType.WEB:
@@ -461,6 +531,11 @@ async def refresh_token(
 @auth_v1_router.post(
     "/logout",
     response_model=LogoutResponse,
+    dependencies=[Depends(rate_limit_auth("logout"))],
+    responses={
+        403: {"model": ErrorEnvelope, "description": "CSRF verification failed on cookie logout"},
+        429: {"model": ErrorEnvelope, "description": "Rate limit exceeded"},
+    },
     summary="Revoke refresh token family, mark device session revoked, and clear httpOnly cookie for web",
 )
 async def logout(
@@ -479,11 +554,11 @@ async def logout(
         _verify_cookie_csrf(request, settings)
         raw_token = request.cookies.get(settings.refresh_cookie_name)
 
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     await service.logout(raw_refresh_token=raw_token, ip_address=client_ip)
     await session.commit()
     if not is_mobile_body:
-        _clear_refresh_cookie(response, settings)
+        _clear_refresh_cookie(response, settings, request=request)
     return LogoutResponse(revoked=True)
 
 

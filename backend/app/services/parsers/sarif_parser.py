@@ -4,6 +4,7 @@ import json
 import re
 from typing import Any
 
+from app.core.encoding import validate_json_depth
 from app.core.errors import KavachError
 from app.models.asset import AssetType
 from app.models.scan import ScannerType, Severity
@@ -45,6 +46,8 @@ class SarifScanParser(ScanParserPlugin):
                 message=f"Invalid SARIF JSON payload: {exc}",
                 status_code=422,
             ) from exc
+
+        validate_json_depth(payload, max_depth=32, max_nodes=150_000, error_code="MALFORMED_SARIF")
 
         if not isinstance(payload, dict) or not isinstance(payload.get("runs"), list):
             raise KavachError(
@@ -116,6 +119,12 @@ class SarifScanParser(ScanParserPlugin):
 
             for item in run_results:
                 record_idx += 1
+                if record_idx > 10_000:
+                    raise KavachError(
+                        code="MALFORMED_SARIF",
+                        message="SARIF report exceeds maximum allowed limit of 10,000 results per upload.",
+                        status_code=422,
+                    )
                 if not isinstance(item, dict):
                     result.errors.append(
                         ParserErrorEntry(

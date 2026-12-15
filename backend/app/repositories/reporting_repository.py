@@ -124,15 +124,23 @@ class ReportingRepository(TenantScopedRepository):
                     Vulnerability.kev_due_date,
                 )
                 .join(
+                    Asset,
+                    (Asset.tenant_id == Finding.tenant_id) & (Asset.id == Finding.asset_id),
+                )
+                .join(
                     Vulnerability,
                     (Vulnerability.tenant_id == Finding.tenant_id)
                     & (Vulnerability.id == Finding.vulnerability_id),
                 )
                 .where(
                     Finding.tenant_id == tid,
-                    Finding.asset_id.in_(asset_ids),
+                    Asset.deleted_at.is_(None),
+                    Asset.merged_into_asset_id.is_(None),
                 )
             )
+            if scoped_groups is not None:
+                finding_stmt = finding_stmt.where(Asset.owner_group_id.in_(scoped_groups))
+
             finding_rows = (await self._session.execute(finding_stmt)).all()
             finding_asset_map: dict[UUID, UUID] = {}
             for row in finding_rows:
@@ -161,27 +169,40 @@ class ReportingRepository(TenantScopedRepository):
                     )
                 )
 
-            finding_ids = list(finding_asset_map.keys())
-            if finding_ids:
-                src_stmt = select(
-                    FindingSource.finding_id,
-                    FindingSource.source,
-                    FindingSource.state,
-                ).where(
-                    FindingSource.tenant_id == tid,
-                    FindingSource.finding_id.in_(finding_ids),
+            if finding_asset_map:
+                src_stmt = (
+                    select(
+                        FindingSource.finding_id,
+                        Finding.asset_id,
+                        FindingSource.source,
+                        FindingSource.state,
+                    )
+                    .join(
+                        Finding,
+                        (Finding.tenant_id == FindingSource.tenant_id)
+                        & (Finding.id == FindingSource.finding_id),
+                    )
+                    .join(
+                        Asset,
+                        (Asset.tenant_id == Finding.tenant_id) & (Asset.id == Finding.asset_id),
+                    )
+                    .where(
+                        FindingSource.tenant_id == tid,
+                        Asset.deleted_at.is_(None),
+                        Asset.merged_into_asset_id.is_(None),
+                    )
                 )
-                for fid, source, state in (await self._session.execute(src_stmt)).all():
-                    aid = finding_asset_map.get(fid)
-                    if aid is not None:
-                        source_links.append(
-                            MetricSourceLinkRecord(
-                                finding_id=fid,
-                                asset_id=aid,
-                                source=source,
-                                state=state,
-                            )
+                if scoped_groups is not None:
+                    src_stmt = src_stmt.where(Asset.owner_group_id.in_(scoped_groups))
+                for fid, aid, source, state in (await self._session.execute(src_stmt)).all():
+                    source_links.append(
+                        MetricSourceLinkRecord(
+                            finding_id=fid,
+                            asset_id=aid,
+                            source=source,
+                            state=state,
                         )
+                    )
 
         alert_stmt = (
             select(ConnectorAlert.connector_id, func.count(ConnectorAlert.id))

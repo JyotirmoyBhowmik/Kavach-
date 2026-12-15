@@ -17,6 +17,20 @@ class DependencyCheck(BaseModel):
     detail: str | None = None
 
 
+class LivenessResponse(BaseModel):
+    """Zero-dependency process liveness probe for serverless runtime & uptime checks."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["ok"] = "ok"
+    service: str
+    version: str
+    release: str
+    environment: str
+    uptime_seconds: float = Field(ge=0.0)
+    timestamp: datetime
+
+
 class HealthResponse(BaseModel):
     """Fast health check response verifying PostgreSQL database connectivity."""
 
@@ -25,6 +39,7 @@ class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     service: str
     version: str
+    release: str | None = None
     environment: str
     database: DependencyCheck
     timestamp: datetime
@@ -37,6 +52,7 @@ class ReadinessResponse(BaseModel):
 
     status: Literal["ready", "degraded"]
     checks: dict[str, DependencyCheck]
+    release: str | None = None
     timestamp: datetime
 
 

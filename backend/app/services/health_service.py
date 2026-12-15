@@ -1,20 +1,25 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
 from app.core.config import Settings
 from app.core.errors import ServiceUnavailableError
+from app.core.observability import resolve_release_version
 from app.core.security import Principal, enforce_object_access
 from app.repositories.health_repository import HealthRepository, ProbeResult
 from app.schemas.health import (
     DependencyCheck,
     HealthResponse,
+    LivenessResponse,
     OrganizationStatusResponse,
     ReadinessResponse,
 )
+
+_PROCESS_STARTED_AT = time.monotonic()
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,11 +29,23 @@ class _OrganizationTarget:
 
 
 class HealthService:
-    """Application service orchestrating DB health checks, readiness, and tenant status probes."""
+    """Application service orchestrating liveness, DB health checks, readiness, and tenant status probes."""
 
     def __init__(self, *, repository: HealthRepository, settings: Settings) -> None:
         self._repository = repository
         self._settings = settings
+
+    def get_liveness(self) -> LivenessResponse:
+        """Zero-dependency liveness probe confirming the FastAPI worker process is responsive."""
+        return LivenessResponse(
+            status="ok",
+            service=self._settings.app_name,
+            version=self._settings.app_version,
+            release=resolve_release_version(self._settings),
+            environment=self._settings.app_env,
+            uptime_seconds=round(max(0.0, time.monotonic() - _PROCESS_STARTED_AT), 2),
+            timestamp=datetime.now(UTC),
+        )
 
     async def get_health(self) -> HealthResponse:
         """Verify PostgreSQL connectivity quickly; does not fail if Redis is briefly unreachable."""
@@ -43,6 +60,7 @@ class HealthService:
             status="ok",
             service=self._settings.app_name,
             version=self._settings.app_version,
+            release=resolve_release_version(self._settings),
             environment=self._settings.app_env,
             database=db_check,
             timestamp=datetime.now(UTC),
@@ -61,6 +79,7 @@ class HealthService:
         response = ReadinessResponse(
             status="ready" if all_ok else "degraded",
             checks=checks,
+            release=resolve_release_version(self._settings),
             timestamp=datetime.now(UTC),
         )
         if raise_on_degraded and not all_ok:

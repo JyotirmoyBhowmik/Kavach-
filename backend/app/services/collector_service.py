@@ -472,7 +472,10 @@ class CollectorService:
         credential_id = f"cred_{secrets.token_hex(8)}"
         api_key = f"kvc_key_{secrets.token_urlsafe(36)}"
         signing_secret = secrets.token_urlsafe(36)
-        encrypted_secret, key_id = self._encryption.encrypt_dict({"signing_secret": signing_secret})
+        encrypted_secret, key_id = self._encryption.encrypt_dict(
+            {"signing_secret": signing_secret},
+            tenant_id=str(collector.tenant_id),
+        )
         expires_at = now + timedelta(days=self._settings.collector_credential_ttl_days)
 
         # Consume one-time enrollment token atomically
@@ -563,7 +566,10 @@ class CollectorService:
         credential_id = f"cred_{secrets.token_hex(8)}"
         api_key = f"kvc_key_{secrets.token_urlsafe(36)}"
         signing_secret = secrets.token_urlsafe(36)
-        encrypted_secret, key_id = self._encryption.encrypt_dict({"signing_secret": signing_secret})
+        encrypted_secret, key_id = self._encryption.encrypt_dict(
+            {"signing_secret": signing_secret},
+            tenant_id=str(collector.tenant_id),
+        )
         expires_at = now + timedelta(days=self._settings.collector_credential_ttl_days)
 
         collector.credential_id = credential_id
@@ -1142,7 +1148,10 @@ class CollectorService:
                 code=ErrorCode.COLLECTOR_SIGNATURE_INVALID,
             )
 
-        secret_dict = self._encryption.decrypt_dict(matched_secret_encrypted)
+        secret_dict = self._encryption.decrypt_dict(
+            matched_secret_encrypted,
+            tenant_id=str(collector.tenant_id),
+        )
         signing_secret = str(secret_dict.get("signing_secret", ""))
         expected_sig = compute_collector_request_signature(
             signing_secret=signing_secret,
@@ -1183,10 +1192,23 @@ class CollectorService:
             return None
         return parts[1].strip() or None
 
-    @staticmethod
-    def _verify_optional_mtls(collector: Collector, client_cert_sha256: str | None) -> None:
+    def _verify_optional_mtls(
+        self,
+        collector: Collector,
+        client_cert_sha256: str | None,
+        proxy_auth_header: str | None = None,
+    ) -> None:
         if not collector.mtls_cert_sha256:
             return
+        if self._settings.trusted_mtls_proxy_secret is not None:
+            expected_proxy = self._settings.trusted_mtls_proxy_secret.get_secret_value().strip()
+            provided_proxy = (proxy_auth_header or "").strip()
+            if not expected_proxy or not hmac.compare_digest(expected_proxy, provided_proxy):
+                raise KavachError(
+                    code=ErrorCode.COLLECTOR_MTLS_REQUIRED,
+                    message="mTLS certificate header must originate from a verified TLS-terminating proxy.",
+                    status_code=403,
+                )
         provided = (client_cert_sha256 or "").strip().lower().replace(":", "")
         if not provided or not hmac.compare_digest(collector.mtls_cert_sha256, provided):
             raise KavachError(

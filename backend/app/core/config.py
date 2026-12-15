@@ -269,6 +269,7 @@ class Settings(BaseSettings):
     mfa_challenge_expire_minutes: int = Field(default=5, ge=1, le=15)
     refresh_token_expire_days: int = Field(default=7, ge=1, le=30)
     refresh_cookie_name: str = Field(default="kavach_refresh_token")
+    csrf_cookie_name: str = Field(default="kavach_csrf_token")
     refresh_cookie_secure: bool = Field(default=True)
     refresh_cookie_samesite: Literal["lax", "strict", "none"] = Field(default="lax")
     refresh_cookie_path: str = Field(default="/api/v1/auth")
@@ -279,6 +280,15 @@ class Settings(BaseSettings):
     auth_rate_limit_window_seconds: int = Field(default=60, ge=10, le=3600)
     tenant_api_rate_limit_requests: int = Field(default=120, ge=10, le=5000)
     tenant_api_rate_limit_window_seconds: int = Field(default=60, ge=10, le=3600)
+    ip_api_rate_limit_requests: int = Field(default=240, ge=10, le=10000)
+    ip_api_rate_limit_window_seconds: int = Field(default=60, ge=10, le=3600)
+
+    # HTTP hardening & reverse proxy trust controls
+    enable_api_docs: bool = Field(default=False)
+    trust_proxy_headers: bool = Field(default=False)
+    trusted_mtls_proxy_secret: SecretStr | None = Field(default=None)
+    max_request_body_bytes: int = Field(default=1 * 1024 * 1024, ge=4096, le=4_500_000)
+    max_upload_request_body_bytes: int = Field(default=4_500_000, ge=65536, le=4_500_000)
 
     # Pluggable OIDC (Keycloak / Auth0) & Authorization Code + PKCE (S256) settings
     auth_provider: Literal["local", "oidc"] = Field(default="local")
@@ -340,6 +350,13 @@ class Settings(BaseSettings):
     dashboard_cache_ttl_seconds: int = Field(default=120, ge=10, le=3600)
     report_export_ttl_hours: int = Field(default=168, ge=1, le=720)
 
+    # Observability & error tracking (Sentry Developer free tier: keep traces_sample_rate conservative)
+    sentry_dsn: SecretStr | None = Field(default=None)
+    sentry_environment: str | None = Field(default=None)
+    sentry_release: str | None = Field(default=None)
+    sentry_traces_sample_rate: float = Field(default=0.05, ge=0.0, le=1.0)
+    sentry_profiles_sample_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+
     @field_validator("database_url", "migration_database_url", mode="before")
     @classmethod
     def normalize_db_url(cls, value: object) -> object:
@@ -371,6 +388,8 @@ class Settings(BaseSettings):
         "aws_kavach_principal_arn",
         "smtp_host",
         "smtp_username",
+        "sentry_environment",
+        "sentry_release",
         mode="before",
     )
     @classmethod
@@ -402,6 +421,7 @@ class Settings(BaseSettings):
         "internal_job_secret",
         "nvd_api_key",
         "smtp_password",
+        "sentry_dsn",
         mode="before",
     )
     @classmethod

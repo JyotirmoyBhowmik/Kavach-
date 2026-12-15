@@ -80,19 +80,57 @@ def reset_auth_rate_limiter() -> None:
     _default_limiter = None
 
 
+def extract_client_ip(request: Request, settings: Settings | None = None) -> str:
+    """Extract client IP safely, honoring X-Forwarded-For only when TRUST_PROXY_HEADERS=true."""
+    cfg = settings or get_settings()
+    if cfg.trust_proxy_headers:
+        forwarded_for = request.headers.get("x-forwarded-for")
+        if forwarded_for:
+            candidate = forwarded_for.split(",", 1)[0].strip()
+            if candidate:
+                return candidate[:64]
+        real_ip = request.headers.get("x-real-ip")
+        if real_ip and real_ip.strip():
+            return real_ip.strip()[:64]
+    return request.client.host if request.client else "unknown"
+
+
 def rate_limit_auth(scope: str) -> Callable[..., object]:
-    """FastAPI dependency enforcing rate limits on unauthenticated auth endpoints."""
+    """FastAPI dependency enforcing per-IP rate limits on unauthenticated auth endpoints."""
 
     async def _limiter(
         request: Request,
         settings: Settings = Depends(get_settings),
         limiter: AuthRateLimiter = Depends(get_auth_rate_limiter),
     ) -> None:
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = extract_client_ip(request, settings)
         await limiter.check(
-            key=f"{scope}:{client_ip}",
+            key=f"ip:{scope}:{client_ip}",
             max_requests=settings.auth_rate_limit_requests,
             window_seconds=settings.auth_rate_limit_window_seconds,
+        )
+
+    return _limiter
+
+
+def rate_limit_ip(
+    scope: str,
+    *,
+    max_requests_override: int | None = None,
+    window_seconds_override: int | None = None,
+) -> Callable[..., object]:
+    """FastAPI dependency enforcing per-IP rate limits on machine/webhook/internal endpoints."""
+
+    async def _limiter(
+        request: Request,
+        settings: Settings = Depends(get_settings),
+        limiter: AuthRateLimiter = Depends(get_auth_rate_limiter),
+    ) -> None:
+        client_ip = extract_client_ip(request, settings)
+        await limiter.check(
+            key=f"ip:{scope}:{client_ip}",
+            max_requests=max_requests_override or settings.ip_api_rate_limit_requests,
+            window_seconds=window_seconds_override or settings.ip_api_rate_limit_window_seconds,
         )
 
     return _limiter
@@ -104,7 +142,12 @@ def rate_limit_tenant(
     max_requests_override: int | None = None,
     window_seconds_override: int | None = None,
 ) -> Callable[..., object]:
-    """FastAPI dependency enforcing tenant-isolated rate limits so Tenant A never starves Tenant B."""
+    """FastAPI dependency enforcing BOTH per-tenant and per-IP rate limits.
+
+    - The per-tenant bucket (tenant:{tenant_id}:{scope}) prevents a tenant from bypassing
+      its quota across multiple IPs while ensuring Tenant A never starves Tenant B.
+    - The per-IP bucket (ip:{scope}:{client_ip}) bounds abusive single-origin floods.
+    """
 
     async def _limiter(
         request: Request,
@@ -112,12 +155,19 @@ def rate_limit_tenant(
         settings: Settings = Depends(get_settings),
         limiter: AuthRateLimiter = Depends(get_auth_rate_limiter),
     ) -> None:
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = extract_client_ip(request, settings)
+        tenant_max = max_requests_override or settings.tenant_api_rate_limit_requests
+        tenant_window = window_seconds_override or settings.tenant_api_rate_limit_window_seconds
         await limiter.check(
-            key=f"{scope}:{client_ip}",
+            key=f"scope:{scope}",
             tenant_id=principal.tenant_id,
-            max_requests=max_requests_override or settings.tenant_api_rate_limit_requests,
-            window_seconds=window_seconds_override or settings.tenant_api_rate_limit_window_seconds,
+            max_requests=tenant_max,
+            window_seconds=tenant_window,
+        )
+        await limiter.check(
+            key=f"ip:{scope}:{client_ip}",
+            max_requests=max(tenant_max, settings.ip_api_rate_limit_requests),
+            window_seconds=settings.ip_api_rate_limit_window_seconds,
         )
 
     return _limiter

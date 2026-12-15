@@ -289,14 +289,19 @@ def register_exception_handlers(app: FastAPI) -> None:
     """Attach consistent structured error handlers to the FastAPI application."""
 
     @app.exception_handler(KavachError)
-    async def handle_kavach_error(_request: Request, exc: KavachError) -> JSONResponse:
-        return _build_error_response(
+    async def handle_kavach_error(request: Request, exc: KavachError) -> JSONResponse:
+        resp = _build_error_response(
             status_code=exc.status_code,
             code=exc.code,
             message=exc.message,
             details=exc.details,
             headers=exc.headers,
         )
+        clear_cookies = getattr(request.state, "clear_cookies", None)
+        if isinstance(clear_cookies, list):
+            for cookie_kwargs in clear_cookies:
+                resp.delete_cookie(**cookie_kwargs)
+        return resp
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(

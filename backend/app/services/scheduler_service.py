@@ -287,7 +287,13 @@ class SchedulerService:
         now: datetime | None = None,
     ) -> None:
         """Verify HMAC-SHA256 signature, timestamp skew window, and single-use replay nonce."""
-        secret = (self._settings.internal_job_secret or "").strip()
+        raw_secret = self._settings.internal_job_secret
+        if raw_secret is None:
+            secret = ""
+        elif hasattr(raw_secret, "get_secret_value"):
+            secret = raw_secret.get_secret_value().strip()
+        else:
+            secret = str(raw_secret).strip()
         if len(secret) < MIN_INTERNAL_JOB_SECRET_LENGTH:
             raise KavachError(
                 code=ErrorCode.INTERNAL_JOB_NOT_CONFIGURED,

@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 
+from app.core.encoding import sanitize_reference_urls
 from app.core.errors import KavachError
 from app.models.asset import AssetType, Environment
 from app.models.scan import ScannerType
@@ -29,7 +30,20 @@ class GenericCsvScanParser(ScanParserPlugin):
     scanner = ScannerType.CSV
 
     def parse(self, raw_bytes: bytes) -> ParseResult:
-        text = raw_bytes.decode("utf-8-sig")
+        try:
+            text = raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise KavachError(
+                code="INVALID_CSV_ENCODING",
+                message="CSV scan report must be valid UTF-8 encoded text.",
+                status_code=422,
+            ) from exc
+        if "\x00" in text:
+            raise KavachError(
+                code="MALFORMED_CSV_SCAN",
+                message="CSV scan report contains forbidden NUL bytes.",
+                status_code=422,
+            )
         reader = csv.DictReader(io.StringIO(text))
         if not reader.fieldnames:
             raise KavachError(
@@ -55,6 +69,12 @@ class GenericCsvScanParser(ScanParserPlugin):
         seen_assets: dict[str, ParsedAssetRef] = {}
 
         for row_num, raw_row in enumerate(reader, start=2):
+            if row_num - 1 > 10_000:
+                raise KavachError(
+                    code="CSV_ROW_LIMIT_EXCEEDED",
+                    message="CSV scan report exceeds maximum allowed limit of 10,000 rows.",
+                    status_code=422,
+                )
             row = {
                 (k.strip().lower() if k else ""): (v.strip() if isinstance(v, str) else "")
                 for k, v in raw_row.items()
@@ -137,7 +157,9 @@ class GenericCsvScanParser(ScanParserPlugin):
             seen_assets[asset_ref.name.lower()] = asset_ref
 
             refs_raw = row.get("references", "")
-            references = tuple(r.strip() for r in refs_raw.split(";") if r.strip())
+            references = sanitize_reference_urls(
+                [r.strip() for r in refs_raw.split(";") if r.strip()]
+            )
 
             result.findings.append(
                 ParsedFindingRecord(
