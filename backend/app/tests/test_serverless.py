@@ -144,3 +144,62 @@ async def test_jobs_mode_dispatcher_factory_and_inline_execution() -> None:
     assert outcome.mode == "inline"
     assert outcome.job_id == f"inline-{sample_id}"
     assert seen_calls == [(str(sample_id), b"hello")]
+
+
+def test_vercel_pyproject_configures_automatic_production_migration_script() -> None:
+    pyproject_text = (BACKEND_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "[tool.vercel.scripts]" in pyproject_text
+    assert 'build = "python scripts/vercel_migrate.py"' in pyproject_text
+
+
+def test_vercel_migrate_script_runs_only_in_production_and_prefers_unpooled_url() -> None:
+    import io
+    import types
+
+    script_path = BACKEND_ROOT / "scripts" / "vercel_migrate.py"
+    spec = importlib.util.spec_from_file_location("kavach_vercel_migrate", script_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    called_cmds: list[list[str]] = []
+
+    def _fake_runner(cmd: list[str], **_kwargs: Any) -> Any:
+        called_cmds.append(cmd)
+        return types.SimpleNamespace(returncode=0)
+
+    # Preview deploy must NOT run migrations against production DB
+    out = io.StringIO()
+    err = io.StringIO()
+    rc = mod.run_alembic_upgrade(
+        env={
+            "VERCEL_ENV": "preview",
+            "DATABASE_URL_UNPOOLED": "postgresql://owner:pass@ep.neon.tech/neondb?sslmode=require",
+        },
+        stdout=out,
+        stderr=err,
+        runner=_fake_runner,
+    )
+    assert rc == 0
+    assert called_cmds == []
+    assert "Skipping database migration" in out.getvalue()
+
+    # Production deploy runs alembic upgrade head using DATABASE_URL_UNPOOLED
+    out_prod = io.StringIO()
+    err_prod = io.StringIO()
+    rc_prod = mod.run_alembic_upgrade(
+        env={
+            "VERCEL_ENV": "production",
+            "DATABASE_URL": "postgresql://app:pass@ep-pooler.neon.tech/neondb?sslmode=require",
+            "DATABASE_URL_UNPOOLED": "postgresql://owner:pass@ep.neon.tech/neondb?sslmode=require",
+        },
+        stdout=out_prod,
+        stderr=err_prod,
+        runner=_fake_runner,
+    )
+    assert rc_prod == 0
+    assert len(called_cmds) == 1
+    assert called_cmds[0][-3:] == [str(BACKEND_ROOT / "alembic.ini"), "upgrade", "head"][-3:]
+    assert "DATABASE_URL_UNPOOLED" in out_prod.getvalue()
+    assert "owner:pass" not in out_prod.getvalue()
+

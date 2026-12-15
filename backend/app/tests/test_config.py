@@ -12,6 +12,7 @@ from app.core.config import (
     ConfigurationError,
     Settings,
     normalize_database_url,
+    normalize_redis_url,
     validate_production_env,
 )
 
@@ -91,6 +92,32 @@ ALEMBIC_ENV_PATH = BACKEND_ROOT / "alembic" / "env.py"
 )
 def test_normalize_database_url_conversions(raw_url: str, expected_url: str) -> None:
     assert normalize_database_url(raw_url) == expected_url
+
+
+@pytest.mark.parametrize(
+    ("raw_url", "expected_url"),
+    [
+        (
+            "redis://localhost:6379/0",
+            "redis://localhost:6379/0",
+        ),
+        (
+            "redis://default:token@calm-cat-12345.upstash.io:6379",
+            "rediss://default:token@calm-cat-12345.upstash.io:6379",
+        ),
+        (
+            '"rediss://default:token@calm-cat-12345.upstash.io:6379?ssl_cert_reqs=CERT_REQUIRED"',
+            "rediss://default:token@calm-cat-12345.upstash.io:6379?ssl_cert_reqs=required",
+        ),
+        (
+            "rediss://default:p@ss@calm-cat-12345.upstash.io:6379",
+            "rediss://default:p%40ss@calm-cat-12345.upstash.io:6379",
+        ),
+    ],
+)
+def test_normalize_redis_url_conversions(raw_url: str, expected_url: str) -> None:
+    assert normalize_redis_url(raw_url) == expected_url
+
 
 
 def test_settings_normalizes_database_url_without_requiring_celery() -> None:
@@ -258,6 +285,7 @@ def test_alembic_env_get_database_url_applies_same_normalization(
     )
 
     monkeypatch.delenv("MIGRATION_DATABASE_URL", raising=False)
+    monkeypatch.delenv("DATABASE_URL_UNPOOLED", raising=False)
     monkeypatch.setenv("DATABASE_URL", raw_neon_url)
     monkeypatch.setitem(sys.modules, "alembic", dummy_alembic)
 
@@ -269,7 +297,15 @@ def test_alembic_env_get_database_url_applies_same_normalization(
     assert module.get_database_url() == expected_url
     assert captured_offline_url["url"] == expected_url
 
-    # When MIGRATION_DATABASE_URL is set (owner role for DDL), alembic prefers it over DATABASE_URL
+    # Neon's Vercel integration sets DATABASE_URL_UNPOOLED; alembic prefers it over pooled DATABASE_URL
+    unpooled_raw = "postgresql://owner:pass@ep-unpooled.aws.neon.tech/neondb?sslmode=require"
+    monkeypatch.setenv("DATABASE_URL_UNPOOLED", unpooled_raw)
+    assert (
+        module.get_database_url()
+        == "postgresql+asyncpg://owner:pass@ep-unpooled.aws.neon.tech/neondb?ssl=require"
+    )
+
+    # When MIGRATION_DATABASE_URL is set (owner role for DDL), alembic prefers it over everything else
     migration_raw = "postgresql://owner:pass@ep-direct.aws.neon.tech/neondb?sslmode=require"
     monkeypatch.setenv("MIGRATION_DATABASE_URL", migration_raw)
     assert (

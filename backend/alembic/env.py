@@ -22,13 +22,11 @@ target_metadata = Base.metadata
 
 
 def get_database_url() -> str:
-    """Resolve and normalize the migration URL (preferring MIGRATION_DATABASE_URL owner role)."""
-    migration_url = os.environ.get("MIGRATION_DATABASE_URL")
-    if migration_url and migration_url.strip():
-        return normalize_database_url(migration_url)
-    raw_url = os.environ.get("DATABASE_URL")
-    if raw_url and raw_url.strip():
-        return normalize_database_url(raw_url)
+    """Resolve and normalize the migration URL (preferring owner/unpooled Neon URLs)."""
+    for env_var in ("MIGRATION_DATABASE_URL", "DATABASE_URL_UNPOOLED", "DATABASE_URL"):
+        candidate = os.environ.get(env_var)
+        if candidate and candidate.strip():
+            return normalize_database_url(candidate)
     settings = get_settings()
     if settings.migration_database_url:
         return normalize_database_url(settings.migration_database_url)
@@ -65,12 +63,15 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_async_migrations() -> None:
     configuration = config.get_section(config.config_ini_section, {})
-    configuration["sqlalchemy.url"] = get_database_url()
+    url = get_database_url()
+    configuration["sqlalchemy.url"] = url
 
+    connect_args = {"statement_cache_size": 0} if url.startswith("postgresql+asyncpg://") else {}
     connectable = async_engine_from_config(
         configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
 
     async with connectable.connect() as connection:

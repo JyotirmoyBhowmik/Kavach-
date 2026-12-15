@@ -106,6 +106,50 @@ def normalize_database_url(url: str) -> str:
     return urlunsplit((scheme, netloc, parsed.path, new_query, parsed.fragment))
 
 
+def normalize_redis_url(url: str) -> str:
+    """Normalize Redis/Upstash URIs for redis.asyncio.
+
+    - Strips surrounding whitespace and accidental quotes.
+    - Automatically upgrades ``redis://`` to ``rediss://`` for ``*.upstash.io`` hosts.
+    - Normalizes Celery-style ``ssl_cert_reqs=CERT_REQUIRED`` values to ``redis-py``'s
+      expected lowercase values (``required``, ``optional``, ``none``).
+    - Escapes stray unencoded ``@`` in credentials via ``_normalize_netloc``.
+    """
+    cleaned = url.strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ("'", '"'):
+        cleaned = cleaned[1:-1].strip()
+    if not cleaned:
+        return cleaned
+
+    parsed = urlsplit(cleaned)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("redis", "rediss", "unix"):
+        return cleaned
+
+    hostname = (parsed.hostname or "").lower()
+    if scheme == "redis" and hostname.endswith(".upstash.io"):
+        scheme = "rediss"
+
+    netloc = _normalize_netloc(parsed.netloc)
+    raw_params = parse_qsl(parsed.query, keep_blank_values=True)
+    cert_map = {
+        "cert_required": "required",
+        "cert_optional": "optional",
+        "cert_none": "none",
+    }
+    normalized_params: list[tuple[str, str]] = []
+    for key, value in raw_params:
+        if key.lower() == "ssl_cert_reqs":
+            mapped = cert_map.get(value.strip().lower(), value.strip())
+            normalized_params.append(("ssl_cert_reqs", mapped))
+        else:
+            normalized_params.append((key, value))
+
+    new_query = urlencode(normalized_params)
+    return urlunsplit((scheme, netloc, parsed.path, new_query, parsed.fragment))
+
+
+
 def _format_config_error(missing: list[str], invalid: list[str], *, env_name: str) -> str:
     lines = [f"Kavach {env_name} configuration validation failed:"]
     if missing:
@@ -390,9 +434,16 @@ class Settings(BaseSettings):
             return value.strip().rstrip("/")
         return value
 
+    @field_validator("redis_url", mode="before")
+    @classmethod
+    def normalize_redis_setting(cls, value: object) -> object:
+        if isinstance(value, str):
+            normalized = normalize_redis_url(value)
+            return normalized or None
+        return value
+
     @field_validator(
         "migration_database_url",
-        "redis_url",
         "celery_broker_url",
         "celery_result_backend",
         "oidc_issuer_url",

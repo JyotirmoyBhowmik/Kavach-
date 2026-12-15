@@ -4,7 +4,7 @@ import logging
 
 from redis.asyncio import Redis
 
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, get_settings, normalize_redis_url
 
 logger = logging.getLogger("kavach.redis")
 
@@ -31,10 +31,12 @@ def get_redis_client(settings: Settings | None = None) -> Redis | None:
 
     try:
         _redis_client = Redis.from_url(
-            cfg.redis_url,
+            normalize_redis_url(cfg.redis_url),
             decode_responses=True,
             socket_connect_timeout=cfg.readiness_timeout_seconds,
             socket_timeout=cfg.readiness_timeout_seconds,
+            socket_keepalive=True,
+            health_check_interval=30,
             retry_on_timeout=False,
         )
     except Exception:

@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Run Alembic migrations automatically during Vercel production builds.
+
+Invoked by ``[tool.vercel.scripts]`` in ``backend/pyproject.toml`` after Vercel
+installs Python dependencies and before the FastAPI function is packaged.
+
+Safety guarantees:
+- Only runs when ``VERCEL_ENV=production`` (or ``--force`` / ``ALLOW_PREVIEW_MIGRATIONS=true``),
+  so Vercel preview deployments never mutate the production Neon database.
+- Resolves the migration connection string in order:
+  ``MIGRATION_DATABASE_URL`` -> ``DATABASE_URL_UNPOOLED`` -> ``DATABASE_URL``.
+- Never prints database URLs or credentials to build logs.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import os
+import subprocess
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import TextIO
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+ALEMBIC_INI = BACKEND_DIR / "alembic.ini"
+MIGRATION_ENV_ORDER: tuple[str, ...] = (
+    "MIGRATION_DATABASE_URL",
+    "DATABASE_URL_UNPOOLED",
+    "DATABASE_URL",
+)
+
+
+def select_migration_env_var(env: Mapping[str, str]) -> str | None:
+    """Return the name of the highest-precedence non-empty database URL env var."""
+    for name in MIGRATION_ENV_ORDER:
+        value = env.get(name, "").strip()
+        if value:
+            return name
+    return None
+
+
+def should_run_migrations(env: Mapping[str, str], *, force: bool = False) -> tuple[bool, str]:
+    """Decide whether migrations should execute in the current build environment."""
+    if force:
+        return True, "forced via --force"
+
+    vercel_env = env.get("VERCEL_ENV", "").strip().lower()
+    if vercel_env == "production":
+        return True, "VERCEL_ENV=production"
+
+    allow_preview = env.get("ALLOW_PREVIEW_MIGRATIONS", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    if vercel_env == "preview" and allow_preview:
+        return True, "VERCEL_ENV=preview with ALLOW_PREVIEW_MIGRATIONS=true"
+
+    label = vercel_env or "unset"
+    return False, f"VERCEL_ENV={label} (only production builds auto-migrate)"
+
+
+def resolve_python_executable(backend_dir: Path = BACKEND_DIR) -> str:
+    """Return a Python interpreter that has Alembic installed."""
+    if importlib.util.find_spec("alembic") is not None:
+        return sys.executable
+
+    for candidate in (
+        backend_dir / ".venv" / "bin" / "python",
+        backend_dir / ".venv" / "bin" / "python3",
+        backend_dir.parent / ".venv" / "bin" / "python",
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return sys.executable
+
+
+def run_alembic_upgrade(
+    *,
+    env: Mapping[str, str] | None = None,
+    force: bool = False,
+    stdout: TextIO | None = None,
+    stderr: TextIO | None = None,
+    runner: object | None = None,
+) -> int:
+    """Execute ``alembic upgrade head`` when running a production Vercel build."""
+    effective_env = dict(os.environ if env is None else env)
+    out = stdout if stdout is not None else sys.stdout
+    err = stderr if stderr is not None else sys.stderr
+
+    should_run, reason = should_run_migrations(effective_env, force=force)
+    if not should_run:
+        out.write(f"[kavach-migrate] Skipping database migration: {reason}.\n")
+        return 0
+
+    selected_var = select_migration_env_var(effective_env)
+    if selected_var is None:
+        err.write(
+            "[kavach-migrate] Error: None of MIGRATION_DATABASE_URL, "
+            "DATABASE_URL_UNPOOLED, or DATABASE_URL is set.\n"
+        )
+        return 1
+
+    python_exe = resolve_python_executable()
+    out.write(
+        f"[kavach-migrate] Running Alembic upgrade head ({reason}) using {selected_var}...\n"
+    )
+
+    cmd = [python_exe, "-m", "alembic", "-c", str(ALEMBIC_INI), "upgrade", "head"]
+    exec_run = runner if callable(runner) else subprocess.run
+    result = exec_run(
+        cmd,
+        cwd=str(BACKEND_DIR),
+        env=effective_env,
+        check=False,
+    )
+    returncode = int(getattr(result, "returncode", 1))
+    if returncode != 0:
+        err.write(f"[kavach-migrate] Alembic upgrade head failed with exit code {returncode}.\n")
+        return returncode
+
+    out.write("[kavach-migrate] Neon database schema is up to date (head).\n")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="vercel_migrate.py",
+        description="Run Alembic migrations safely during Vercel production builds.",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Run migrations even when VERCEL_ENV is not 'production'.",
+    )
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    raise SystemExit(run_alembic_upgrade(force=bool(args.force)))
+
+
+if __name__ == "__main__":
+    main()
