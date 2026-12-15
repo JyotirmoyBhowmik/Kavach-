@@ -27,8 +27,8 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 def test_vercel_config_targets_singapore_and_routes_to_fastapi_entrypoint() -> None:
     vercel_cfg = json.loads((BACKEND_ROOT / "vercel.json").read_text(encoding="utf-8"))
     assert vercel_cfg["regions"] == ["sin1"]
-    assert "api/index.py" in vercel_cfg["functions"]
-    assert vercel_cfg["rewrites"] == [{"source": "/(.*)", "destination": "/api/index.py"}]
+    assert "app/main.py" in vercel_cfg["functions"]
+    assert "rewrites" not in vercel_cfg
 
 
 def test_vercel_entrypoint_exposes_fastapi_app() -> None:
