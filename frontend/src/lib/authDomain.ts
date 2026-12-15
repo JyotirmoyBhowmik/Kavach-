@@ -84,25 +84,59 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
   },
 ];
 
-export function getNavRoutesForRole(role: Role): RoutePolicy[] {
-  return ROUTE_POLICIES.filter((route) => route.allowedRoles.includes(role));
+export function normalizeRole(role: string | Role | null | undefined): Role {
+  const normalized = String(role ?? '').trim().toLowerCase();
+  if (normalized === 'tenant_admin' || normalized === 'platform_admin' || normalized === 'admin') {
+    return 'admin';
+  }
+  if (
+    normalized === 'analyst' ||
+    normalized === 'remediator' ||
+    normalized === 'auditor' ||
+    normalized === 'executive'
+  ) {
+    return normalized;
+  }
+  return 'auditor';
 }
 
-export function getDefaultRouteForRole(role: Role): AppRouteId {
-  if (role === 'executive') return 'executive';
-  if (role === 'remediator') return 'users-teams';
+export function normalizeUserSummary(user: UserSummary): UserSummary {
+  const extended = user as UserSummary & { group_ids?: string[] };
+  return {
+    ...user,
+    role: normalizeRole(user.role),
+    organization_id: user.organization_id || user.tenant_id || '',
+    tenant_id: user.tenant_id || user.organization_id || '',
+    team_ids: Array.isArray(user.team_ids)
+      ? user.team_ids
+      : Array.isArray(extended.group_ids)
+        ? extended.group_ids
+        : [],
+  };
+}
+
+export function getNavRoutesForRole(role: Role | string): RoutePolicy[] {
+  const canonical = normalizeRole(role);
+  return ROUTE_POLICIES.filter((route) => route.allowedRoles.includes(canonical));
+}
+
+export function getDefaultRouteForRole(role: Role | string): AppRouteId {
+  const canonical = normalizeRole(role);
+  if (canonical === 'executive') return 'executive';
+  if (canonical === 'remediator') return 'users-teams';
   return 'overview';
 }
 
-export function isRoleAllowedOnRoute(role: Role, routeId: AppRouteId): boolean {
+export function isRoleAllowedOnRoute(role: Role | string, routeId: AppRouteId): boolean {
   const policy = ROUTE_POLICIES.find((item) => item.id === routeId);
   if (!policy) return false;
-  return policy.allowedRoles.includes(role);
+  return policy.allowedRoles.includes(normalizeRole(role));
 }
 
 export function filterVisibleTeams(user: UserSummary, allTeams: readonly TeamRecord[]): TeamRecord[] {
   const sameOrg = allTeams.filter((team) => team.organization_id === user.organization_id);
-  if (user.role === 'admin' || user.role === 'auditor') {
+  const canonical = normalizeRole(user.role);
+  if (canonical === 'admin' || canonical === 'auditor') {
     return sameOrg;
   }
   return sameOrg.filter((team) => user.team_ids.includes(team.id));
@@ -113,10 +147,11 @@ export function filterVisibleUsers(
   allUsers: readonly UserSummary[],
 ): UserSummary[] {
   const sameOrg = allUsers.filter((u) => u.organization_id === caller.organization_id);
-  if (caller.role === 'admin' || caller.role === 'auditor') {
+  const canonical = normalizeRole(caller.role);
+  if (canonical === 'admin' || canonical === 'auditor') {
     return sameOrg;
   }
-  if (caller.role === 'executive') {
+  if (canonical === 'executive') {
     return [];
   }
   const callerTeams = new Set(caller.team_ids);

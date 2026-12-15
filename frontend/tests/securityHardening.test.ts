@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { createKavachApiClient } from '../src/lib/apiClient.ts';
-import { isRoleAllowedOnRoute } from '../src/lib/authDomain.ts';
+import {
+  getNavRoutesForRole,
+  isRoleAllowedOnRoute,
+  normalizeRole,
+} from '../src/lib/authDomain.ts';
 import { canManageIntegrations, validateHttpsTargetUrl } from '../src/lib/integrationDomain.ts';
 import { sanitizeCsvCellClient } from '../src/lib/reportingDomain.ts';
 import { isSafeHttpUrl } from '../src/lib/riskScoringDomain.ts';
@@ -79,6 +83,13 @@ test('frontend RBAC helpers enforce read-only executive and auditor isolation', 
   assert.equal(isRoleAllowedOnRoute('executive', 'integrations'), false);
   assert.equal(isRoleAllowedOnRoute('executive', 'connectors'), false);
   assert.equal(isRoleAllowedOnRoute('auditor', 'integrations'), true);
+
+  // Backend multi-tenancy roles (tenant_admin / platform_admin) must map to full admin UI permissions
+  assert.equal(normalizeRole('tenant_admin'), 'admin');
+  assert.equal(normalizeRole('platform_admin'), 'admin');
+  assert.equal(isRoleAllowedOnRoute('tenant_admin', 'overview'), true);
+  assert.equal(isRoleAllowedOnRoute('platform_admin', 'overview'), true);
+  assert.equal(getNavRoutesForRole('tenant_admin').length, getNavRoutesForRole('admin').length);
 });
 
 test('SSRF URL validation, safe link checks, and CSV formula sanitization block injection vectors', () => {

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createKavachApiClient, getConfiguredApiBaseUrl } from '../lib/apiClient';
+import { normalizeUserSummary } from '../lib/authDomain';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import {
   canMutateAssetForTeam,
@@ -526,7 +527,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         onTokenRefreshed: (tokens) => {
           setAccessToken(tokens.access_token);
           if (tokens.user) {
-            setUser(tokens.user);
+            setUser(normalizeUserSummary(tokens.user));
           }
         },
         onAuthFailure: () => {
@@ -553,7 +554,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         if (session?.authenticated) {
           setAccessToken(apiClient.getAccessToken());
-          setUser(session.user);
+          setUser(normalizeUserSummary(session.user));
           setTenant(session.tenant);
         }
       })
@@ -656,12 +657,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         apiClient.setAccessToken(parsed.access_token);
         setAccessToken(parsed.access_token);
-        setUser(parsed.user);
+        setUser(parsed.user ? normalizeUserSummary(parsed.user) : null);
         setPendingMfa(null);
         void apiClient
           .fetchSession()
           .then((session) => {
-            setUser(session.user);
+            setUser(normalizeUserSummary(session.user));
             setTenant(session.tenant);
           })
           .catch(() => undefined);
@@ -774,12 +775,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         apiClient.setAccessToken(parsed.access_token);
         setAccessToken(parsed.access_token);
-        setUser(parsed.user);
+        setUser(parsed.user ? normalizeUserSummary(parsed.user) : null);
         setPendingMfa(null);
         void apiClient
           .fetchSession()
           .then((session) => {
-            setUser(session.user);
+            setUser(normalizeUserSummary(session.user));
             setTenant(session.tenant);
           })
           .catch(() => undefined);
@@ -873,7 +874,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (import.meta.env.VITE_DEMO_MODE !== 'true') {
       const parsed = await apiClient.refreshSession();
       setAccessToken(parsed.access_token);
-      setUser(parsed.user);
+      setUser(parsed.user ? normalizeUserSummary(parsed.user) : null);
       return;
     }
 
@@ -959,16 +960,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       // In live mode, the API is the sole authority for RBAC, validation, and tenant isolation.
       if (import.meta.env.VITE_DEMO_MODE !== 'true') {
-        const created = await apiClient.requestJson<UserSummary>('/api/v1/users', {
-          method: 'POST',
-          json: {
-            email: normalized,
-            full_name: input.fullName.trim(),
-            password: input.password,
-            role: input.role,
-            team_ids: input.teamIds,
-          },
-        });
+        const created = normalizeUserSummary(
+          await apiClient.requestJson<UserSummary>('/api/v1/users', {
+            method: 'POST',
+            json: {
+              email: normalized,
+              full_name: input.fullName.trim(),
+              password: input.password,
+              role: input.role,
+              team_ids: input.teamIds,
+            },
+          }),
+        );
         setUsers((prev) => [created, ...prev]);
         return created;
       }
