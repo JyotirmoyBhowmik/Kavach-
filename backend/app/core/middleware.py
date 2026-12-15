@@ -251,3 +251,53 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             response.headers.setdefault("Cache-Control", "no-store")
             response.headers.setdefault("Pragma", "no-cache")
         return response
+
+
+class UnhandledExceptionMiddleware:
+    """Inner ASGI safeguard converting unexpected exceptions into 500 JSON responses *inside* CORS & logging.
+
+    Starlette's built-in ServerErrorMiddleware runs outside user middleware (stripping CORS headers
+    and resetting request_id contextvars before formatting 500s). Catching unhandled exceptions here
+    guarantees every 500 carries Access-Control-Allow-Origin, security headers, and X-Request-ID.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self._app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self._app(scope, receive, send)
+            return
+
+        response_started = False
+
+        async def _send_wrapper(message: dict[str, Any]) -> None:
+            nonlocal response_started
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self._app(scope, receive, _send_wrapper)
+        except Exception:
+            logger.exception(
+                "Unhandled server exception",
+                extra={
+                    "method": scope.get("method"),
+                    "path": scope.get("path"),
+                },
+            )
+            if response_started:
+                raise
+            resp = JSONResponse(
+                status_code=500,
+                content={
+                    "error": {
+                        "code": "INTERNAL_SERVER_ERROR",
+                        "message": "An unexpected error occurred.",
+                        "request_id": request_id_ctx.get(),
+                        "details": [],
+                    }
+                },
+            )
+            await resp(scope, receive, send)

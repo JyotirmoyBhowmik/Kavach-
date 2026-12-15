@@ -20,6 +20,7 @@ from app.core.middleware import (
     RequestBodyLimitMiddleware,
     RequestContextLoggingMiddleware,
     SecurityHeadersMiddleware,
+    UnhandledExceptionMiddleware,
 )
 from app.core.observability import init_sentry
 from app.core.openapi import OPENAPI_TAGS, configure_openapi, generate_stable_operation_id
@@ -68,8 +69,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     # Starlette executes the last-added middleware outermost:
-    # RequestContextLogging -> SecurityHeaders -> CORS -> RequestBodyLimit -> ApiVersion -> routes.
-    # This ensures preflight OPTIONS, 413 body rejections, and error responses carry security + CORS headers.
+    # RequestContextLogging -> SecurityHeaders -> CORS -> RequestBodyLimit -> ApiVersion -> UnhandledException -> routes.
+    # This ensures preflight OPTIONS, 413 body rejections, and 500 error responses carry security + CORS + request_id headers.
+    application.add_middleware(UnhandledExceptionMiddleware)
     application.add_middleware(ApiVersionMiddleware, api_version=cfg.api_version)
     application.add_middleware(
         RequestBodyLimitMiddleware,

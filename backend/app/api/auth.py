@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_auth_db_session, get_tenant_db_session
-from app.core.errors import AuthorizationError, ErrorEnvelope
+from app.core.errors import AuthorizationError, ErrorEnvelope, KavachError
 from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import extract_client_ip, rate_limit_auth, rate_limit_tenant
 from app.core.security import Principal, get_current_principal
@@ -47,6 +47,17 @@ from app.services.oidc_pkce_service import OidcPkceService
 from app.services.tenant_service import TenantService
 
 auth_v1_router = APIRouter(prefix="/auth", tags=["authentication"])
+
+
+async def _finalize_failed_auth_tx(session: AsyncSession, exc: Exception) -> None:
+    """Commit audit/lockout writes on expected KavachError; rollback cleanly on unexpected DB errors."""
+    if isinstance(exc, KavachError):
+        try:
+            await session.commit()
+        except Exception:
+            await session.rollback()
+    else:
+        await session.rollback()
 
 
 def get_auth_service(
@@ -312,8 +323,8 @@ async def login(
             ip_address=client_ip,
         )
         await session.commit()
-    except Exception:
-        await session.commit()
+    except Exception as exc:
+        await _finalize_failed_auth_tx(session, exc)
         raise
 
     if issued.refresh_token and issued.client_type == ClientType.WEB:
@@ -360,8 +371,8 @@ async def verify_mfa_login(
             ip_address=client_ip,
         )
         await session.commit()
-    except Exception:
-        await session.commit()
+    except Exception as exc:
+        await _finalize_failed_auth_tx(session, exc)
         raise
 
     if issued.refresh_token and issued.client_type == ClientType.WEB:
@@ -419,8 +430,8 @@ async def exchange_oidc_pkce(
             user_agent=user_agent,
         )
         await session.commit()
-    except Exception:
-        await session.commit()
+    except Exception as exc:
+        await _finalize_failed_auth_tx(session, exc)
         raise
 
     if issued.refresh_token and issued.client_type == ClientType.WEB:
@@ -516,8 +527,8 @@ async def refresh_token(
             app_version=app_version,
         )
         await session.commit()
-    except Exception:
-        await session.commit()
+    except Exception as exc:
+        await _finalize_failed_auth_tx(session, exc)
         if not is_mobile_body:
             _clear_refresh_cookie(response, settings, request=request)
         raise
@@ -587,8 +598,8 @@ async def change_password(
             ip_address=client_ip,
         )
         await session.commit()
-    except Exception:
-        await session.commit()
+    except Exception as exc:
+        await _finalize_failed_auth_tx(session, exc)
         raise
     _clear_refresh_cookie(response, settings)
     return result
