@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Mapping
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 ASYNCPG_ALLOWED_QUERY_PARAMS: frozenset[str] = frozenset(
     {
@@ -116,8 +117,21 @@ def _format_config_error(missing: list[str], invalid: list[str], *, env_name: st
 
 
 def parse_and_validate_cors_origins(value: str | list[str]) -> list[str]:
-    """Parse comma-separated or list CORS origins, rejecting wildcards and non-origin URLs."""
-    raw_items = value.split(",") if isinstance(value, str) else list(value)
+    """Parse comma-separated, JSON-array, or list CORS origins, rejecting wildcards and non-origin URLs."""
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            try:
+                parsed_json = json.loads(stripped)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"Invalid JSON array for CORS_ORIGINS: {exc}") from exc
+            if not isinstance(parsed_json, list):
+                raise ValueError("CORS_ORIGINS JSON value must be a list of origin strings.")
+            raw_items = [str(item) for item in parsed_json]
+        else:
+            raw_items = stripped.split(",")
+    else:
+        raw_items = list(value)
     normalized: list[str] = []
     seen: set[str] = set()
     for item in raw_items:
@@ -201,7 +215,7 @@ def validate_production_env(env: Mapping[str, str] | None = None) -> None:
     if refresh_cookie_secure in ("0", "false", "no", "off"):
         invalid.append("REFRESH_COOKIE_SECURE must be true in production")
 
-    refresh_cookie_samesite = source.get("REFRESH_COOKIE_SAMESITE", "lax").strip().lower()
+    refresh_cookie_samesite = (source.get("REFRESH_COOKIE_SAMESITE", "lax").strip().lower() or "lax")
     if refresh_cookie_samesite not in ("lax", "strict"):
         invalid.append("REFRESH_COOKIE_SAMESITE must be 'lax' or 'strict' in production")
 
@@ -237,7 +251,7 @@ class Settings(BaseSettings):
 
     secret_key: SecretStr = Field(min_length=32)
     encryption_key: SecretStr | None = Field(default=None)
-    encryption_previous_keys: list[str] = Field(default_factory=list)
+    encryption_previous_keys: Annotated[list[str], NoDecode] = Field(default_factory=list)
     connector_time_budget_seconds: float = Field(default=40.0, ge=5.0, le=55.0)
     # Optional platform AWS STS credentials used to AssumeRole into customer cross-account IAM roles
     aws_access_key_id: SecretStr | None = Field(default=None)
@@ -261,7 +275,9 @@ class Settings(BaseSettings):
     celery_broker_url: str | None = Field(default=None)
     celery_result_backend: str | None = Field(default=None)
 
-    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:5173"]
+    )
     readiness_timeout_seconds: float = Field(default=2.0, gt=0.1, le=10.0)
 
     jwt_issuer: str = Field(default="kavach-api")
@@ -298,7 +314,7 @@ class Settings(BaseSettings):
     oidc_jwks_url: str | None = Field(default=None)
     oidc_authorize_url: str | None = Field(default=None)
     oidc_token_url: str | None = Field(default=None)
-    oidc_redirect_uris: list[str] = Field(default_factory=list)
+    oidc_redirect_uris: Annotated[list[str], NoDecode] = Field(default_factory=list)
     oidc_scopes: str = Field(default="openid email profile")
     oidc_pkce_state_expire_minutes: int = Field(default=10, ge=1, le=30)
 
@@ -409,7 +425,17 @@ class Settings(BaseSettings):
         if value is None:
             return []
         if isinstance(value, str):
-            return [item.strip() for item in value.split(",") if item.strip()]
+            stripped = value.strip()
+            if not stripped:
+                return []
+            if stripped.startswith("[") and stripped.endswith("]"):
+                try:
+                    parsed_json = json.loads(stripped)
+                except json.JSONDecodeError:
+                    parsed_json = None
+                if isinstance(parsed_json, list):
+                    return [str(item).strip() for item in parsed_json if str(item).strip()]
+            return [item.strip() for item in stripped.split(",") if item.strip()]
         return [item.strip() for item in value if item.strip()]
 
     @field_validator(
@@ -417,6 +443,7 @@ class Settings(BaseSettings):
         "aws_access_key_id",
         "aws_secret_access_key",
         "aws_session_token",
+        "trusted_mtls_proxy_secret",
         "collector_config_signing_key",
         "internal_job_secret",
         "nvd_api_key",

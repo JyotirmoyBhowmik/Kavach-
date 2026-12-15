@@ -41,7 +41,7 @@ from app.schemas.collector import (
     CollectorUpdateRequest,
 )
 from app.services.collector_service import CollectorService
-from app.services.jobs import InlineJobDispatcher
+from app.services.jobs import InlineScanTaskDispatcher
 from app.services.scan_service import ScanService
 
 MAX_COLLECTOR_BATCH_BYTES: int = 2 * 1024 * 1024  # 2 MiB ceiling for signed batch payloads
@@ -60,7 +60,7 @@ def _build_collector_service(
         asset_repo=AssetRepository(session),
         iam_repo=IamRepository(session),
         audit_repo=AuditRepository(session),
-        dispatcher=InlineJobDispatcher(),
+        dispatcher=InlineScanTaskDispatcher(),
         max_upload_bytes=settings.scan_max_upload_bytes,
     )
     return CollectorService(

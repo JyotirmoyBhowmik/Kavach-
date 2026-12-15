@@ -188,6 +188,37 @@ def test_production_config_validation_passes_for_valid_serverless_env() -> None:
     )
 
 
+def test_settings_loads_comma_separated_and_json_cors_origins_from_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("SECRET_KEY", "p" * 48)
+    monkeypatch.setenv("ENCRYPTION_KEY", "k1:" + "e" * 48)
+    monkeypatch.setenv("ENCRYPTION_PREVIOUS_KEYS", "")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql://kavach_app:pass@ep-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
+    )
+    monkeypatch.setenv("REDIS_URL", "rediss://default:token@demo.upstash.io:6379")
+    monkeypatch.setenv("CORS_ORIGINS", "https://kavach.jyotirmoyb.com, https://admin.kavach.jyotirmoyb.com/")
+    monkeypatch.setenv("FRONTEND_URL", "https://kavach.jyotirmoyb.com/")
+    monkeypatch.setenv("OIDC_REDIRECT_URIS", "")
+    monkeypatch.setenv("TRUSTED_MTLS_PROXY_SECRET", "")
+
+    cfg_csv = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert cfg_csv.cors_origins == [
+        "https://kavach.jyotirmoyb.com",
+        "https://admin.kavach.jyotirmoyb.com",
+    ]
+    assert cfg_csv.encryption_previous_keys == []
+    assert cfg_csv.oidc_redirect_uris == []
+    assert cfg_csv.trusted_mtls_proxy_secret is None
+
+    monkeypatch.setenv("CORS_ORIGINS", '["https://kavach.jyotirmoyb.com"]')
+    cfg_json = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert cfg_json.cors_origins == ["https://kavach.jyotirmoyb.com"]
+
+
 def test_alembic_env_get_database_url_applies_same_normalization(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

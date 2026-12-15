@@ -587,7 +587,7 @@ class OutboundWebhookService:
             secret = str(decrypted.get("signing_secret") or "")
             if not secret:
                 raise KavachError(
-                    code=ErrorCode.INTERNAL_ERROR,
+                    code=ErrorCode.INTERNAL_SERVER_ERROR,
                     message="Webhook signing secret is empty.",
                     status_code=500,
                 )
