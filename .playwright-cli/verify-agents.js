@@ -401,7 +401,7 @@ async (page) => {
   await page.getByRole('heading', { name: 'Endpoint Agents' }).waitFor();
   await page.getByText('prod-web-01.acme.internal').waitFor();
   await page.getByRole('button', { name: 'Refresh', exact: true }).waitFor();
-  await page.screenshot({ path: '.playwright-cli/r5-desktop-agents.png' });
+  await page.screenshot({ path: '.playwright-cli/r6-desktop-agents.png' });
 
   // Open Enrollment Token Modal & test validation error + creation + tabs
   await page.getByRole('button', { name: 'Create Enrollment Token' }).click();
@@ -413,7 +413,7 @@ async (page) => {
   await page.getByRole('tab', { name: 'macOS (launchd)' }).click();
   await page.getByRole('tab', { name: 'macOS (launchd)', selected: true }).waitFor();
   await page.waitForTimeout(200);
-  await page.screenshot({ path: '.playwright-cli/r5-desktop-token-modal.png' });
+  await page.screenshot({ path: '.playwright-cli/r6-desktop-token-modal.png' });
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByText('prod-k8s-nodes').waitFor();
 
@@ -430,7 +430,7 @@ async (page) => {
   await page.getByLabel('Filter installed packages').fill('nginx');
   await page.getByText('1.24.0-2ubuntu7.1').waitFor();
   await page.getByLabel('Filter installed packages').fill('');
-  await page.screenshot({ path: '.playwright-cli/r5-desktop-asset-inventory.png', fullPage: true });
+  await page.screenshot({ path: '.playwright-cli/r6-desktop-asset-inventory.png', fullPage: true });
   await page.getByRole('tab', { name: /Listening Ports/ }).click();
   await page.getByText('0.0.0.0').waitFor();
   await page.getByRole('tab', { name: /Config Checks/ }).click();
@@ -442,7 +442,7 @@ async (page) => {
   await page.getByRole('button', { name: 'Endpoint Agents' }).click();
   await page.getByRole('heading', { name: 'Endpoint Agents' }).waitFor();
   await page.getByRole('button', { name: 'Refresh', exact: true }).waitFor();
-  await page.screenshot({ path: '.playwright-cli/r5-mobile-agents.png', fullPage: true });
+  await page.screenshot({ path: '.playwright-cli/r6-mobile-agents.png', fullPage: true });
 
   return {
     ok: true,

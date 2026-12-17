@@ -1,0 +1,177 @@
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+)
+
+const (
+	DefaultConfigPath = "/etc/kavach-agent/agent.conf"
+	DefaultStateDir   = "/var/lib/kavach-agent"
+	DefaultSpoolDir   = "/var/lib/kavach-agent/spool"
+)
+
+// Config holds strictly validated local startup settings for the Kavach Linux agent.
+type Config struct {
+	ServerURL               string   `json:"server_url"`
+	EnrollmentTokenFile     string   `json:"enrollment_token_file,omitempty"`
+	StateDir                string   `json:"state_dir"`
+	SpoolDir                string   `json:"spool_dir"`
+	ProxyURL                string   `json:"proxy_url,omitempty"`
+	CABundlePath            string   `json:"ca_bundle_path,omitempty"`
+	ServerSPKIPins          []string `json:"server_spki_pins,omitempty"`
+	AllowJWTPoPFallback     bool     `json:"allow_jwt_pop_fallback"`
+	AllowInsecureHTTPForDev bool     `json:"allow_insecure_http_for_dev,omitempty"`
+	LogLevel                string   `json:"log_level"`
+	MaxMemoryMB             int      `json:"max_memory_mb"`
+	MaxCPUPercent           int      `json:"max_cpu_percent"`
+	MaxSpoolMB              int      `json:"max_spool_mb"`
+	EnableSnap              bool     `json:"enable_snap"`
+	EnableFlatpak           bool     `json:"enable_flatpak"`
+}
+
+// DefaultConfig returns bounded, safe defaults matching docs/agent-protocol.md.
+func DefaultConfig() Config {
+	return Config{
+		StateDir:            DefaultStateDir,
+		SpoolDir:            DefaultSpoolDir,
+		AllowJWTPoPFallback: true,
+		LogLevel:            "INFO",
+		MaxMemoryMB:         128,
+		MaxCPUPercent:       5,
+		MaxSpoolMB:          100,
+		EnableSnap:          true,
+		EnableFlatpak:       true,
+	}
+}
+
+// Load reads, validates file permissions, and parses a JSON agent configuration file.
+// When explicit is false and the default file does not exist, DefaultConfig is returned.
+func Load(path string, explicit bool) (Config, error) {
+	cfg := DefaultConfig()
+	if strings.TrimSpace(path) == "" {
+		path = DefaultConfigPath
+	}
+
+	info, err := os.Lstat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) && !explicit {
+			return cfg, nil
+		}
+		return cfg, fmt.Errorf("stat config %q: %w", path, err)
+	}
+
+	if err := ValidateStrictFilePermissions(path, info); err != nil {
+		return cfg, err
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return cfg, fmt.Errorf("read config %q: %w", path, err)
+	}
+
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cfg); err != nil {
+		return cfg, fmt.Errorf("parse config %q: %w", path, err)
+	}
+
+	if err := cfg.NormalizeAndValidate(false); err != nil {
+		return cfg, err
+	}
+	return cfg, nil
+}
+
+// ValidateStrictFilePermissions ensures the target config or secret file is a regular file,
+// not a symlink, owned by root or the effective UID, and has zero group/other permission bits (0600 or stricter).
+func ValidateStrictFilePermissions(path string, info fs.FileInfo) error {
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("insecure config %q: symlinks are not permitted", path)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("insecure config %q: must be a regular file", path)
+	}
+	perm := info.Mode().Perm()
+	if perm&0o077 != 0 {
+		return fmt.Errorf("insecure permissions %#o on %q: expected 0600 or 0400 (no group/world access)", perm, path)
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		euid := uint32(os.Geteuid())
+		if stat.Uid != euid && stat.Uid != 0 {
+			return fmt.Errorf("insecure ownership on %q: owned by uid %d, expected %d or root (0)", path, stat.Uid, euid)
+		}
+	}
+	return nil
+}
+
+// NormalizeAndValidate applies safe bounds and enforces HTTPS TLS 1.3 unless dev override is set.
+func (c *Config) NormalizeAndValidate(dryRun bool) error {
+	c.ServerURL = strings.TrimRight(strings.TrimSpace(c.ServerURL), "/")
+	if !dryRun {
+		if c.ServerURL == "" {
+			return errors.New("server_url is required")
+		}
+		u, err := url.Parse(c.ServerURL)
+		if err != nil || u.Host == "" {
+			return fmt.Errorf("invalid server_url %q", c.ServerURL)
+		}
+		switch strings.ToLower(u.Scheme) {
+		case "https":
+		case "http":
+			if !c.AllowInsecureHTTPForDev {
+				return errors.New("server_url must use https:// (outbound TLS 1.3 required)")
+			}
+		default:
+			return fmt.Errorf("unsupported server_url scheme %q", u.Scheme)
+		}
+	}
+
+	if strings.TrimSpace(c.StateDir) == "" {
+		c.StateDir = DefaultStateDir
+	}
+	c.StateDir = filepath.Clean(c.StateDir)
+
+	if strings.TrimSpace(c.SpoolDir) == "" {
+		c.SpoolDir = filepath.Join(c.StateDir, "spool")
+	}
+	c.SpoolDir = filepath.Clean(c.SpoolDir)
+
+	if c.MaxMemoryMB < 32 {
+		c.MaxMemoryMB = 32
+	} else if c.MaxMemoryMB > 512 {
+		c.MaxMemoryMB = 512
+	}
+
+	if c.MaxCPUPercent < 1 {
+		c.MaxCPUPercent = 1
+	} else if c.MaxCPUPercent > 25 {
+		c.MaxCPUPercent = 25
+	}
+
+	if c.MaxSpoolMB < 16 {
+		c.MaxSpoolMB = 16
+	} else if c.MaxSpoolMB > 512 {
+		c.MaxSpoolMB = 512
+	}
+
+	if c.ProxyURL != "" {
+		if _, err := url.ParseRequestURI(c.ProxyURL); err != nil {
+			return fmt.Errorf("invalid proxy_url %q: %w", c.ProxyURL, err)
+		}
+	}
+
+	for _, pin := range c.ServerSPKIPins {
+		cleaned := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(pin)), "sha256:")
+		if len(cleaned) != 64 {
+			return fmt.Errorf("invalid SPKI pin %q: expected 64-char sha256 hex", pin)
+		}
+	}
+	return nil
+}

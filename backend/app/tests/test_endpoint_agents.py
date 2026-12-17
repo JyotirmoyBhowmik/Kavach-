@@ -171,7 +171,7 @@ async def test_enrollment_token_security_cases(
 
     reuse_enroll = await agent_client.post("/agent/v1/enroll", json=_enroll_body(raw_token, hostname="clone-02"))
     assert reuse_enroll.status_code == 401
-    assert reuse_enroll.json()["error"]["code"] == "AGENT_ENROLLMENT_INVALID"
+    assert reuse_enroll.json()["code"] == "AGENT_ENROLLMENT_INVALID"
 
     # 2. Expired token -> 401
     exp_resp = await agent_client.post(
@@ -232,6 +232,20 @@ async def test_user_jwt_rejected_revoked_agent_and_cross_tenant_isolation(
     assert (await agent_client.post(f"/api/v1/agents/{agent_id}/revoke", headers=h_b)).status_code == 404
     assert (await agent_client.get(f"/api/v1/assets/{asset_id}/inventory", headers=h_b)).status_code == 404
 
+    # Heartbeat works up to per-agent rate limit (4/60s), then 429 RATE_LIMIT_EXCEEDED
+    hb_body = {
+        "schema_version": "1.0",
+        "agent_version": "1.0.0",
+        "uptime_seconds": 120,
+        "health_status": "healthy",
+        "resource_use": {"cpu_pct": 1.2, "memory_rss_bytes": 12_000_000, "spool_bytes": 0},
+    }
+    for _ in range(4):
+        assert (await agent_client.post("/agent/v1/heartbeat", headers={"X-Client-Cert-SHA256": fp}, json=hb_body)).status_code == 200
+    hb_limited = await agent_client.post("/agent/v1/heartbeat", headers={"X-Client-Cert-SHA256": fp}, json=hb_body)
+    assert hb_limited.status_code == 429
+    assert hb_limited.json()["code"] == "RATE_LIMIT_EXCEEDED"
+
     # Cert rotation keeps old cert during grace window, invalidates revoked agent immediately
     rot = await agent_client.post(
         "/agent/v1/rotate",
@@ -244,7 +258,7 @@ async def test_user_jwt_rejected_revoked_agent_and_cross_tenant_isolation(
     assert (await agent_client.post(f"/api/v1/agents/{agent_id}/revoke", headers=h_a, json={"reason": "host compromised"})).status_code == 200
     revoked_call = await agent_client.get("/agent/v1/config", headers={"X-Client-Cert-SHA256": rot.json()["certificate_fingerprint_sha256"]})
     assert revoked_call.status_code == 401
-    assert revoked_call.json()["error"]["code"] == "AGENT_REVOKED"
+    assert revoked_call.json()["code"] == "AGENT_REVOKED"
 
 
 @pytest.mark.asyncio
@@ -314,7 +328,7 @@ async def test_inventory_idempotency_dedup_delta_size_limits_and_malformed(
         json=bad_delta,
     )
     assert r_bad_delta.status_code == 409
-    assert r_bad_delta.json()["error"]["code"] == "AGENT_DELTA_BASE_MISMATCH"
+    assert r_bad_delta.json()["code"] == "AGENT_DELTA_BASE_MISMATCH"
 
     # 5. Valid delta updates asset packages & snapshot history stays bounded
     good_delta = {
@@ -373,4 +387,4 @@ async def test_inventory_idempotency_dedup_delta_size_limits_and_malformed(
         json={"schema_version": "2.0"},
     )
     assert unsupported.status_code == 400
-    assert unsupported.json()["error"]["code"] == "UNSUPPORTED_SCHEMA_VERSION"
+    assert unsupported.json()["code"] == "UNSUPPORTED_SCHEMA_VERSION"

@@ -1,0 +1,2 @@
+nginx.service   loaded active   running The nginx HTTP and reverse proxy server
+firewalld.service loaded active running firewalld - dynamic firewall daemon

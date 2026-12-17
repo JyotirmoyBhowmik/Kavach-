@@ -10227,6 +10227,8 @@
           "deb",
           "rpm",
           "apk",
+          "snap",
+          "flatpak",
           "arch",
           "homebrew",
           "pkgutil",

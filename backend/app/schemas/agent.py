@@ -101,6 +101,8 @@ class EnabledCollectorsConfig(BaseModel):
             PackageEcosystem.DEB,
             PackageEcosystem.RPM,
             PackageEcosystem.APK,
+            PackageEcosystem.SNAP,
+            PackageEcosystem.FLATPAK,
             PackageEcosystem.HOMEBREW,
             PackageEcosystem.WINDOWS_MSI,
             PackageEcosystem.WINDOWS_UPDATE,

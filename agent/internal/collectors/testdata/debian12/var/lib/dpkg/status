@@ -1,0 +1,16 @@
+Package: openssl
+Status: install ok installed
+Architecture: amd64
+Source: openssl (3.0.15-1~deb12u1)
+Version: 3.0.15-1~deb12u1
+
+Package: libcurl4
+Status: install ok installed
+Architecture: amd64
+Source: curl
+Version: 7.88.1-10+deb12u8
+
+Package: removed-pkg
+Status: deinstall ok config-files
+Architecture: amd64
+Version: 1.0.0-1

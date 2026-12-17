@@ -1,0 +1,71 @@
+[Unit]
+Description=Kavach Read-Only Endpoint Security & Inventory Agent
+Documentation=https://docs.kavach.internal/agent-protocol
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/kavach-agent/agent.conf
+
+[Service]
+Type=simple
+User=kavach-agent
+Group=kavach-agent
+ExecStart=/usr/local/bin/kavach-agent --config /etc/kavach-agent/agent.conf
+Restart=on-failure
+RestartSec=15s
+TimeoutStopSec=20s
+
+# Logging directly to systemd-journald with <N> structured priority prefixes
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kavach-agent
+
+# Hard runtime memory and CPU ceiling
+Environment="GOMEMLIMIT=96MiB"
+Environment="GOMAXPROCS=1"
+MemoryHigh=96M
+MemoryMax=128M
+CPUQuota=5%
+TasksMax=16
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+
+# State & Config directories with strict owner-only permissions
+StateDirectory=kavach-agent
+StateDirectoryMode=0700
+ConfigurationDirectory=kavach-agent
+ConfigurationDirectoryMode=0750
+
+# Minimal ambient capabilities strictly for reading /proc/<pid>/fd and /proc/<pid>/comm
+# of non-kavach-agent processes when correlating listening sockets to owning processes,
+# plus reading /sys/class/dmi/id/product_uuid where restricted to root.
+# Remove both lines if process-name attribution on non-root sockets is not desired;
+# the agent degrades gracefully and still reports port numbers and addresses.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+AmbientCapabilities=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+
+# Defense-in-depth systemd sandboxing (read-only agent; zero inbound listening sockets)
+NoNewPrivileges=true
+SocketBindDeny=any
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+ReadOnlyPaths=/etc /var/lib/dpkg /var/lib/rpm /lib/apk/db /proc /sys
+
+[Install]
+WantedBy=multi-user.target

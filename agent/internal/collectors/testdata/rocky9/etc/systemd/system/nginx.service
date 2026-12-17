@@ -1,0 +1,4 @@
+[Unit]
+Description=nginx HTTP server
+[Service]
+ExecStart=/usr/sbin/nginx -g 'daemon off; --secret-flag=should-be-stripped'

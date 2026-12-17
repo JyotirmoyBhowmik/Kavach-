@@ -39,6 +39,8 @@ class PackageEcosystem(StrEnum):
     DEB = "deb"
     RPM = "rpm"
     APK = "apk"
+    SNAP = "snap"
+    FLATPAK = "flatpak"
     ARCH = "arch"
     HOMEBREW = "homebrew"
     PKGUTIL = "pkgutil"

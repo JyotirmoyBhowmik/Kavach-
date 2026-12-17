@@ -155,7 +155,7 @@ export function AssetInstalledSoftwarePanel({ assetId }: AssetInstalledSoftwareP
                 onChange={(e) => setSearch(e.target.value)}
                 aria-label="Filter installed packages"
                 placeholder="Search package or version..."
-                className="rounded-md border border-slate-300 py-1.5 pr-3 pl-8 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                className="w-full sm:w-56 rounded-md border border-slate-300 py-1.5 pr-3 pl-8 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
               />
             </div>
             <select

@@ -1,0 +1,11 @@
+Package: libssl3t64
+Status: install ok installed
+Architecture: amd64
+Source: openssl
+Version: 3.0.13-0ubuntu3.4
+
+Package: openssh-server
+Status: install ok installed
+Architecture: amd64
+Source: openssh (1:9.6p1-3ubuntu13.5)
+Version: 1:9.6p1-3ubuntu13.5

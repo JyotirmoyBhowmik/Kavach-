@@ -1,0 +1,13 @@
+C:Q1B2M3D4
+P:musl
+V:1.2.5-r0
+A:x86_64
+o:musl
+T:the musl c library
+
+C:Q2A3B4C5
+P:libssl3
+V:3.3.2-r1
+A:x86_64
+o:openssl
+T:TLSv1.3 library from openssl
