@@ -11,6 +11,7 @@ from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.core.errors import ErrorCode, build_problem_response
 from app.core.logging import actor_id_ctx, request_id_ctx, tenant_id_ctx
 from app.core.observability import bind_observability_context
 
@@ -18,6 +19,9 @@ logger = logging.getLogger("kavach.http")
 
 REQUEST_ID_HEADER = "X-Request-ID"
 API_VERSION_HEADER = "X-API-Version"
+DEPRECATION_HEADER = "Deprecation"
+SUNSET_HEADER = "Sunset"
+DEPRECATION_DOCS_URL = "https://kavach.jyotirmoyb.com/docs/api/versioning-and-deprecation"
 _SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -29,11 +33,18 @@ def sanitize_request_id(candidate: str | None) -> str:
 
 
 class ApiVersionMiddleware(BaseHTTPMiddleware):
-    """Attaches the canonical X-API-Version header to every HTTP response (including 304/errors)."""
+    """Attaches X-API-Version and RFC 8594 Deprecation/Sunset headers when routes are deprecated."""
 
-    def __init__(self, app: Callable[..., Awaitable[None]], *, api_version: str) -> None:
+    def __init__(
+        self,
+        app: Callable[..., Awaitable[None]],
+        *,
+        api_version: str,
+        sunset_http_date: str | None = None,
+    ) -> None:
         super().__init__(app)
         self._api_version = api_version
+        self._sunset_http_date = sunset_http_date
 
     async def dispatch(
         self,
@@ -42,6 +53,12 @@ class ApiVersionMiddleware(BaseHTTPMiddleware):
     ) -> Response:
         response = await call_next(request)
         response.headers[API_VERSION_HEADER] = self._api_version
+        route = request.scope.get("route")
+        if getattr(route, "deprecated", False):
+            response.headers.setdefault(DEPRECATION_HEADER, "true")
+            response.headers.setdefault("Link", f'<{DEPRECATION_DOCS_URL}>; rel="deprecation"')
+            if self._sunset_http_date:
+                response.headers.setdefault(SUNSET_HEADER, self._sunset_http_date)
         return response
 
 
@@ -106,6 +123,14 @@ class RequestBodyLimitMiddleware:
     def _limit_for_path(self, path: str) -> int:
         if path.startswith("/internal/jobs/"):
             return 16 * 1024
+        if path in ("/agent/v1/enroll", "/agent/v1/rotate"):
+            return 32 * 1024
+        if path == "/agent/v1/heartbeat":
+            return 64 * 1024
+        if path == "/agent/v1/inventory/delta":
+            return 512 * 1024
+        if path == "/agent/v1/inventory":
+            return 2 * 1024 * 1024
         if path.endswith("/collectors/heartbeat") or path.endswith("/collectors/rotate"):
             return 64 * 1024
         if (
@@ -119,17 +144,12 @@ class RequestBodyLimitMiddleware:
         return self._default_max_bytes
 
     @staticmethod
-    def _too_large_response(max_bytes: int) -> JSONResponse:
-        return JSONResponse(
+    def _too_large_response(max_bytes: int, path: str | None = None) -> JSONResponse:
+        return build_problem_response(
             status_code=413,
-            content={
-                "error": {
-                    "code": "REQUEST_BODY_TOO_LARGE",
-                    "message": f"Request body exceeds the maximum allowed limit of {max_bytes} bytes.",
-                    "request_id": request_id_ctx.get(),
-                    "details": [],
-                }
-            },
+            code=ErrorCode.REQUEST_BODY_TOO_LARGE.value,
+            detail=f"Request body exceeds the maximum allowed limit of {max_bytes} bytes.",
+            instance=path,
         )
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
@@ -153,21 +173,16 @@ class RequestBodyLimitMiddleware:
             except (ValueError, UnicodeDecodeError):
                 declared_length = -1
             if declared_length < 0:
-                bad_resp = JSONResponse(
+                bad_resp = build_problem_response(
                     status_code=400,
-                    content={
-                        "error": {
-                            "code": "INVALID_CONTENT_LENGTH",
-                            "message": "Invalid Content-Length header.",
-                            "request_id": request_id_ctx.get(),
-                            "details": [],
-                        }
-                    },
+                    code=ErrorCode.INVALID_CONTENT_LENGTH.value,
+                    detail="Invalid Content-Length header.",
+                    instance=path,
                 )
                 await bad_resp(scope, receive, send)
                 return
             if declared_length > max_bytes:
-                resp = self._too_large_response(max_bytes)
+                resp = self._too_large_response(max_bytes, path)
                 await resp(scope, receive, send)
                 return
 
@@ -188,11 +203,11 @@ class RequestBodyLimitMiddleware:
         try:
             await self._app(scope, _limited_receive, send)
         except _BodySizeExceededError as exc:
-            resp = self._too_large_response(exc.max_bytes)
+            resp = self._too_large_response(exc.max_bytes, path)
             await resp(scope, receive, send)
         except Exception:
             if limit_exceeded:
-                resp = self._too_large_response(max_bytes)
+                resp = self._too_large_response(max_bytes, path)
                 await resp(scope, receive, send)
                 return
             raise
@@ -247,7 +262,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "Content-Security-Policy",
             self._DOCS_CSP if is_docs_route else self._API_CSP,
         )
-        if path.startswith("/api/") or path.startswith("/internal/"):
+        if path.startswith("/api/") or path.startswith("/internal/") or path.startswith("/agent/"):
             response.headers.setdefault("Cache-Control", "no-store")
             response.headers.setdefault("Pragma", "no-cache")
         return response
@@ -289,15 +304,10 @@ class UnhandledExceptionMiddleware:
             )
             if response_started:
                 raise
-            resp = JSONResponse(
+            resp = build_problem_response(
                 status_code=500,
-                content={
-                    "error": {
-                        "code": "INTERNAL_SERVER_ERROR",
-                        "message": "An unexpected error occurred.",
-                        "request_id": request_id_ctx.get(),
-                        "details": [],
-                    }
-                },
+                code=ErrorCode.INTERNAL_SERVER_ERROR.value,
+                detail="An unexpected error occurred.",
+                instance=str(scope.get("path") or ""),
             )
             await resp(scope, receive, send)

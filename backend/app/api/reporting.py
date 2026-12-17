@@ -249,7 +249,7 @@ async def list_my_reports(
     response_model=ReportExportSummary,
     status_code=status.HTTP_201_CREATED,
     dependencies=[
-        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("reports:read",))),
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("reports:write",))),
         Depends(rate_limit_tenant("reports_write")),
     ],
     responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
@@ -258,7 +258,7 @@ async def list_my_reports(
 async def create_report_export(
     payload: ReportExportCreateRequest,
     request: Request,
-    principal: Principal = Depends(require_scope("reports:read")),
+    principal: Principal = Depends(require_scope("reports:write")),
     service: ReportingService = Depends(get_reporting_service),
     session: AsyncSession = Depends(get_tenant_db_session),
 ) -> ReportExportSummary:

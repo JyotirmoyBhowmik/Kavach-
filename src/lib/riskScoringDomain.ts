@@ -5,64 +5,51 @@ import type {
   TenantRiskScoringConfigUpdate,
   VendorScoreBadge,
 } from '../types/api';
+import {
+  DEFAULT_RISK_WEIGHTS,
+  DEFAULT_SLA_POLICY,
+  formatEpssPercent,
+  isSafeHttpUrl,
+  normalizeVendorScoreClient,
+  riskTierForScore,
+  roundTo,
+  createDefaultScoringConfig,
+  type ClientRiskScoreInputs,
+  type RiskScoringWeightsInput,
+  type SlaPolicyInput,
+  type VendorScoreRawInput,
+} from './riskScoringConfig';
 
-export interface RiskScoringWeightsInput {
-  cvss_weight: number;
-  epss_weight: number;
-  kev_weight: number;
-  vendor_score_weight: number;
-  asset_criticality_weight: number;
-  internet_exposure_weight: number;
+export function toRiskScoringUpdateDraft(
+  config: TenantRiskScoringConfig,
+): TenantRiskScoringConfigUpdate {
+  return {
+    cvss_weight: config.cvss_weight,
+    epss_weight: config.epss_weight,
+    kev_weight: config.kev_weight,
+    vendor_score_weight: config.vendor_score_weight,
+    asset_criticality_weight: config.asset_criticality_weight,
+    internet_exposure_weight: config.internet_exposure_weight,
+    sla_critical_days: config.sla_critical_days,
+    sla_high_days: config.sla_high_days,
+    sla_medium_days: config.sla_medium_days,
+    sla_low_days: config.sla_low_days,
+    kev_sla_override: config.kev_sla_override,
+  };
 }
 
-export interface SlaPolicyInput {
-  sla_critical_days: number;
-  sla_high_days: number;
-  sla_medium_days: number;
-  sla_low_days: number;
-  kev_sla_override: boolean;
-}
-
-export interface VendorScoreRawInput {
-  source: string;
-  label: string;
-  raw_value: number | string;
-}
-
-export interface ClientRiskScoreInputs {
-  cvss_score: number | null;
-  epss_score: number | null;
-  epss_percentile: number | null;
-  is_kev: boolean;
-  kev_due_date: string | null;
-  vendor_scores: VendorScoreRawInput[];
-  asset_criticality: number;
-  internet_exposed: boolean;
-}
-
-export const DEFAULT_RISK_WEIGHTS: RiskScoringWeightsInput = {
-  cvss_weight: 25,
-  epss_weight: 20,
-  kev_weight: 15,
-  vendor_score_weight: 15,
-  asset_criticality_weight: 15,
-  internet_exposure_weight: 10,
-};
-
-export const DEFAULT_SLA_POLICY: SlaPolicyInput = {
-  sla_critical_days: 7,
-  sla_high_days: 14,
-  sla_medium_days: 30,
-  sla_low_days: 90,
-  kev_sla_override: true,
-};
-
-const EXPRT_SCORE_MAP: Record<string, number> = {
-  CRITICAL: 95,
-  HIGH: 75,
-  MEDIUM: 50,
-  LOW: 25,
-  UNKNOWN: 0,
+export {
+  DEFAULT_RISK_WEIGHTS,
+  DEFAULT_SLA_POLICY,
+  createDefaultScoringConfig,
+  formatEpssPercent,
+  isSafeHttpUrl,
+  normalizeVendorScoreClient,
+  riskTierForScore,
+  type ClientRiskScoreInputs,
+  type RiskScoringWeightsInput,
+  type SlaPolicyInput,
+  type VendorScoreRawInput,
 };
 
 const CLOSED_SLA_STATUSES = new Set([
@@ -72,64 +59,6 @@ const CLOSED_SLA_STATUSES = new Set([
   'risk_accepted',
   'accepted_risk',
 ]);
-
-function roundTo(value: number, decimals: number): number {
-  const factor = 10 ** decimals;
-  return Math.round((value + Number.EPSILON) * factor) / factor;
-}
-
-export function riskTierForScore(score: number): 'critical' | 'high' | 'medium' | 'low' {
-  if (score >= 80) return 'critical';
-  if (score >= 60) return 'high';
-  if (score >= 40) return 'medium';
-  return 'low';
-}
-
-export function isSafeHttpUrl(rawUrl: string): boolean {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return false;
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
-}
-
-export function normalizeVendorScoreClient(item: VendorScoreRawInput): {
-  normalized: number;
-  formatted: string;
-} {
-  const raw = item.raw_value;
-  let numeric: number;
-  if (typeof raw === 'string') {
-    const cleaned = raw.trim().toUpperCase();
-    const exprtMapped = EXPRT_SCORE_MAP[cleaned];
-    if (exprtMapped !== undefined) {
-      return {
-        normalized: exprtMapped,
-        formatted: `${item.label} ${cleaned}`,
-      };
-    }
-    numeric = Number(cleaned);
-    if (!Number.isFinite(numeric)) {
-      return { normalized: 0, formatted: `${item.label} ${raw}` };
-    }
-  } else {
-    numeric = Number(raw);
-  }
-
-  if (!Number.isFinite(numeric) || numeric < 0) {
-    numeric = 0;
-  }
-
-  if (numeric <= 10) {
-    const normalized = Math.min(100, roundTo(numeric * 10, 2));
-    return { normalized, formatted: `${item.label} ${numeric.toFixed(1)}/10` };
-  }
-  const normalized = Math.min(100, roundTo(numeric, 2));
-  return { normalized, formatted: `${item.label} ${numeric.toFixed(1)}/100` };
-}
 
 export function validateRiskScoringConfig(config: TenantRiskScoringConfigUpdate): string | null {
   const weightValues = [
@@ -155,7 +84,7 @@ export function validateRiskScoringConfig(config: TenantRiskScoringConfigUpdate)
   ];
   for (const field of slaFields) {
     if (!Number.isInteger(field.val) || field.val < 1 || field.val > field.max) {
-      return `${field.label} must be a whole number between 1 and ${field.max} days.`;
+      return `${field.label} must be a whole number between 1 and ${String(field.max)} days.`;
     }
   }
   return null;
@@ -182,7 +111,6 @@ export function computeRiskScoreClient(
     activeWeights.asset_criticality_weight +
     activeWeights.internet_exposure_weight;
 
-  // 1. CVSS Base Score
   let cvssNorm = 0;
   let cvssRaw = 'Not scored';
   let cvssAvail = false;
@@ -193,10 +121,9 @@ export function computeRiskScoreClient(
     cvssNorm = roundTo(clamped * 10, 2);
     cvssRaw = `${clamped.toFixed(1)} / 10.0`;
     cvssAvail = true;
-    cvssExpl = `CVSS base score ${clamped.toFixed(1)} scales to ${Math.round(cvssNorm)}/100 technical severity.`;
+    cvssExpl = `CVSS base score ${clamped.toFixed(1)} scales to ${String(Math.round(cvssNorm))}/100 technical severity.`;
   }
 
-  // 2. EPSS Exploit Probability
   let epssNorm = 0;
   let epssRaw = 'Not available';
   let epssAvail = false;
@@ -213,7 +140,6 @@ export function computeRiskScoreClient(
     epssExpl = `EPSS estimates a ${(clamped * 100).toFixed(1)}% probability of exploitation in the next 30 days${pctText}.`;
   }
 
-  // 3. CISA KEV Active Exploitation Flag
   const kevDueSuffix = inputs.kev_due_date ? ` (due ${inputs.kev_due_date})` : '';
   const kevNorm = inputs.is_kev ? 100 : 0;
   const kevRaw = inputs.is_kev ? `Yes — Active KEV${kevDueSuffix}` : 'Not in CISA KEV';
@@ -221,7 +147,6 @@ export function computeRiskScoreClient(
     ? `Listed in CISA Known Exploited Vulnerabilities catalog${kevDueSuffix}; full KEV risk weight applied.`
     : 'Not listed in the CISA KEV catalog.';
 
-  // 4. Vendor Threat Intelligence Scores
   const vendorBadges: VendorScoreBadge[] = [];
   let vendorNorm = 0;
   let vendorRaw = 'None reported';
@@ -249,16 +174,14 @@ export function computeRiskScoreClient(
     vendorNorm = roundTo(bestNorm, 2);
     vendorRaw = displayParts.join(' · ');
     vendorAvail = true;
-    vendorExpl = `Highest vendor threat rating is ${bestLabel} (${Math.round(vendorNorm)}/100 normalized).`;
+    vendorExpl = `Highest vendor threat rating is ${bestLabel} (${String(Math.round(vendorNorm))}/100 normalized).`;
   }
 
-  // 5. Asset Business Criticality (1-5 -> 20..100)
   const clampedCrit = Math.max(1, Math.min(5, Math.round(inputs.asset_criticality)));
   const critNorm = clampedCrit * 20;
-  const critRaw = `Tier ${clampedCrit} / 5`;
-  const critExpl = `Asset business criticality tier ${clampedCrit}/5 maps to ${critNorm}/100 impact.`;
+  const critRaw = `Tier ${String(clampedCrit)} / 5`;
+  const critExpl = `Asset business criticality tier ${String(clampedCrit)}/5 maps to ${String(critNorm)}/100 impact.`;
 
-  // 6. Internet Exposure
   const expNorm = inputs.internet_exposed ? 100 : 0;
   const expRaw = inputs.internet_exposed ? 'Internet-exposed' : 'Internal only';
   const expExpl = inputs.internet_exposed
@@ -389,20 +312,4 @@ export function computeSlaDueClient(input: {
     }
   }
   return new Date(dueMs).toISOString();
-}
-
-export function createDefaultScoringConfig(tenantId: string): TenantRiskScoringConfig {
-  return {
-    tenant_id: tenantId,
-    ...DEFAULT_RISK_WEIGHTS,
-    ...DEFAULT_SLA_POLICY,
-    is_custom: false,
-    updated_at: null,
-    recomputed_findings_count: 0,
-  };
-}
-
-export function formatEpssPercent(score: number | null): string {
-  if (score === null || !Number.isFinite(score)) return '—';
-  return `${(score * 100).toFixed(1)}%`;
 }

@@ -51,16 +51,18 @@ def _extract_tags(node: ast.AST | None) -> str:
 
 
 def _infer_auth_hint(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
-    src = ast.unparse(fn.args)
-    if "require_roles" in src:
+    decorator_src = "\n".join(ast.unparse(d) for d in fn.decorator_list)
+    arg_src = ast.unparse(fn.args)
+    src = f"{decorator_src}\n{arg_src}"
+    if "require_role" in src or "require_roles" in src:
         roles = []
-        for token in ("ADMIN", "ANALYST", "REMEDIATOR", "AUDITOR", "EXECUTIVE"):
+        for token in ("PLATFORM_ADMIN", "TENANT_ADMIN", "ANALYST", "REMEDIATOR", "AUDITOR", "EXECUTIVE", "ADMIN"):
             if f"Role.{token}" in src:
                 roles.append(token.lower())
         if roles:
             return "RBAC (" + ", ".join(roles) + ")"
         return "RBAC"
-    if "get_current_principal" in src or "require_authenticated" in src:
+    if "require_scope" in src or "get_current_principal" in src or "require_authenticated" in src:
         return "JWT / API Key"
     if "verify_internal_job" in src or "x_kavach_signature" in src.lower():
         return "HMAC-SHA256 + Nonce"
@@ -174,11 +176,12 @@ def render_markdown(routes: list[RouteDoc]) -> str:
         "",
         "## Global Conventions",
         "",
-        "- **Base URL**: `https://api.<your-domain>` (versioned routes under `/api/v1`; probes at `/live`, `/health`, `/ready`; signed scheduler at `/internal/jobs/run`).",
+        "- **Base URL**: `https://api.<your-domain>` (versioned business routes under `/api/v1`; probes at `/live`, `/health`, `/ready`; signed scheduler at `/internal/jobs/run`).",
+        "- **Versioning & Deprecation**: See [`VERSIONING-AND-DEPRECATION.md`](./VERSIONING-AND-DEPRECATION.md). Every response emits `X-API-Version`; deprecated routes emit RFC 8594 `Deprecation`, `Sunset`, and `Link; rel=\"deprecation\"` headers.",
         "- **Authentication**: `Authorization: Bearer <jwt>` (web/mobile), `X-API-Key: kvk_...` (scoped automation keys), or `HttpOnly` refresh cookie + `X-CSRF-Token` + `X-Requested-With` on `/api/v1/auth/refresh` and `/api/v1/auth/logout`.",
         "- **Tenant Isolation**: Every tenant-scoped endpoint derives `tenant_id` strictly from the verified JWT/API key principal and binds PostgreSQL RLS via `SET LOCAL app.tenant_id`.",
-        "- **Standard Headers**: `X-API-Version`, `X-Request-ID`, `Retry-After` (on HTTP `429`), `ETag` (conditional `304` responses), and strict OWASP security headers.",
-        "- **Error Envelope**: Non-2xx responses return `{ \"error\": { \"code\": \"...\", \"message\": \"...\", \"request_id\": \"...\", \"details\": [...] } }`.",
+        "- **Standard Headers**: `X-API-Version`, `X-Request-ID`, `Retry-After` (on HTTP `429`), `ETag` (conditional `304` responses), `Deprecation`/`Sunset`/`Link` (when deprecated), and strict OWASP security headers.",
+        "- **Error Format (RFC 9457)**: Non-2xx responses return `Content-Type: application/problem+json` with `{ \"type\": \"...\", \"title\": \"...\", \"status\": 422, \"detail\": \"...\", \"instance\": \"...\", \"code\": \"...\", \"request_id\": \"...\", \"errors\": [{ \"field\": \"...\", \"loc\": [...], \"message\": \"...\", \"code\": \"...\" }] }`.",
         "",
         f"Total endpoints documented: **{len(routes)}** across **{len(by_tag)}** router groups.",
         "",

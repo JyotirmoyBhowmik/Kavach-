@@ -1,0 +1,310 @@
+import type { FormEvent } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { FINDING_STATUS_LABELS } from '../lib/findingDomain';
+import { formatSourceDisplayName } from '../lib/identityDomain';
+import type {
+  ExceptionType,
+  FindingDetail,
+  FindingListItem,
+  FindingStatus,
+  FindingTicket,
+  Severity,
+  TeamRecord,
+  TicketingProvider,
+  UserSummary,
+} from '../types/api';
+import { FindingCollaborationPanel } from './FindingCollaborationPanel';
+import { FindingStatusAndAssignCards } from './FindingStatusAndAssignCards';
+
+const SEVERITY_TEXT_STYLES: Record<Severity, string> = {
+  critical: 'text-red-700 font-semibold',
+  high: 'text-orange-700 font-semibold',
+  medium: 'text-amber-700 font-medium',
+  low: 'text-slate-700',
+  info: 'text-slate-500',
+};
+
+const SLA_TEXT_STYLES: Record<string, string> = {
+  overdue: 'text-red-700 font-semibold',
+  approaching: 'text-amber-700 font-semibold',
+  ok: 'text-emerald-700',
+  closed: 'text-slate-500',
+  none: 'text-slate-400',
+};
+
+const FACTOR_BAR_STYLES: Record<string, string> = {
+  cvss: 'bg-slate-900',
+  epss: 'bg-orange-600',
+  kev: 'bg-red-600',
+  vendor_score: 'bg-indigo-600',
+  asset_criticality: 'bg-teal-600',
+  internet_exposure: 'bg-amber-600',
+};
+
+function formatDateTime(iso: string | null): string {
+  if (!iso) return '—';
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return iso;
+  return new Date(parsed).toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatShortDate(iso: string | null): string {
+  if (!iso) return '—';
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return iso;
+  return new Date(parsed).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function formatSlaCountdown(
+  item: Pick<FindingListItem, 'sla_status' | 'sla_due' | 'hours_remaining' | 'is_overdue'>,
+): string {
+  if (item.sla_status === 'closed') return 'Closed';
+  if (!item.sla_due || item.hours_remaining === null) return 'No SLA';
+  const absHours = Math.abs(item.hours_remaining);
+  const label =
+    absHours >= 48 ? `${String(Math.round(absHours / 24))}d` : `${String(Math.round(absHours))}h`;
+  if (item.is_overdue) return `Overdue by ${label}`;
+  if (item.sla_status === 'approaching') return `Due in ${label} (Approaching)`;
+  return `Due in ${label}`;
+}
+
+interface FindingDetailViewProps {
+  detail: FindingDetail;
+  user: UserSummary | null;
+  users: readonly UserSummary[];
+  teams: readonly TeamRecord[];
+  findingTickets: readonly FindingTicket[];
+  canCreateTicket: boolean;
+  isDetailBusy: boolean;
+  assignUserId: string;
+  assignGroupId: string;
+  onChangeAssignUserId: (id: string) => void;
+  onChangeAssignGroupId: (id: string) => void;
+  onTransition: (nextStatus: FindingStatus, note: string | null) => Promise<void>;
+  onAssign: (event: FormEvent) => Promise<void>;
+  onCreateTicket: (provider: TicketingProvider) => Promise<void>;
+  onAddComment: (body: string) => Promise<void>;
+  onUploadAttachment: (file: File) => Promise<void>;
+  onDownloadAttachment: (attachmentId: string, filename: string) => Promise<void>;
+  onRequestException: (payload: {
+    exception_type: ExceptionType;
+    reason: string;
+    expires_at: string;
+  }) => Promise<void>;
+  onDecideException: (exceptionId: string, approve: boolean, note: string | null) => Promise<void>;
+}
+
+export function FindingDetailView({
+  detail,
+  user,
+  users,
+  teams,
+  findingTickets,
+  canCreateTicket,
+  isDetailBusy,
+  assignUserId,
+  assignGroupId,
+  onChangeAssignUserId,
+  onChangeAssignGroupId,
+  onTransition,
+  onAssign,
+  onCreateTicket,
+  onAddComment,
+  onUploadAttachment,
+  onDownloadAttachment,
+  onRequestException,
+  onDecideException,
+}: FindingDetailViewProps) {
+  const linkedTickets = findingTickets.filter((t) => t.finding_id === detail.id);
+
+  return (
+    <>
+      <section className="space-y-5 rounded-lg border border-slate-200 bg-white p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+              <span className="font-mono font-semibold text-slate-900">
+                {detail.cve_id ?? detail.external_id}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className={SEVERITY_TEXT_STYLES[detail.severity]}>
+                {detail.severity.toUpperCase()}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-medium text-slate-900">
+                {FINDING_STATUS_LABELS[detail.status]}
+              </span>
+              {detail.is_kev && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-semibold text-red-700">CISA KEV</span>
+                </>
+              )}
+              {detail.reopened_count > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums text-amber-700">
+                    Reopened {detail.reopened_count}×
+                  </span>
+                </>
+              )}
+            </div>
+            <h2 className="text-lg font-semibold text-slate-900">{detail.title}</h2>
+            <p className="text-xs text-slate-600">
+              Asset: <span className="font-medium text-slate-900">{detail.asset_name}</span>
+              {' · '}Env: <span className="font-mono">{detail.asset_environment}</span>
+              {' · '}Criticality:{' '}
+              <span className="font-mono tabular-nums">{detail.asset_criticality}/5</span>
+              {' · '}Exposure:{' '}
+              <span>{detail.internet_exposed ? 'Internet-exposed' : 'Internal'}</span>
+            </p>
+          </div>
+
+          <div className="flex shrink-0 items-start gap-6">
+            <div className="text-right">
+              <p className="text-xs text-slate-500">Risk Score</p>
+              <p className="font-mono text-2xl font-bold tabular-nums text-slate-900">
+                {detail.risk_score.toFixed(1)}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-xs text-slate-500">SLA Status</p>
+              <p
+                className={`font-mono text-sm tabular-nums ${SLA_TEXT_STYLES[detail.sla_status] ?? 'text-slate-500'}`}
+              >
+                {formatSlaCountdown(detail)}
+              </p>
+              {detail.sla_due && (
+                <p className="font-mono text-xs tabular-nums text-slate-500">
+                  {formatShortDate(detail.sla_due)}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {detail.vulnerability_description && (
+          <p className="text-sm leading-relaxed text-slate-700">
+            {detail.vulnerability_description}
+          </p>
+        )}
+
+        <div className="space-y-2 border-t border-slate-200 pt-4 text-xs text-slate-600">
+          <p>
+            <span className="font-medium text-slate-900">{detail.seen_by_label}</span>
+            {' · '}First seen{' '}
+            <span className="font-mono tabular-nums">{formatDateTime(detail.first_seen_at)}</span>
+            {' · '}Last seen{' '}
+            <span className="font-mono tabular-nums">{formatDateTime(detail.last_seen_at)}</span>
+          </p>
+          {detail.has_source_conflict && detail.conflict_summary && (
+            <div className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+              <span>{detail.conflict_summary}</span>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <FindingStatusAndAssignCards
+        detail={detail}
+        users={users}
+        teams={teams}
+        isDetailBusy={isDetailBusy}
+        assignUserId={assignUserId}
+        assignGroupId={assignGroupId}
+        onChangeAssignUserId={onChangeAssignUserId}
+        onChangeAssignGroupId={onChangeAssignGroupId}
+        onTransition={onTransition}
+        onAssign={onAssign}
+      />
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-6">
+          <h3 className="text-sm font-semibold text-slate-900">Risk Score Factor Breakdown</h3>
+          {detail.risk_breakdown ? (
+            <div className="space-y-3">
+              {detail.risk_breakdown.factors.map((factor) => (
+                <div key={factor.factor} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-slate-800">{factor.label}</span>
+                    <span className="font-mono tabular-nums text-slate-600">
+                      {factor.contribution.toFixed(1)} / {factor.effective_weight_pct.toFixed(0)}{' '}
+                      pts
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-sm bg-slate-100">
+                    <div
+                      className={`h-full ${FACTOR_BAR_STYLES[factor.factor] ?? 'bg-slate-700'}`}
+                      style={{
+                        width: `${String(Math.min(100, Math.round(factor.normalized_score)))}%`,
+                      }}
+                    />
+                  </div>
+                  <p className="text-xs text-slate-500">{factor.explanation}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-500">
+              Score breakdown will appear after risk recomputation.
+            </p>
+          )}
+        </section>
+
+        <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-6">
+          <h3 className="text-sm font-semibold text-slate-900">
+            Source Provenance ({detail.sources.length || detail.seen_sources.length})
+          </h3>
+          {detail.sources.length > 0 ? (
+            <div className="divide-y divide-slate-200">
+              {detail.sources.map((src) => (
+                <div
+                  key={src.id}
+                  className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                >
+                  <div>
+                    <p className="font-medium text-slate-900">
+                      {formatSourceDisplayName(src.source)}
+                    </p>
+                    <p className="font-mono text-slate-500">{src.source_finding_id}</p>
+                  </div>
+                  <div className="text-right font-mono tabular-nums">
+                    <p className="text-slate-800">{src.state}</p>
+                    <p className="text-slate-500">{formatShortDate(src.last_seen_at)}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-600">{detail.seen_by_label}</p>
+          )}
+        </section>
+      </div>
+
+      <FindingCollaborationPanel
+        detail={detail}
+        user={user}
+        canCreateTicket={canCreateTicket}
+        linkedTickets={linkedTickets}
+        isDetailBusy={isDetailBusy}
+        onCreateTicket={onCreateTicket}
+        onAddComment={onAddComment}
+        onUploadAttachment={onUploadAttachment}
+        onDownloadAttachment={onDownloadAttachment}
+        onRequestException={onRequestException}
+        onDecideException={onDecideException}
+      />
+    </>
+  );
+}

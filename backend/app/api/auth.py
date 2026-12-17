@@ -12,7 +12,7 @@ from app.core.database import get_auth_db_session, get_tenant_db_session
 from app.core.errors import AuthorizationError, ErrorEnvelope, KavachError
 from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import extract_client_ip, rate_limit_auth, rate_limit_tenant
-from app.core.security import Principal, get_current_principal
+from app.core.security import Principal, Role, get_current_principal, require_role
 from app.models.mobile import ClientType
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.auth_repository import AuthRepository
@@ -444,12 +444,21 @@ async def exchange_oidc_pkce(
     "/mfa/enroll",
     response_model=MfaEnrollResponse,
     dependencies=[Depends(rate_limit_tenant("mfa_enroll"))],
-    responses={401: {"model": ErrorEnvelope}},
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
     summary="Initiate TOTP MFA enrollment and generate single-use recovery codes",
 )
 async def enroll_mfa(
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            Role.EXECUTIVE,
+            required_scopes=("auth:write",),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: AuthService = Depends(get_tenant_auth_service),
 ) -> MfaEnrollResponse:
@@ -463,13 +472,22 @@ async def enroll_mfa(
     "/mfa/confirm",
     response_model=MfaConfirmResponse,
     dependencies=[Depends(rate_limit_tenant("mfa_confirm"))],
-    responses={401: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}},
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}},
     summary="Confirm TOTP enrollment with a valid 6-digit authenticator code",
 )
 async def confirm_mfa(
     payload: MfaConfirmRequest,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            Role.EXECUTIVE,
+            required_scopes=("auth:write",),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: AuthService = Depends(get_tenant_auth_service),
 ) -> MfaConfirmResponse:
@@ -577,14 +595,23 @@ async def logout(
     "/change-password",
     response_model=ChangePasswordResponse,
     dependencies=[Depends(rate_limit_tenant("change_password"))],
-    responses={401: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
     summary="Change authenticated user's password and revoke all active device sessions",
 )
 async def change_password(
     payload: ChangePasswordRequest,
     request: Request,
     response: Response,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            Role.EXECUTIVE,
+            required_scopes=("auth:write",),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     settings: Settings = Depends(get_settings),
     service: AuthService = Depends(get_tenant_auth_service),
@@ -612,13 +639,23 @@ async def change_password(
     responses={
         304: {"description": "Not Modified (ETag matched If-None-Match)"},
         401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
     },
     summary="Return the current authenticated user, tenant, and roles for frontend page loads",
 )
 async def get_auth_session(
     request: Request,
     response: Response,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            Role.EXECUTIVE,
+            required_scopes=("auth:read",),
+        )
+    ),
     service: AuthService = Depends(get_tenant_auth_service),
 ) -> AuthSessionResponse | Response:
     result = await service.get_session_context(principal)
@@ -632,13 +669,23 @@ async def get_auth_session(
     responses={
         304: {"description": "Not Modified (ETag matched If-None-Match)"},
         401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
     },
     summary="Return the authenticated user's profile, tenant, role, and domain/group memberships",
 )
 async def get_me(
     request: Request,
     response: Response,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            Role.EXECUTIVE,
+            required_scopes=("auth:read",),
+        )
+    ),
     service: AuthService = Depends(get_tenant_auth_service),
 ) -> UserSummary | Response:
     result = await service.get_current_user_summary(principal)

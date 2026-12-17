@@ -12,7 +12,8 @@ export interface ParsedSentryDsn {
   projectId: string;
 }
 
-const SECRET_RE = /(bearer\s+[a-z0-9._~+/=-]{8,}|kvk_[a-z0-9_-]{8,}|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/gi;
+const SECRET_RE =
+  /(bearer\s+[a-z0-9._~+/=-]{8,}|kvk_[a-z0-9_-]{8,}|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/gi;
 
 export function parseSentryDsn(rawDsn: string | undefined): ParsedSentryDsn | null {
   if (!rawDsn || !rawDsn.trim()) return null;
@@ -52,7 +53,9 @@ export function buildSentryEnvelope(
   const eventId =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID().replace(/-/g, '')
-      : `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 18)}`.padEnd(32, '0').slice(0, 32);
+      : `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 18)}`
+          .padEnd(32, '0')
+          .slice(0, 32);
 
   const header = JSON.stringify({
     event_id: eventId,
@@ -93,7 +96,7 @@ export function initFrontendObservability(options?: {
       stack,
       environment: options?.environment,
       release: options?.release,
-      urlPath: window.location?.pathname,
+      urlPath: window.location.pathname,
     });
     const url = `${parsed.envelopeUrl}?sentry_key=${encodeURIComponent(parsed.publicKey)}&sentry_version=7`;
     if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
@@ -104,13 +107,19 @@ export function initFrontendObservability(options?: {
   };
 
   window.addEventListener('error', (event) => {
-    dispatch(event.message || 'Unhandled window error', event.error?.stack);
+    const errorValue: unknown = event.error;
+    const stack = errorValue instanceof Error ? errorValue.stack : undefined;
+    dispatch(event.message || 'Unhandled window error', stack);
   });
 
   window.addEventListener('unhandledrejection', (event) => {
-    const reason = event.reason;
+    const reason: unknown = event.reason;
     const message =
-      reason instanceof Error ? reason.message : typeof reason === 'string' ? reason : 'Unhandled promise rejection';
+      reason instanceof Error
+        ? reason.message
+        : typeof reason === 'string'
+          ? reason
+          : 'Unhandled promise rejection';
     dispatch(message, reason instanceof Error ? reason.stack : undefined);
   });
 

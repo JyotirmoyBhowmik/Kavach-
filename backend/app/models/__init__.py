@@ -1,5 +1,20 @@
 """SQLAlchemy 2.0 ORM models package."""
 
+from app.models.agent import (
+    Agent,
+    AgentIngestRecord,
+    AgentStatus,
+    ConfigCheckStatus,
+    EnrollmentToken,
+    ListeningProtocol,
+    PackageEcosystem,
+)
+from app.models.agent_inventory import (
+    AssetConfigResult,
+    AssetListeningPort,
+    AssetPackage,
+    InventorySnapshot,
+)
 from app.models.asset import Asset, AssetType, Environment
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models.collector import (
@@ -97,12 +112,18 @@ from app.models.scan import (
 )
 
 __all__ = [
+    "Agent",
+    "AgentIngestRecord",
+    "AgentStatus",
     "Asset",
+    "AssetConfigResult",
     "AssetIdentifier",
     "AssetIdentifierKind",
+    "AssetListeningPort",
     "AssetMatchCandidate",
     "AssetMatchCandidateStatus",
     "AssetMergeEvent",
+    "AssetPackage",
     "AssetType",
     "AuditLog",
     "Base",
@@ -111,6 +132,7 @@ __all__ = [
     "CollectorBatch",
     "CollectorBatchType",
     "CollectorStatus",
+    "ConfigCheckStatus",
     "Connector",
     "ConnectorAlert",
     "ConnectorAlertStatus",
@@ -121,6 +143,7 @@ __all__ = [
     "DigestFrequency",
     "Domain",
     "DomainMembership",
+    "EnrollmentToken",
     "EnrichmentFeed",
     "EnrichmentSyncState",
     "EnrichmentSyncStatus",
@@ -141,6 +164,8 @@ __all__ = [
     "GroupMembership",
     "InAppNotification",
     "InternalJobNonce",
+    "InventorySnapshot",
+    "ListeningProtocol",
     "MatchConfidenceTier",
     "MfaRecoveryCode",
     "NotificationDeliveryLog",
@@ -149,6 +174,7 @@ __all__ = [
     "Organization",
     "OutboundWebhook",
     "OutboundWebhookDelivery",
+    "PackageEcosystem",
     "PushPlatform",
     "PushProvider",
     "PushToken",

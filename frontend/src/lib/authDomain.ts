@@ -53,6 +53,11 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     allowedRoles: ['admin', 'auditor'],
   },
   {
+    id: 'agents',
+    label: 'Endpoint Agents',
+    allowedRoles: ['admin', 'analyst', 'auditor'],
+  },
+  {
     id: 'integrations',
     label: 'Integrations',
     allowedRoles: ['admin', 'auditor'],
@@ -84,8 +89,10 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
   },
 ];
 
-export function normalizeRole(role: string | Role | null | undefined): Role {
-  const normalized = String(role ?? '').trim().toLowerCase();
+export function normalizeRole(role: string | null | undefined): Role {
+  const normalized = String(role ?? '')
+    .trim()
+    .toLowerCase();
   if (normalized === 'tenant_admin' || normalized === 'platform_admin' || normalized === 'admin') {
     return 'admin';
   }
@@ -115,25 +122,28 @@ export function normalizeUserSummary(user: UserSummary): UserSummary {
   };
 }
 
-export function getNavRoutesForRole(role: Role | string): RoutePolicy[] {
+export function getNavRoutesForRole(role: string): RoutePolicy[] {
   const canonical = normalizeRole(role);
   return ROUTE_POLICIES.filter((route) => route.allowedRoles.includes(canonical));
 }
 
-export function getDefaultRouteForRole(role: Role | string): AppRouteId {
+export function getDefaultRouteForRole(role: string): AppRouteId {
   const canonical = normalizeRole(role);
   if (canonical === 'executive') return 'executive';
   if (canonical === 'remediator') return 'users-teams';
   return 'overview';
 }
 
-export function isRoleAllowedOnRoute(role: Role | string, routeId: AppRouteId): boolean {
+export function isRoleAllowedOnRoute(role: string, routeId: AppRouteId): boolean {
   const policy = ROUTE_POLICIES.find((item) => item.id === routeId);
   if (!policy) return false;
   return policy.allowedRoles.includes(normalizeRole(role));
 }
 
-export function filterVisibleTeams(user: UserSummary, allTeams: readonly TeamRecord[]): TeamRecord[] {
+export function filterVisibleTeams(
+  user: UserSummary,
+  allTeams: readonly TeamRecord[],
+): TeamRecord[] {
   const sameOrg = allTeams.filter((team) => team.organization_id === user.organization_id);
   const canonical = normalizeRole(user.role);
   if (canonical === 'admin' || canonical === 'auditor') {
@@ -164,7 +174,12 @@ export function validatePasswordStrength(password: string): string | null {
   if (password.length < 12) {
     return 'Password must be at least 12 characters long.';
   }
-  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
+  if (
+    !/[A-Z]/.test(password) ||
+    !/[a-z]/.test(password) ||
+    !/\d/.test(password) ||
+    !/[^A-Za-z0-9]/.test(password)
+  ) {
     return 'Password must include uppercase, lowercase, a number, and a special character.';
   }
   return null;

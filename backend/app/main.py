@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.agents import agent_machine_v1_router
 from app.api.health import probe_router
 from app.api.internal_jobs import internal_jobs_router
 from app.api.v1.router import api_v1_router
@@ -96,10 +97,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "X-Device-Name",
             "X-Device-OS",
             "X-App-Version",
+            "X-Client-Cert-SHA256",
+            "X-Kavach-Agent-Id",
+            "Idempotency-Key",
+            "Content-Encoding",
         ],
         expose_headers=[
             "ETag",
             API_VERSION_HEADER,
+            "Deprecation",
+            "Sunset",
+            "Link",
             "X-Request-ID",
             "Retry-After",
         ],
@@ -114,6 +122,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application.include_router(probe_router)
     application.include_router(internal_jobs_router)
+    application.include_router(agent_machine_v1_router)
     application.include_router(api_v1_router, prefix=cfg.api_v1_prefix)
     if expose_docs:
         configure_openapi(application, cfg)

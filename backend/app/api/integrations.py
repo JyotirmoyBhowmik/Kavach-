@@ -10,7 +10,7 @@ from app.core.database import get_tenant_db_session
 from app.core.encryption import CredentialEncryptionService
 from app.core.errors import ErrorEnvelope
 from app.core.rate_limit import rate_limit_tenant
-from app.core.security import Principal, require_scope
+from app.core.security import Principal, Role, require_role
 from app.models.integration import TicketingProvider
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.finding_repository import FindingRepository
@@ -96,7 +96,9 @@ def get_ticketing_service(
     summary="List configured Jira and ServiceNow integrations (secrets are never returned)",
 )
 async def list_ticketing_integrations(
-    principal: Principal = Depends(require_scope("integrations:read")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, Role.AUDITOR, required_scopes=("integrations:read",))
+    ),
     service: TicketingIntegrationService = Depends(get_ticketing_service),
 ) -> TicketingIntegrationListResponse:
     return await service.list_integrations(principal=principal)
@@ -118,7 +120,9 @@ async def upsert_ticketing_integration(
     payload: TicketingIntegrationUpsertRequest,
     request: Request,
     response: Response,
-    principal: Principal = Depends(require_scope("integrations:write")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("integrations:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: TicketingIntegrationService = Depends(get_ticketing_service),
 ) -> TicketingIntegrationResponse:
@@ -149,7 +153,9 @@ async def upsert_ticketing_integration(
 async def delete_ticketing_integration(
     provider: TicketingProvider,
     request: Request,
-    principal: Principal = Depends(require_scope("integrations:write")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("integrations:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: TicketingIntegrationService = Depends(get_ticketing_service),
 ) -> Response:
@@ -172,7 +178,15 @@ async def delete_ticketing_integration(
 )
 async def list_finding_tickets(
     finding_id: UUID,
-    principal: Principal = Depends(require_scope("findings:read")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            required_scopes=("findings:read",),
+        )
+    ),
     service: TicketingIntegrationService = Depends(get_ticketing_service),
 ) -> FindingTicketListResponse:
     return await service.list_tickets_for_finding(finding_id=finding_id, principal=principal)
@@ -196,7 +210,14 @@ async def create_finding_ticket(
     finding_id: UUID,
     payload: FindingTicketCreateRequest,
     request: Request,
-    principal: Principal = Depends(require_scope("tickets:write", "findings:write")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            required_scopes=("tickets:write", "findings:write"),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: TicketingIntegrationService = Depends(get_ticketing_service),
 ) -> FindingTicketResponse:
@@ -222,7 +243,9 @@ async def create_finding_ticket(
     summary="List scoped automation API keys (key hashes and plaintext secrets are never exposed)",
 )
 async def list_api_keys(
-    principal: Principal = Depends(require_scope("integrations:read")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, Role.AUDITOR, required_scopes=("integrations:read",))
+    ),
     service: ApiKeyService = Depends(get_api_key_service),
 ) -> ApiKeyListResponse:
     return await service.list_api_keys(principal=principal)
@@ -240,7 +263,9 @@ async def create_api_key(
     payload: ApiKeyCreateRequest,
     request: Request,
     response: Response,
-    principal: Principal = Depends(require_scope("integrations:write")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("integrations:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: ApiKeyService = Depends(get_api_key_service),
 ) -> ApiKeyCreatedResponse:
@@ -275,7 +300,9 @@ async def create_api_key(
 async def revoke_api_key(
     key_id: UUID,
     request: Request,
-    principal: Principal = Depends(require_scope("integrations:write")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("integrations:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: ApiKeyService = Depends(get_api_key_service),
 ) -> ApiKeyResponse:
@@ -304,7 +331,9 @@ async def revoke_api_key(
     summary="List tenant outbound webhooks (signing secrets are encrypted at rest and never returned)",
 )
 async def list_outbound_webhooks(
-    principal: Principal = Depends(require_scope("integrations:read")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, Role.AUDITOR, required_scopes=("integrations:read",))
+    ),
     service: OutboundWebhookService = Depends(get_outbound_webhook_service),
 ) -> OutboundWebhookListResponse:
     return await service.list_webhooks(principal=principal)
@@ -322,7 +351,9 @@ async def create_outbound_webhook(
     payload: OutboundWebhookCreateRequest,
     request: Request,
     response: Response,
-    principal: Principal = Depends(require_scope("integrations:write")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("integrations:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: OutboundWebhookService = Depends(get_outbound_webhook_service),
 ) -> OutboundWebhookCreatedResponse:
@@ -353,7 +384,9 @@ async def update_outbound_webhook(
     payload: OutboundWebhookUpdateRequest,
     request: Request,
     response: Response,
-    principal: Principal = Depends(require_scope("integrations:write")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("integrations:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: OutboundWebhookService = Depends(get_outbound_webhook_service),
 ) -> OutboundWebhookCreatedResponse | OutboundWebhookResponse:
@@ -383,7 +416,9 @@ async def update_outbound_webhook(
 async def delete_outbound_webhook(
     webhook_id: UUID,
     request: Request,
-    principal: Principal = Depends(require_scope("integrations:write")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("integrations:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: OutboundWebhookService = Depends(get_outbound_webhook_service),
 ) -> Response:
@@ -406,7 +441,9 @@ async def delete_outbound_webhook(
 async def list_outbound_webhook_deliveries(
     webhook_id: UUID,
     limit: int = Query(default=50, ge=1, le=200),
-    principal: Principal = Depends(require_scope("integrations:read")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, Role.AUDITOR, required_scopes=("integrations:read",))
+    ),
     service: OutboundWebhookService = Depends(get_outbound_webhook_service),
 ) -> OutboundWebhookDeliveryListResponse:
     return await service.list_deliveries(
@@ -425,7 +462,9 @@ async def list_outbound_webhook_deliveries(
 async def test_outbound_webhook(
     webhook_id: UUID,
     request: Request,
-    principal: Principal = Depends(require_scope("integrations:write")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("integrations:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: OutboundWebhookService = Depends(get_outbound_webhook_service),
 ) -> OutboundWebhookDeliveryResponse:
@@ -449,7 +488,9 @@ async def retry_outbound_webhook_delivery(
     webhook_id: UUID,
     delivery_id: UUID,
     request: Request,
-    principal: Principal = Depends(require_scope("integrations:write")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("integrations:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: OutboundWebhookService = Depends(get_outbound_webhook_service),
 ) -> OutboundWebhookDeliveryResponse:

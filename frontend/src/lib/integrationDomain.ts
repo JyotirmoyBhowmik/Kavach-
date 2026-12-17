@@ -2,6 +2,7 @@ import type {
   ApiKeyCreateInput,
   OutboundWebhookCreateInput,
   Role,
+  TicketingIntegration,
   TicketingIntegrationUpsert,
   TicketingProvider,
 } from '../types/api';
@@ -153,7 +154,12 @@ export function validateHttpsTargetUrl(rawUrl: string): string | null {
   ) {
     return `Host '${host}' is not allowed for outbound integrations.`;
   }
-  if (host === '::1' || host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) {
+  if (
+    host === '::1' ||
+    host.startsWith('fe80:') ||
+    host.startsWith('fc') ||
+    host.startsWith('fd')
+  ) {
     return 'Private or link-local IPv6 targets are not allowed.';
   }
   if (isBlockedPrivateIpv4(host)) {
@@ -186,14 +192,17 @@ export function validateApiKeyCreate(input: ApiKeyCreateInput): string | null {
   if (!input.name.trim() || input.name.trim().length < 2) {
     return 'API key name must be at least 2 characters.';
   }
-  if (!input.scopes || input.scopes.length === 0) {
+  if (input.scopes.length === 0) {
     return 'Select at least one permission scope for the API key.';
   }
   const invalid = input.scopes.filter((s) => !ALLOWED_API_KEY_SCOPES.includes(s));
   if (invalid.length > 0) {
     return `Unsupported API key scope: ${invalid.join(', ')}`;
   }
-  if (input.expires_in_days !== null && (input.expires_in_days < 1 || input.expires_in_days > 365)) {
+  if (
+    input.expires_in_days !== null &&
+    (input.expires_in_days < 1 || input.expires_in_days > 365)
+  ) {
     return 'API key expiry must be between 1 and 365 days.';
   }
   return null;
@@ -205,7 +214,7 @@ export function validateOutboundWebhookCreate(input: OutboundWebhookCreateInput)
   }
   const urlErr = validateHttpsTargetUrl(input.target_url);
   if (urlErr) return urlErr;
-  if (!input.events || input.events.length === 0) {
+  if (input.events.length === 0) {
     return 'Subscribe to at least one event.';
   }
   const invalid = input.events.filter((e) => !ALLOWED_WEBHOOK_EVENTS.includes(e));
@@ -241,4 +250,58 @@ export function getApiKeyStatusLabel(key: {
   if (!key.is_active) return 'Expired';
   if (key.expires_at && Date.parse(key.expires_at) <= Date.now()) return 'Expired';
   return 'Active';
+}
+
+export function buildTicketingProviderDraft(
+  provider: TicketingProvider,
+  existing?: TicketingIntegration,
+): TicketingIntegrationUpsert {
+  if (existing) {
+    return {
+      name: existing.name,
+      base_url: existing.base_url,
+      project_or_table: existing.project_or_table,
+      default_issue_type: existing.default_issue_type,
+      is_enabled: existing.is_enabled,
+      two_way_sync_enabled: existing.two_way_sync_enabled,
+      auth_email_or_username: existing.auth_email_or_username ?? '',
+      api_token_or_password: '',
+      clear_api_token: false,
+      webhook_secret: '',
+      rotate_webhook_secret: false,
+      inbound_status_map: existing.inbound_status_map,
+      outbound_status_map: existing.outbound_status_map,
+    };
+  }
+  return provider === 'jira'
+    ? {
+        name: 'Jira Cloud Security',
+        base_url: 'https://your-org.atlassian.net',
+        project_or_table: 'SEC',
+        default_issue_type: 'Security Bug',
+        is_enabled: true,
+        two_way_sync_enabled: true,
+        auth_email_or_username: '',
+        api_token_or_password: '',
+        clear_api_token: false,
+        webhook_secret: '',
+        rotate_webhook_secret: false,
+        inbound_status_map: { ...DEFAULT_JIRA_INBOUND_MAP },
+        outbound_status_map: { ...DEFAULT_JIRA_OUTBOUND_MAP },
+      }
+    : {
+        name: 'ServiceNow SecOps',
+        base_url: 'https://your-instance.service-now.com',
+        project_or_table: 'incident',
+        default_issue_type: 'Security Vulnerability',
+        is_enabled: true,
+        two_way_sync_enabled: true,
+        auth_email_or_username: '',
+        api_token_or_password: '',
+        clear_api_token: false,
+        webhook_secret: '',
+        rotate_webhook_secret: false,
+        inbound_status_map: { ...DEFAULT_SERVICENOW_INBOUND_MAP },
+        outbound_status_map: { ...DEFAULT_SERVICENOW_OUTBOUND_MAP },
+      };
 }

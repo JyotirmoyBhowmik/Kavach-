@@ -1,30 +1,16 @@
-import { useEffect, useState } from 'react';
-import { Download, FileSpreadsheet, FileText, RefreshCw } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { useCallback, useEffect, useState } from 'react';
+import { FileSpreadsheet, FileText, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { SEVERITY_COLORS } from '../lib/reportingDomain';
+import { extractApiErrorMessage } from '../lib/kavachDomain';
 import type { Role } from '../types/api';
-import { ChartPanel } from './ChartPanel';
+import {
+  FindingsTrendPanel,
+  GroupBacklogPanel,
+  SeverityDistributionPanel,
+} from './DashboardTrendPanels';
+import { ReportExportsPanel } from './ReportExportsPanel';
 
-const CANONICAL_ROLES: readonly Role[] = [
-  'admin',
-  'analyst',
-  'remediator',
-  'auditor',
-  'executive',
-];
+const CANONICAL_ROLES: readonly Role[] = ['admin', 'analyst', 'remediator', 'auditor', 'executive'];
 
 export function ExecutiveDashboardSection() {
   const {
@@ -45,36 +31,34 @@ export function ExecutiveDashboardSection() {
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
-  useEffect(() => {
-    void refreshDashboardMetrics(false);
-    void refreshMyReports();
-  }, [refreshDashboardMetrics, refreshMyReports]);
+  const loadMetrics = useCallback(
+    async (forceRefresh: boolean) => {
+      setIsLoading(true);
+      setExportError(null);
+      try {
+        await Promise.all([refreshDashboardMetrics(forceRefresh), refreshMyReports()]);
+      } catch (err) {
+        setExportError(extractApiErrorMessage(err));
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [refreshDashboardMetrics, refreshMyReports],
+  );
 
-  const handleRefresh = async () => {
-    setIsLoading(true);
-    setExportError(null);
-    try {
-      await refreshDashboardMetrics(true);
-      await refreshMyReports();
-    } catch (err) {
-      setExportError(err instanceof Error ? err.message : 'Unable to refresh executive metrics.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  useEffect(() => {
+    void loadMetrics(false);
+  }, [loadMetrics]);
 
   const handleGenerateReport = async (format: 'pdf' | 'csv') => {
     setExportError(null);
     setExportStatus(null);
     try {
-      const created = await generateReportExport({
-        report_type: 'executive',
-        format,
-      });
-      setExportStatus(`Generated ${created.filename} (${created.size_bytes} bytes).`);
+      const created = await generateReportExport({ report_type: 'executive', format });
+      setExportStatus(`Generated ${created.filename} (${String(created.size_bytes)} bytes).`);
       await downloadReportExport(created.id);
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : 'Unable to generate report.');
+      setExportError(extractApiErrorMessage(err));
     }
   };
 
@@ -85,14 +69,12 @@ export function ExecutiveDashboardSection() {
       await streamCsvReport('executive');
       setExportStatus('Streamed executive posture CSV report.');
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : 'Unable to stream CSV report.');
+      setExportError(extractApiErrorMessage(err));
     }
   };
 
   const severityItems = dashboardMetrics?.open_findings_by_severity.items ?? [];
-  const trendItems = (dashboardMetrics?.trend_90d.items ?? []).slice(-trendWindow);
   const topAssets = dashboardMetrics?.top_risky_assets ?? [];
-  const groupItems = dashboardMetrics?.findings_by_group ?? [];
   const sla = dashboardMetrics?.sla_compliance;
   const kev = dashboardMetrics?.open_kev_findings;
   const mttr = dashboardMetrics?.mttr_by_severity;
@@ -123,9 +105,8 @@ export function ExecutiveDashboardSection() {
           </p>
           {dashboardMetrics && (
             <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
-              Read-only posture view
-              <span aria-hidden="true"> · </span>
-              Updated {new Date(dashboardMetrics.generated_at).toLocaleString()}
+              Read-only posture view · Updated{' '}
+              {new Date(dashboardMetrics.generated_at).toLocaleString()}
             </p>
           )}
         </div>
@@ -133,17 +114,20 @@ export function ExecutiveDashboardSection() {
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => void handleRefresh()}
+            onClick={() => void loadMetrics(true)}
             disabled={isLoading}
-            className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+            className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
             <span>{isLoading ? 'Refreshing…' : 'Refresh'}</span>
           </button>
           <button
             type="button"
             onClick={() => void handleStreamCsv()}
-            className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+            className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Stream CSV</span>
@@ -151,7 +135,7 @@ export function ExecutiveDashboardSection() {
           <button
             type="button"
             onClick={() => void handleGenerateReport('pdf')}
-            className="inline-flex min-h-10 items-center gap-2 rounded-md bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+            className="inline-flex min-h-10 items-center gap-2 rounded-md bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800"
           >
             <FileText className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Export PDF Report</span>
@@ -172,8 +156,16 @@ export function ExecutiveDashboardSection() {
         </div>
       )}
 
-      {/* Executive KPI Strip */}
-      <section aria-label="Executive security metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {isLoading && !dashboardMetrics && (
+        <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          Loading organization security metrics…
+        </div>
+      )}
+
+      <section
+        aria-label="Executive security metrics"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
         <div className="rounded-lg border border-slate-200 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">Open Findings</p>
           <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
@@ -188,13 +180,7 @@ export function ExecutiveDashboardSection() {
           <p className="text-xs font-medium text-slate-500">SLA Compliance</p>
           <div className="mt-2 flex items-baseline gap-2">
             <p
-              className={`text-2xl font-bold tracking-tight tabular-nums ${
-                (sla?.compliance_pct ?? 100) >= 90
-                  ? 'text-emerald-700'
-                  : (sla?.compliance_pct ?? 100) >= 75
-                    ? 'text-amber-700'
-                    : 'text-red-700'
-              }`}
+              className={`text-2xl font-bold tracking-tight tabular-nums ${(sla?.compliance_pct ?? 100) >= 90 ? 'text-emerald-700' : (sla?.compliance_pct ?? 100) >= 75 ? 'text-amber-700' : 'text-red-700'}`}
             >
               {(sla?.compliance_pct ?? 100).toFixed(1)}%
             </p>
@@ -234,214 +220,49 @@ export function ExecutiveDashboardSection() {
         </div>
       </section>
 
-      {/* Primary Charts Grid */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <ChartPanel
-          id="exec-severity-chart"
-          title="Open Findings by Severity"
-          subtitle="Active backlog across all monitored assets"
-          chart={
-            <div className="h-64 w-full" role="img" aria-label="Bar chart of open findings by severity">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={severityItems} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis dataKey="severity" tick={{ fontSize: 12, fill: '#475569' }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#475569' }} />
-                  <Tooltip />
-                  <Bar dataKey="count" name="Open Findings" radius={[4, 4, 0, 0]}>
-                    {severityItems.map((entry) => (
-                      <Cell
-                        key={entry.severity}
-                        fill={SEVERITY_COLORS[entry.severity] ?? '#475569'}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          }
-          table={
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-600">
-                <tr>
-                  <th scope="col" className="px-4 py-2.5">Severity</th>
-                  <th scope="col" className="px-4 py-2.5 text-right">Open Count</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {severityItems.map((row) => (
-                  <tr key={row.severity}>
-                    <td className="px-4 py-2.5 font-medium capitalize text-slate-900">{row.severity}</td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-800">{row.count}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          }
-        />
-
-        <ChartPanel
-          id="exec-trend-chart"
-          title="New vs Closed Findings Trend"
-          subtitle={`${dashboardMetrics?.trend_90d.total_new ?? 0} newly discovered · ${dashboardMetrics?.trend_90d.total_closed ?? 0} closed in 90 days`}
-          headerRight={
-            <div role="group" aria-label="Trend window" className="inline-flex rounded-md border border-slate-300 bg-white p-0.5">
-              <button
-                type="button"
-                onClick={() => setTrendWindow(30)}
-                aria-pressed={trendWindow === 30}
-                className={`rounded px-2 py-1 text-xs font-medium ${
-                  trendWindow === 30 ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                30d
-              </button>
-              <button
-                type="button"
-                onClick={() => setTrendWindow(90)}
-                aria-pressed={trendWindow === 90}
-                className={`rounded px-2 py-1 text-xs font-medium ${
-                  trendWindow === 90 ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                90d
-              </button>
-            </div>
-          }
-          chart={
-            <div className="h-64 w-full" role="img" aria-label="Area chart of daily new versus closed findings">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={trendItems} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis
-                    dataKey="date"
-                    tick={{ fontSize: 11, fill: '#475569' }}
-                    minTickGap={20}
-                  />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#475569' }} />
-                  <Tooltip />
-                  <Legend />
-                  <Area
-                    type="monotone"
-                    dataKey="new_count"
-                    name="New Findings"
-                    stroke="#DC2626"
-                    fill="#FEE2E2"
-                    strokeWidth={2}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="closed_count"
-                    name="Closed Findings"
-                    stroke="#0D9488"
-                    fill="#CCFBF1"
-                    strokeWidth={2}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          }
-          table={
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-600">
-                <tr>
-                  <th scope="col" className="px-4 py-2.5">Date (UTC)</th>
-                  <th scope="col" className="px-4 py-2.5 text-right">New</th>
-                  <th scope="col" className="px-4 py-2.5 text-right">Closed</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {trendItems
-                  .filter((p) => p.new_count > 0 || p.closed_count > 0)
-                  .slice(-20)
-                  .map((row) => (
-                    <tr key={row.date}>
-                      <td className="px-4 py-2 font-mono text-xs text-slate-900">{row.date}</td>
-                      <td className="px-4 py-2 text-right font-mono tabular-nums text-red-700">{row.new_count}</td>
-                      <td className="px-4 py-2 text-right font-mono tabular-nums text-emerald-700">{row.closed_count}</td>
-                    </tr>
-                  ))}
-                {trendItems.every((p) => p.new_count === 0 && p.closed_count === 0) && (
-                  <tr>
-                    <td colSpan={3} className="px-4 py-4 text-center text-xs text-slate-500">
-                      No finding activity recorded in this window.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          }
+        <SeverityDistributionPanel idPrefix="exec" metrics={dashboardMetrics} />
+        <FindingsTrendPanel
+          idPrefix="exec"
+          metrics={dashboardMetrics}
+          trendWindow={trendWindow}
+          onTrendWindowChange={setTrendWindow}
         />
       </div>
 
-      {/* Findings by Group Chart */}
-      <ChartPanel
-        id="exec-group-chart"
-        title="Risk & Backlog by Group"
-        subtitle="Open findings and overdue counts segmented by owning team"
-        chart={
-          <div className="h-64 w-full" role="img" aria-label="Bar chart of open and overdue findings by group">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={groupItems} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                <XAxis dataKey="group_name" tick={{ fontSize: 12, fill: '#475569' }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#475569' }} />
-                <Tooltip />
-                <Legend />
-                <Bar dataKey="open_count" name="Open Findings" fill="#0F172A" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="overdue_count" name="Overdue" fill="#DC2626" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        }
-        table={
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-600">
-              <tr>
-                <th scope="col" className="px-4 py-2.5">Group</th>
-                <th scope="col" className="px-4 py-2.5 text-right">Open</th>
-                <th scope="col" className="px-4 py-2.5 text-right">Crit/High</th>
-                <th scope="col" className="px-4 py-2.5 text-right">Overdue</th>
-                <th scope="col" className="px-4 py-2.5 text-right">KEV</th>
-                <th scope="col" className="px-4 py-2.5 text-right">Avg Risk</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {groupItems.map((g) => (
-                <tr key={g.group_id}>
-                  <td className="px-4 py-2.5 font-medium text-slate-900">{g.group_name}</td>
-                  <td className="px-4 py-2.5 text-right font-mono tabular-nums">{g.open_count}</td>
-                  <td className="px-4 py-2.5 text-right font-mono tabular-nums">{g.critical_high_count}</td>
-                  <td className="px-4 py-2.5 text-right font-mono tabular-nums text-red-700">{g.overdue_count}</td>
-                  <td className="px-4 py-2.5 text-right font-mono tabular-nums">{g.kev_count}</td>
-                  <td className="px-4 py-2.5 text-right font-mono tabular-nums">{g.avg_risk_score.toFixed(1)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        }
-      />
+      <GroupBacklogPanel idPrefix="exec" metrics={dashboardMetrics} />
 
-      {/* Top 10 Risky Assets */}
-      <section aria-labelledby="exec-top-assets-heading" className="rounded-lg border border-slate-200 bg-white">
+      <section
+        aria-labelledby="exec-top-assets-heading"
+        className="rounded-lg border border-slate-200 bg-white"
+      >
         <div className="border-b border-slate-200 px-6 py-4">
           <h2 id="exec-top-assets-heading" className="text-base font-semibold text-slate-900">
             Top 10 Risky Assets
           </h2>
-          <p className="mt-0.5 text-xs text-slate-600">
-            Ranked by aggregate open risk score across active vulnerabilities
-          </p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
               <tr>
-                <th scope="col" className="px-6 py-3">Asset</th>
-                <th scope="col" className="px-6 py-3">Environment · Group</th>
-                <th scope="col" className="px-6 py-3 text-right">Open</th>
-                <th scope="col" className="px-6 py-3 text-right">KEV</th>
-                <th scope="col" className="px-6 py-3 text-right">Max Score</th>
-                <th scope="col" className="px-6 py-3 text-right">Aggregate Risk</th>
+                <th scope="col" className="px-6 py-3">
+                  Asset
+                </th>
+                <th scope="col" className="px-6 py-3">
+                  Environment · Group
+                </th>
+                <th scope="col" className="px-6 py-3 text-right">
+                  Open
+                </th>
+                <th scope="col" className="px-6 py-3 text-right">
+                  KEV
+                </th>
+                <th scope="col" className="px-6 py-3 text-right">
+                  Max Score
+                </th>
+                <th scope="col" className="px-6 py-3 text-right">
+                  Aggregate Risk
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -457,15 +278,23 @@ export function ExecutiveDashboardSection() {
                     <td className="px-6 py-3 font-medium text-slate-900">
                       {asset.asset_name}
                       {asset.internet_exposed && (
-                        <span className="ml-2 text-xs font-mono text-red-700">· internet-exposed</span>
+                        <span className="ml-2 text-xs font-mono text-red-700">
+                          · internet-exposed
+                        </span>
                       )}
                     </td>
                     <td className="px-6 py-3 text-xs text-slate-600">
                       {asset.environment} · {asset.owner_group_name} · Crit {asset.criticality}/5
                     </td>
-                    <td className="px-6 py-3 text-right font-mono tabular-nums">{asset.open_count}</td>
-                    <td className="px-6 py-3 text-right font-mono tabular-nums text-red-700">{asset.kev_count}</td>
-                    <td className="px-6 py-3 text-right font-mono tabular-nums">{asset.max_risk_score.toFixed(1)}</td>
+                    <td className="px-6 py-3 text-right font-mono tabular-nums">
+                      {asset.open_count}
+                    </td>
+                    <td className="px-6 py-3 text-right font-mono tabular-nums text-red-700">
+                      {asset.kev_count}
+                    </td>
+                    <td className="px-6 py-3 text-right font-mono tabular-nums">
+                      {asset.max_risk_score.toFixed(1)}
+                    </td>
                     <td className="px-6 py-3 text-right font-mono font-semibold tabular-nums text-slate-900">
                       {asset.aggregate_risk_score.toFixed(1)}
                     </td>
@@ -477,107 +306,51 @@ export function ExecutiveDashboardSection() {
         </div>
       </section>
 
-      {/* Requester-Only Generated Reports */}
-      <section aria-labelledby="exec-reports-heading" className="rounded-lg border border-slate-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
-          <div>
-            <h2 id="exec-reports-heading" className="text-base font-semibold text-slate-900">
-              My Generated Reports (Requester-Only Access)
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-600">
-              Download access is strictly enforced to the requesting user inside this tenant.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleGenerateReport('csv')}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Save CSV Snapshot</span>
-            </button>
-          </div>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
-              <tr>
-                <th scope="col" className="px-6 py-3">Report Title</th>
-                <th scope="col" className="px-6 py-3">Format · Type</th>
-                <th scope="col" className="px-6 py-3 text-right">Size</th>
-                <th scope="col" className="px-6 py-3">Created</th>
-                <th scope="col" className="px-6 py-3 text-right">Download</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {reportExports.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-5 text-center text-xs text-slate-500">
-                    No generated report exports yet. Use Export PDF Report or Save CSV Snapshot above.
-                  </td>
-                </tr>
-              ) : (
-                reportExports.map((rep) => (
-                  <tr key={rep.id} className="hover:bg-slate-50">
-                    <td className="px-6 py-3 font-medium text-slate-900">{rep.title}</td>
-                    <td className="px-6 py-3 font-mono text-xs text-slate-600">
-                      {rep.format.toUpperCase()} · {rep.report_type}
-                    </td>
-                    <td className="px-6 py-3 text-right font-mono tabular-nums text-xs text-slate-700">
-                      {(rep.size_bytes / 1024).toFixed(1)} KB
-                    </td>
-                    <td className="px-6 py-3 font-mono text-xs text-slate-600">
-                      {new Date(rep.created_at).toLocaleString()}
-                    </td>
-                    <td className="px-6 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => void downloadReportExport(rep.id)}
-                        className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
-                      >
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Download</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <ReportExportsPanel
+        title="My Generated Reports (Requester-Only Access)"
+        subtitle="Download access is strictly enforced to the requesting user inside this tenant."
+        reportExports={reportExports}
+        onSaveCsvSnapshot={() => void handleGenerateReport('csv')}
+        onDownload={(id) =>
+          void downloadReportExport(id).catch((err: unknown) => {
+            setExportError(extractApiErrorMessage(err));
+          })
+        }
+      />
 
-      {/* Read-Only Identity Governance Posture Summary */}
-      <section aria-labelledby="role-posture-heading" className="rounded-lg border border-slate-200 bg-white">
+      <section
+        aria-labelledby="role-posture-heading"
+        className="rounded-lg border border-slate-200 bg-white"
+      >
         <div className="border-b border-slate-200 px-6 py-4">
           <h2 id="role-posture-heading" className="text-base font-semibold text-slate-900">
             Identity Governance &amp; MFA Coverage
           </h2>
           <p className="mt-0.5 text-xs text-slate-600 tabular-nums">
-            MFA adoption: {mfaRate}% ({mfaEnrolled}/{totalUsers} users) · {teams.length} scoped teams
+            MFA adoption: {mfaRate}% ({mfaEnrolled}/{totalUsers} users) · {teams.length} scoped
+            teams
           </p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
               <tr>
-                <th scope="col" className="px-6 py-3">Role</th>
-                <th scope="col" className="px-6 py-3">Privilege Scope</th>
-                <th scope="col" className="px-6 py-3 text-right">Accounts</th>
-                <th scope="col" className="px-6 py-3 text-right">MFA Enrolled</th>
+                <th scope="col" className="px-6 py-3">
+                  Role
+                </th>
+                <th scope="col" className="px-6 py-3 text-right">
+                  Accounts
+                </th>
+                <th scope="col" className="px-6 py-3 text-right">
+                  MFA Enrolled
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {roleCounts.map((row) => (
-                <tr key={row.role} className="hover:bg-slate-50">
-                  <td className="px-6 py-3 font-mono text-xs font-medium text-slate-900">{row.role}</td>
-                  <td className="px-6 py-3 text-slate-700">
-                    {row.role === 'admin' && 'Organization-wide administration & IAM'}
-                    {row.role === 'analyst' && 'Group-scoped triage & vulnerability operations'}
-                    {row.role === 'remediator' && 'Group-scoped remediation workflow'}
-                    {row.role === 'auditor' && 'Organization-wide read-only compliance & audit logs'}
-                    {row.role === 'executive' && 'Aggregated posture dashboards & reports only'}
+                <tr key={row.role}>
+                  <td className="px-6 py-3 font-mono text-xs font-medium text-slate-900">
+                    {row.role}
                   </td>
                   <td className="px-6 py-3 text-right font-mono tabular-nums">{row.count}</td>
                   <td className="px-6 py-3 text-right font-mono tabular-nums text-slate-700">

@@ -7,6 +7,7 @@ import {
   FileClock,
   HardDrive,
   KeyRound,
+  Laptop,
   Layers,
   LineChart,
   LogOut,
@@ -22,6 +23,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { AccessControlSection } from './components/AccessControlSection';
+import { AgentsSection } from './components/AgentsSection';
 import { AnalystDashboardSection } from './components/AnalystDashboardSection';
 import { ArchitectureSection } from './components/ArchitectureSection';
 import { AssetsSection } from './components/AssetsSection';
@@ -40,7 +42,8 @@ import { ScansSection } from './components/ScansSection';
 import { UsersTeamsSection } from './components/UsersTeamsSection';
 import { VulnerabilitiesSection } from './components/VulnerabilitiesSection';
 import { useAuth } from './context/AuthContext';
-import { getConfiguredApiBaseUrl, runSystemProbe } from './lib/apiClient';
+import { getConfiguredApiBaseUrl } from './lib/apiOrigin';
+import { runSystemProbe } from './lib/systemProbe';
 import {
   getDefaultRouteForRole,
   getNavRoutesForRole,
@@ -58,6 +61,7 @@ const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
   vulnerabilities: ShieldAlert,
   connectors: Plug,
   collectors: HardDrive,
+  agents: Laptop,
   integrations: Webhook,
   'users-teams': Users,
   'audit-logs': FileClock,
@@ -74,14 +78,11 @@ export default function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const configuredBaseUrl = getConfiguredApiBaseUrl();
-  const [probeConfig, setProbeConfig] = useState<{ baseUrl: string; forceLive: boolean }>({
-    baseUrl: configuredBaseUrl,
-    forceLive: Boolean(configuredBaseUrl),
-  });
+  const [probeOrigin, setProbeOrigin] = useState<string>(configuredBaseUrl);
 
   const probeQuery = useQuery({
-    queryKey: ['system-probe', probeConfig.baseUrl, probeConfig.forceLive],
-    queryFn: () => runSystemProbe(probeConfig),
+    queryKey: ['system-probe', probeOrigin],
+    queryFn: () => runSystemProbe({ baseUrl: probeOrigin }),
     enabled: isAuthenticated && activeSection === 'overview',
     staleTime: 30_000,
     retry: false,
@@ -118,7 +119,9 @@ export default function App() {
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [mobileNavOpen]);
 
   if (isBootstrapping) {
@@ -138,8 +141,7 @@ export default function App() {
   }
 
   const navItems = getNavRoutesForRole(user.role);
-  const currentNav =
-    navItems.find((item) => item.id === resolvedSection) ??
+  const currentNav = navItems.find((item) => item.id === resolvedSection) ??
     navItems[0] ?? { id: 'mfa-security' as const, label: 'MFA & Session', allowedRoles: [] };
 
   const handleSelectSection = (id: AppRouteId) => {
@@ -189,7 +191,9 @@ export default function App() {
                   key={item.id}
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
-                  onClick={() => handleSelectSection(item.id)}
+                  onClick={() => {
+                    handleSelectSection(item.id);
+                  }}
                   className={`flex w-full min-h-10 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
                     isActive
                       ? 'bg-slate-900 text-white'
@@ -223,14 +227,18 @@ export default function App() {
             <div
               className="fixed inset-0 bg-slate-900/40"
               aria-hidden="true"
-              onClick={() => setMobileNavOpen(false)}
+              onClick={() => {
+                setMobileNavOpen(false);
+              }}
             />
             <div className="relative z-10 flex w-64 max-w-[80vw] flex-col bg-white border-r border-slate-200">
               <div className="flex h-16 items-center justify-between border-b border-slate-200 px-5">
                 <span className="text-lg font-bold tracking-tight text-slate-900">Kavach</span>
                 <button
                   type="button"
-                  onClick={() => setMobileNavOpen(false)}
+                  onClick={() => {
+                    setMobileNavOpen(false);
+                  }}
                   aria-label="Close navigation menu"
                   className="inline-flex h-11 w-11 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                 >
@@ -246,7 +254,9 @@ export default function App() {
                       key={item.id}
                       type="button"
                       aria-current={isActive ? 'page' : undefined}
-                      onClick={() => handleSelectSection(item.id)}
+                      onClick={() => {
+                        handleSelectSection(item.id);
+                      }}
                       className={`flex w-full min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
                         isActive
                           ? 'bg-slate-900 text-white'
@@ -273,7 +283,9 @@ export default function App() {
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
-                onClick={() => setMobileNavOpen(true)}
+                onClick={() => {
+                  setMobileNavOpen(true);
+                }}
                 aria-label="Open navigation menu"
                 aria-expanded={mobileNavOpen}
                 className="inline-flex h-11 w-11 items-center justify-center rounded-md text-slate-700 hover:bg-slate-100 lg:hidden shrink-0"
@@ -319,10 +331,7 @@ export default function App() {
                       void probeQuery.refetch();
                     }}
                     onProbeLiveOrigin={(normalizedOrigin) => {
-                      setProbeConfig({ baseUrl: normalizedOrigin, forceLive: true });
-                    }}
-                    onResetPreview={() => {
-                      setProbeConfig({ baseUrl: '', forceLive: false });
+                      setProbeOrigin(normalizedOrigin);
                     }}
                   />
                 )}
@@ -332,6 +341,7 @@ export default function App() {
                 {resolvedSection === 'vulnerabilities' && <VulnerabilitiesSection />}
                 {resolvedSection === 'connectors' && <ConnectorsSection />}
                 {resolvedSection === 'collectors' && <CollectorsSection />}
+                {resolvedSection === 'agents' && <AgentsSection />}
                 {resolvedSection === 'integrations' && <IntegrationsSection />}
                 {resolvedSection === 'users-teams' && <UsersTeamsSection />}
                 {resolvedSection === 'audit-logs' && <AuditLogsSection />}

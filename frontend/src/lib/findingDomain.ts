@@ -101,7 +101,7 @@ export function createDefaultTenantSlaPolicy(tenantId: string): TenantSlaPolicy 
 
 export function isValidTransition(fromStatus: FindingStatus, toStatus: FindingStatus): boolean {
   if (fromStatus === toStatus) return false;
-  return (ALLOWED_STATUS_TRANSITIONS[fromStatus] ?? []).includes(toStatus);
+  return ALLOWED_STATUS_TRANSITIONS[fromStatus].includes(toStatus);
 }
 
 export function canRolePerformTransition(
@@ -124,35 +124,36 @@ export function canRolePerformTransition(
   if (role === 'admin' || role === 'analyst') {
     return { allowed: true, reason: null };
   }
-  if (role === 'remediator') {
-    if (toStatus === 'verified') {
-      return {
-        allowed: false,
-        reason: 'Only an analyst or tenant_admin can verify a remediated finding.',
-      };
-    }
-    if (toStatus === 'risk_accepted' || toStatus === 'false_positive' || toStatus === 'accepted_risk') {
-      return {
-        allowed: false,
-        reason: 'Remediators must request an exception for approval rather than closing directly.',
-      };
-    }
-    if ((REMEDIATOR_TRANSITIONS[fromStatus] ?? []).includes(toStatus)) {
-      return { allowed: true, reason: null };
-    }
+  if (toStatus === 'verified') {
     return {
       allowed: false,
-      reason: `Role 'remediator' cannot transition from '${fromStatus}' to '${toStatus}'.`,
+      reason: 'Only an analyst or tenant_admin can verify a remediated finding.',
     };
   }
-  return { allowed: false, reason: 'Unauthorized role.' };
+  if (
+    toStatus === 'risk_accepted' ||
+    toStatus === 'false_positive' ||
+    toStatus === 'accepted_risk'
+  ) {
+    return {
+      allowed: false,
+      reason: 'Remediators must request an exception for approval rather than closing directly.',
+    };
+  }
+  if ((REMEDIATOR_TRANSITIONS[fromStatus] ?? []).includes(toStatus)) {
+    return { allowed: true, reason: null };
+  }
+  return {
+    allowed: false,
+    reason: `Role 'remediator' cannot transition from '${fromStatus}' to '${toStatus}'.`,
+  };
 }
 
 export function allowedTransitionsForRole(
   role: Role,
   currentStatus: FindingStatus,
 ): FindingStatus[] {
-  return (ALLOWED_STATUS_TRANSITIONS[currentStatus] ?? []).filter(
+  return ALLOWED_STATUS_TRANSITIONS[currentStatus].filter(
     (next) => canRolePerformTransition(role, currentStatus, next).allowed,
   );
 }
@@ -211,7 +212,7 @@ export function computeSeveritySlaDueClient(input: {
     low: input.policy.low_days,
     info: input.policy.info_days,
   };
-  const days = daysBySeverity[input.severity] ?? input.policy.info_days;
+  const days = daysBySeverity[input.severity];
   let dueMs = anchorMs + days * 86_400_000;
 
   if (input.is_kev && input.kev_due_date && input.policy.kev_sla_override) {
@@ -267,7 +268,10 @@ export function filterFindingsClient(
     if (criteria.assigned_to_user_id && item.assigned_to_user_id !== criteria.assigned_to_user_id) {
       return false;
     }
-    if (criteria.assigned_to_group_id && item.assigned_to_group_id !== criteria.assigned_to_group_id) {
+    if (
+      criteria.assigned_to_group_id &&
+      item.assigned_to_group_id !== criteria.assigned_to_group_id
+    ) {
       return false;
     }
     if (criteria.unassigned_only && (item.assigned_to_user_id || item.assigned_to_group_id)) {
@@ -280,7 +284,8 @@ export function filterFindingsClient(
       return false;
     }
     if (search) {
-      const hay = `${item.title} ${item.cve_id ?? ''} ${item.external_id} ${item.asset_name} ${item.location ?? ''}`.toLowerCase();
+      const hay =
+        `${item.title} ${item.cve_id ?? ''} ${item.external_id} ${item.asset_name} ${item.location ?? ''}`.toLowerCase();
       if (!hay.includes(search)) return false;
     }
     return true;

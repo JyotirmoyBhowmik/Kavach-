@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import secrets
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -79,6 +80,15 @@ def _parse_key_spec(spec: str, *, default_kid: str) -> KeyMaterial:
     return KeyMaterial(key_id=default_kid, raw_key=_derive_aes256_key(cleaned))
 
 
+def generate_encryption_key(key_id: str | None = None) -> str:
+    """Generate a random 256-bit key specification in ``<kid>:<base64url>`` format."""
+    kid = (key_id or f"k-{secrets.token_hex(4)}").strip()
+    if not kid or ":" in kid or len(kid) > 64 or any(ch.isspace() for ch in kid):
+        raise EncryptionError("Encryption key identifier must be 1-64 valid characters.")
+    secret_b64 = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")
+    return f"{kid}:{secret_b64}"
+
+
 def redact_sensitive_dict(data: Mapping[str, Any]) -> dict[str, Any]:
     """Return a shallowly redacted copy of a dict so credentials are never logged or exposed."""
     redacted: dict[str, Any] = {}
@@ -103,14 +113,21 @@ class CredentialEncryptionService:
 
     def __init__(
         self,
-        primary_key_spec: str,
+        primary_key_spec: str | None = None,
         previous_key_specs: Sequence[str] = (),
+        *,
+        active_key: str | None = None,
+        previous_keys: Sequence[str] | None = None,
     ) -> None:
-        primary = _parse_key_spec(primary_key_spec, default_kid=DEFAULT_KEY_ID)
+        resolved_primary = primary_key_spec if primary_key_spec is not None else active_key
+        if not resolved_primary:
+            raise EncryptionError("Primary encryption key specification is required.")
+        resolved_previous = previous_keys if previous_keys is not None else previous_key_specs
+        primary = _parse_key_spec(resolved_primary, default_kid=DEFAULT_KEY_ID)
         keyring: dict[str, bytes] = {primary.key_id: primary.raw_key}
         ordered_fallback_ids: list[str] = [primary.key_id]
 
-        for idx, prev_spec in enumerate(previous_key_specs, start=1):
+        for idx, prev_spec in enumerate(resolved_previous, start=1):
             if not prev_spec or not prev_spec.strip():
                 continue
             mat = _parse_key_spec(prev_spec, default_kid=f"legacy-{idx}")

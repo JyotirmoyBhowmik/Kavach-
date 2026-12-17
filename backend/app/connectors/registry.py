@@ -7,6 +7,7 @@ from app.connectors.fake import FakeConnector
 from app.connectors.generic import GenericConnector
 from app.connectors.microsoft_defender import MicrosoftDefenderConnector
 from app.connectors.tenable import TenableConnector
+from app.core.config import get_settings
 from app.core.errors import ConnectorError, ErrorCode
 
 _CONNECTOR_REGISTRY: dict[str, type[BaseConnector]] = {
@@ -17,6 +18,12 @@ _CONNECTOR_REGISTRY: dict[str, type[BaseConnector]] = {
     MicrosoftDefenderConnector.connector_type: MicrosoftDefenderConnector,
     TenableConnector.connector_type: TenableConnector,
 }
+
+
+def _is_connector_enabled(key: str, connector_cls: type[BaseConnector]) -> bool:
+    if connector_cls is FakeConnector or key == FakeConnector.connector_type:
+        return get_settings().app_env != "production"
+    return True
 
 
 def register_connector(connector_cls: type[BaseConnector]) -> None:
@@ -31,8 +38,14 @@ def get_connector_instance(connector_type: str) -> BaseConnector:
     """Instantiate a registered connector implementation or raise UNSUPPORTED_CONNECTOR_TYPE."""
     key = connector_type.strip().lower()
     connector_cls = _CONNECTOR_REGISTRY.get(key)
-    if connector_cls is None:
-        supported = ", ".join(sorted(_CONNECTOR_REGISTRY.keys()))
+    if connector_cls is None or not _is_connector_enabled(key, connector_cls):
+        supported = ", ".join(
+            sorted(
+                name
+                for name, cls in _CONNECTOR_REGISTRY.items()
+                if _is_connector_enabled(name, cls)
+            )
+        )
         raise ConnectorError(
             f"Unsupported connector type '{connector_type}'. Supported types: {supported}.",
             code=ErrorCode.UNSUPPORTED_CONNECTOR_TYPE,
@@ -42,5 +55,9 @@ def get_connector_instance(connector_type: str) -> BaseConnector:
 
 
 def list_supported_connectors() -> list[ConnectorDescriptor]:
-    """Return metadata descriptors for all registered connector implementations."""
-    return [cls.descriptor() for _, cls in sorted(_CONNECTOR_REGISTRY.items())]
+    """Return metadata descriptors for all active connector implementations."""
+    return [
+        cls.descriptor()
+        for name, cls in sorted(_CONNECTOR_REGISTRY.items())
+        if _is_connector_enabled(name, cls)
+    ]

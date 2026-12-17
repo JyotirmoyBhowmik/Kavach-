@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from 'vitest';
 
 import { getNavRoutesForRole, isRoleAllowedOnRoute } from '../src/lib/authDomain';
 import {
@@ -20,11 +20,11 @@ import {
   GENERIC_SAMPLE_CSV_PAYLOAD,
   GENERIC_SAMPLE_JSON_PAYLOAD,
   parseConnectorConfigJson,
-  runLocalDemoGenericPreview,
   validateConnectorForm,
   validateGenericAllowedHostClient,
   validateSafeJsonPathClient,
 } from '../src/lib/connectorDomain';
+import { runLocalDemoGenericPreview } from '../src/lib/demoFixtures';
 import type { ConnectorFormValues, ConnectorRecord } from '../src/types/api';
 
 const BASE_FORM: ConnectorFormValues = {

@@ -7,7 +7,7 @@ from app.core.config import Settings, get_settings
 from app.core.encryption import CredentialEncryptionService
 from app.core.errors import AuthorizationError, ErrorCode, KavachError, NotFoundError
 from app.core.logging import request_id_ctx
-from app.core.security import Principal
+from app.core.security import Principal, Role
 from app.models.mobile import DigestFrequency, NotificationPreference, PushPlatform, PushProvider, PushToken
 from app.models.remediation import NotificationEventType, TenantNotificationChannel
 from app.repositories.audit_repository import AuditRepository
@@ -377,6 +377,10 @@ class NotificationService:
         *,
         principal: Principal,
     ) -> TenantNotificationChannelResponse:
+        if not (principal.is_tenant_admin or principal.role == Role.AUDITOR):
+            raise AuthorizationError(
+                "Only tenant_admin or auditor users can view tenant notification channel configuration."
+            )
         repo = self._require_finding_repo()
         row = await repo.get_notification_channel(tenant_id=principal.tenant_id)
         return self._channel_to_response(tenant_id=principal.tenant_id, channel=row)

@@ -1,14 +1,14 @@
-import { FormEvent, useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ProbeSnapshot } from '../types/api';
-import { summarizeReadiness, validateApiBaseUrl } from '../lib/kavachDomain';
+import { getConfiguredApiBaseUrl, validateApiBaseUrl } from '../lib/apiOrigin';
+import { summarizeReadiness } from '../lib/kavachDomain';
 
 interface OverviewSectionProps {
   snapshot: ProbeSnapshot | undefined;
   isFetching: boolean;
   onRefreshProbe: () => void;
   onProbeLiveOrigin: (normalizedOrigin: string) => void;
-  onResetPreview: () => void;
 }
 
 export function OverviewSection({
@@ -16,9 +16,9 @@ export function OverviewSection({
   isFetching,
   onRefreshProbe,
   onProbeLiveOrigin,
-  onResetPreview,
 }: OverviewSectionProps) {
-  const [originInput, setOriginInput] = useState(snapshot?.targetBaseUrl ?? 'http://localhost:8000');
+  const configuredOrigin = getConfiguredApiBaseUrl();
+  const [originInput, setOriginInput] = useState(() => snapshot?.targetBaseUrl || configuredOrigin);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const summary = summarizeReadiness(snapshot?.readiness ?? null);
@@ -41,13 +41,17 @@ export function OverviewSection({
       <section aria-labelledby="overview-heading" className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
-            <h1 id="overview-heading" className="text-2xl font-semibold tracking-tight text-slate-900">
+            <h1
+              id="overview-heading"
+              className="text-2xl font-semibold tracking-tight text-slate-900"
+            >
               Platform Foundation &amp; Readiness
             </h1>
             <p className="text-sm text-slate-600 max-w-2xl">
-              Verify FastAPI liveness (<code className="font-mono text-slate-800">/health</code>),
-              backing dependency readiness (<code className="font-mono text-slate-800">/ready</code>),
-              and request correlation across PostgreSQL, Redis, and Celery workers.
+              Verify FastAPI liveness (<code className="font-mono text-slate-800">/live</code>,{' '}
+              <code className="font-mono text-slate-800">/health</code>) and backing dependency
+              readiness (<code className="font-mono text-slate-800">/ready</code>) across PostgreSQL
+              and Redis.
             </p>
           </div>
         </div>
@@ -55,9 +59,13 @@ export function OverviewSection({
           <span>API v1</span>
           <span aria-hidden="true">·</span>
           <span>
-            Mode:{' '}
+            Status:{' '}
             <strong className="font-medium text-slate-900">
-              {snapshot?.mode === 'live' ? 'Live API Probe' : 'Local Preview Baseline'}
+              {snapshot?.mode === 'live' && !snapshot.errorMessage
+                ? 'Live API Connected'
+                : snapshot?.mode === 'unconfigured'
+                  ? 'API Origin Unconfigured'
+                  : 'Connection Failed'}
             </strong>
           </span>
           <span aria-hidden="true">·</span>
@@ -67,14 +75,21 @@ export function OverviewSection({
         </div>
       </section>
 
-      <section aria-label="Core service metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section
+        aria-label="Core service metrics"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
         <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <p className="text-xs font-medium text-slate-600">Liveness Probe (/health)</p>
+          <p className="text-xs font-medium text-slate-600">Liveness Probe (/live &amp; /health)</p>
           <p className="mt-2 text-xl font-semibold text-slate-900">
             {snapshot?.health?.status === 'ok' ? 'Nominal (200 OK)' : 'Unreachable'}
           </p>
           <p className="mt-1 text-xs text-slate-600 font-mono tabular-nums">
-            v{snapshot?.health?.version ?? '0.1.0'} · {snapshot?.health?.environment ?? 'offline'}
+            {snapshot?.health
+              ? `v${snapshot.health.version} · ${snapshot.health.environment}`
+              : snapshot?.liveness?.status
+                ? `status: ${snapshot.liveness.status}`
+                : 'Awaiting live probe'}
           </p>
         </div>
 
@@ -97,26 +112,26 @@ export function OverviewSection({
         </div>
 
         <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <p className="text-xs font-medium text-slate-600">PostgreSQL 16 (SQLAlchemy 2.0)</p>
+          <p className="text-xs font-medium text-slate-600">PostgreSQL (SQLAlchemy 2.0)</p>
           <p className="mt-2 text-xl font-semibold text-slate-900 font-mono tabular-nums">
             {pgCheck ? `${pgCheck.latency_ms.toFixed(1)} ms` : '—'}
           </p>
           <p className="mt-1 text-xs text-slate-600">
             {pgCheck?.status === 'ok'
-              ? 'SELECT 1 verified · Alembic 0001'
-              : pgCheck?.detail ?? 'Awaiting live API connection'}
+              ? 'SELECT 1 verified'
+              : (pgCheck?.detail ?? 'Awaiting live API connection')}
           </p>
         </div>
 
         <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <p className="text-xs font-medium text-slate-600">Redis 7 &amp; Celery Broker</p>
+          <p className="text-xs font-medium text-slate-600">Redis State &amp; Cache</p>
           <p className="mt-2 text-xl font-semibold text-slate-900 font-mono tabular-nums">
             {redisCheck ? `${redisCheck.latency_ms.toFixed(1)} ms` : '—'}
           </p>
           <p className="mt-1 text-xs text-slate-600">
             {redisCheck?.status === 'ok'
-              ? 'PING verified · JSON serializer'
-              : redisCheck?.detail ?? 'Awaiting live API connection'}
+              ? 'PING verified'
+              : (redisCheck?.detail ?? 'Awaiting live API connection')}
           </p>
         </div>
       </section>
@@ -131,10 +146,11 @@ export function OverviewSection({
               Live Endpoint Verification
             </h2>
             <p className="mt-1 text-sm text-slate-600">
-              Point the console at a running Kavach FastAPI server (started via{' '}
-              <code className="font-mono text-slate-800">make up</code>) to probe{' '}
-              <code className="font-mono text-slate-800">/health</code> and{' '}
-              <code className="font-mono text-slate-800">/ready</code> directly with TanStack Query.
+              Probe <code className="font-mono text-slate-800">/live</code>,{' '}
+              <code className="font-mono text-slate-800">/health</code>, and{' '}
+              <code className="font-mono text-slate-800">/ready</code> directly against the
+              configured <code className="font-mono text-slate-800">VITE_API_BASE_URL</code> origin
+              or test an override origin below.
             </p>
           </div>
           <button
@@ -143,7 +159,10 @@ export function OverviewSection({
             disabled={isFetching}
             className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap shrink-0"
           >
-            <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <RefreshCw
+              className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
             {isFetching ? 'Checking…' : 'Re-run Check'}
           </button>
         </div>
@@ -162,7 +181,7 @@ export function OverviewSection({
                 setOriginInput(event.target.value);
                 if (validationError) setValidationError(null);
               }}
-              placeholder="http://localhost:8000"
+              placeholder="https://api.example.com"
               aria-invalid={validationError !== null}
               aria-describedby={validationError ? 'api-url-error' : 'api-url-help'}
               className="block w-full flex-1 min-h-10 rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none"
@@ -174,15 +193,6 @@ export function OverviewSection({
               >
                 Probe Live API
               </button>
-              {snapshot?.mode === 'live' && (
-                <button
-                  type="button"
-                  onClick={onResetPreview}
-                  className="min-h-10 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
-                >
-                  Use Preview Baseline
-                </button>
-              )}
             </div>
           </div>
           {validationError ? (
@@ -191,97 +201,24 @@ export function OverviewSection({
             </p>
           ) : (
             <p id="api-url-help" className="text-xs text-slate-600">
-              Explicit http:// or https:// origin matching backend CORS_ORIGINS.
+              Origin only (for example from VITE_API_BASE_URL); the client appends /api/v1 once.
             </p>
           )}
         </form>
 
         <div aria-live="polite" className="border-t border-slate-200 pt-4">
           {snapshot?.errorMessage ? (
-            <div role="status" className="text-sm text-red-700">
-              <strong className="font-semibold">Live probe failed:</strong> {snapshot.errorMessage}{' '}
-              Start the Docker stack locally with <code className="font-mono">make up</code> or
-              switch back to the preview baseline.
+            <div
+              role="status"
+              className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+            >
+              <strong className="font-semibold">Probe status:</strong> {snapshot.errorMessage}
             </div>
           ) : (
             <p className="text-xs text-slate-600 font-mono tabular-nums">
-              Last checked: {snapshot?.checkedAt ?? '—'} · Target: {snapshot?.targetBaseUrl ?? '—'}
+              Last checked: {snapshot?.checkedAt ?? '—'} · Target: {snapshot?.targetBaseUrl || '—'}
             </p>
           )}
-        </div>
-      </section>
-
-      <section aria-labelledby="topology-heading" className="rounded-lg border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-6 py-4">
-          <h2 id="topology-heading" className="text-base font-semibold text-slate-900">
-            Docker Compose Service Topology
-          </h2>
-          <p className="mt-1 text-sm text-slate-600">
-            Isolated internal network for stateful stores with non-root runtime containers and
-            mandatory readiness gates.
-          </p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                <th scope="col" className="px-6 py-3 whitespace-nowrap">
-                  Service
-                </th>
-                <th scope="col" className="px-6 py-3 whitespace-nowrap">
-                  Runtime
-                </th>
-                <th scope="col" className="px-6 py-3 whitespace-nowrap">
-                  Network &amp; Port
-                </th>
-                <th scope="col" className="px-6 py-3 whitespace-nowrap">
-                  Health &amp; Security Controls
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 text-slate-800">
-              <tr className="hover:bg-slate-50">
-                <td className="px-6 py-3 font-medium text-slate-900 font-mono">api</td>
-                <td className="px-6 py-3">FastAPI · Uvicorn · Python 3.12</td>
-                <td className="px-6 py-3 font-mono tabular-nums">8000 · edge + internal</td>
-                <td className="px-6 py-3 text-slate-600">
-                  HTTP /ready healthcheck · non-root UID 10001 · no-new-privileges
-                </td>
-              </tr>
-              <tr className="hover:bg-slate-50">
-                <td className="px-6 py-3 font-medium text-slate-900 font-mono">worker</td>
-                <td className="px-6 py-3">Celery 5 · JSON serializer</td>
-                <td className="px-6 py-3 font-mono tabular-nums">internal only</td>
-                <td className="px-6 py-3 text-slate-600">
-                  Non-root UID 10001 · acks_late · zero exposed host ports
-                </td>
-              </tr>
-              <tr className="hover:bg-slate-50">
-                <td className="px-6 py-3 font-medium text-slate-900 font-mono">postgres</td>
-                <td className="px-6 py-3">PostgreSQL 16 Alpine</td>
-                <td className="px-6 py-3 font-mono tabular-nums">127.0.0.1:5432 · internal</td>
-                <td className="px-6 py-3 text-slate-600">
-                  pg_isready healthcheck · env-required password · persistent volume
-                </td>
-              </tr>
-              <tr className="hover:bg-slate-50">
-                <td className="px-6 py-3 font-medium text-slate-900 font-mono">redis</td>
-                <td className="px-6 py-3">Redis 7 Alpine (AOF)</td>
-                <td className="px-6 py-3 font-mono tabular-nums">127.0.0.1:6379 · internal</td>
-                <td className="px-6 py-3 text-slate-600">
-                  requirepass enabled · authenticated PING healthcheck
-                </td>
-              </tr>
-              <tr className="hover:bg-slate-50">
-                <td className="px-6 py-3 font-medium text-slate-900 font-mono">frontend</td>
-                <td className="px-6 py-3">React 19 · Nginx Unprivileged</td>
-                <td className="px-6 py-3 font-mono tabular-nums">5173 -&gt; 8080 · edge</td>
-                <td className="px-6 py-3 text-slate-600">
-                  Non-root Nginx · CSP &amp; nosniff headers · awaits healthy API
-                </td>
-              </tr>
-            </tbody>
-          </table>
         </div>
       </section>
     </div>

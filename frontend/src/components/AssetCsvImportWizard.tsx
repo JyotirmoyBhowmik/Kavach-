@@ -1,18 +1,9 @@
 import { useMemo, useState, type ChangeEvent } from 'react';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  CheckCircle2,
-  Download,
-  FileSpreadsheet,
-  Upload,
-} from 'lucide-react';
-import {
-  CSV_TEMPLATE_CONTENT,
-  SAMPLE_MIXED_CSV,
-  parseAndValidateAssetCsv,
-} from '../lib/assetDomain';
+import { ArrowLeft, Download, FileSpreadsheet, Upload } from 'lucide-react';
+import { CSV_TEMPLATE_CONTENT, parseAndValidateAssetCsv } from '../lib/assetDomain';
+import { extractApiErrorMessage } from '../lib/kavachDomain';
 import type { AssetRecord, CsvImportResult, TeamRecord, UserSummary } from '../types/api';
+import { AssetCsvReviewStep, AssetCsvSummaryStep } from './AssetCsvReviewStep';
 
 interface AssetCsvImportWizardProps {
   caller: UserSummary;
@@ -52,6 +43,7 @@ export function AssetCsvImportWizard({
   onImport,
   onComplete,
 }: AssetCsvImportWizardProps) {
+  const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true';
   const [step, setStep] = useState<WizardStep>(1);
   const [csvText, setCsvText] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<File | undefined>(undefined);
@@ -60,14 +52,10 @@ export function AssetCsvImportWizard({
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<CsvImportResult | null>(null);
 
-  const teamNameById = useMemo(
-    () => new Map(teams.map((team) => [team.id, team.name])),
-    [teams],
-  );
+  const teamNameById = useMemo(() => new Map(teams.map((team) => [team.id, team.name])), [teams]);
 
   const previewReport = useMemo(
-    () =>
-      step === 2 ? parseAndValidateAssetCsv(csvText, caller, teams, existingAssets) : null,
+    () => (step === 2 ? parseAndValidateAssetCsv(csvText, caller, teams, existingAssets) : null),
     [caller, csvText, existingAssets, step, teams],
   );
 
@@ -86,10 +74,15 @@ export function AssetCsvImportWizard({
   };
 
   const handleLoadSample = () => {
-    setStepError(null);
-    setSelectedFile(undefined);
-    setFileLabel('sample-mixed-assets.csv');
-    setCsvText(SAMPLE_MIXED_CSV);
+    if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+      return;
+    }
+    void import('../lib/demoFixtures').then((mod) => {
+      setStepError(null);
+      setSelectedFile(undefined);
+      setFileLabel('sample-mixed-assets.csv');
+      setCsvText(mod.SAMPLE_MIXED_CSV);
+    });
   };
 
   const handleProceedToReview = () => {
@@ -114,7 +107,7 @@ export function AssetCsvImportWizard({
       setImportResult(result);
       setStep(3);
     } catch (err) {
-      setStepError(err instanceof Error ? err.message : 'Bulk CSV import failed.');
+      setStepError(extractApiErrorMessage(err, 'Bulk CSV import failed.'));
     } finally {
       setImporting(false);
     }
@@ -144,7 +137,10 @@ export function AssetCsvImportWizard({
           <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Back to Assets</span>
         </button>
-        <h1 id="csv-wizard-heading" className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+        <h1
+          id="csv-wizard-heading"
+          className="mt-2 text-2xl font-bold tracking-tight text-slate-900"
+        >
           Bulk CSV Asset Import
         </h1>
         <p className="mt-1 text-sm text-slate-600">
@@ -153,8 +149,10 @@ export function AssetCsvImportWizard({
         </p>
       </div>
 
-      {/* Stepper */}
-      <nav aria-label="CSV import steps" className="rounded-lg border border-slate-200 bg-white p-4">
+      <nav
+        aria-label="CSV import steps"
+        className="rounded-lg border border-slate-200 bg-white p-4"
+      >
         <ol className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {[
             { id: 1 as const, label: '1. Upload or Paste CSV' },
@@ -191,7 +189,6 @@ export function AssetCsvImportWizard({
         </div>
       )}
 
-      {/* Step 1: Upload / Paste */}
       {step === 1 && (
         <div className="rounded-lg border border-slate-200 bg-white p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -206,20 +203,24 @@ export function AssetCsvImportWizard({
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => triggerCsvDownload('kavach-assets-template.csv', CSV_TEMPLATE_CONTENT)}
+                onClick={() => {
+                  triggerCsvDownload('kavach-assets-template.csv', CSV_TEMPLATE_CONTENT);
+                }}
                 className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
               >
                 <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Download Template</span>
               </button>
-              <button
-                type="button"
-                onClick={handleLoadSample}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Load Sample Mixed CSV</span>
-              </button>
+              {isDemoMode && (
+                <button
+                  type="button"
+                  onClick={handleLoadSample}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Load Sample Mixed CSV</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -282,231 +283,25 @@ export function AssetCsvImportWizard({
         </div>
       )}
 
-      {/* Step 2: Row Validation & Error Report */}
       {step === 2 && previewReport && (
-        <div className="space-y-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
-                Total Rows Parsed
-              </p>
-              <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
-                {previewReport.totalRows}
-              </p>
-            </div>
-            <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
-                Valid Rows Ready
-              </p>
-              <p className="mt-1 text-2xl font-bold text-emerald-700 tabular-nums">
-                {previewReport.validRows.length}
-              </p>
-            </div>
-            <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
-                Row Validation Errors
-              </p>
-              <p className="mt-1 text-2xl font-bold text-red-700 tabular-nums">
-                {previewReport.errors.length}
-              </p>
-            </div>
-          </div>
-
-          {previewReport.errors.length > 0 && (
-            <div className="rounded-lg border border-red-200 bg-white overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-red-200 bg-red-50 px-5 py-3.5">
-                <div className="flex items-center gap-2 text-sm font-semibold text-red-900">
-                  <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Row-Level Error Report ({previewReport.errors.length} skipped)</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleDownloadErrorReport(previewReport.errors)}
-                  className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-800 hover:bg-red-50 whitespace-nowrap shrink-0"
-                >
-                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Download Error Report</span>
-                </button>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                  <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-600">
-                    <tr>
-                      <th scope="col" className="px-4 py-2.5">
-                        Row
-                      </th>
-                      <th scope="col" className="px-4 py-2.5">
-                        Asset Name
-                      </th>
-                      <th scope="col" className="px-4 py-2.5">
-                        Field
-                      </th>
-                      <th scope="col" className="px-4 py-2.5">
-                        Validation Error
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {previewReport.errors.map((err, index) => (
-                      <tr key={`${err.row_number}-${err.field}-${index}`}>
-                        <td className="px-4 py-2.5 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
-                          Line {err.row_number}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-xs text-slate-900">
-                          {err.raw_name ?? '—'}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-xs text-red-700 whitespace-nowrap">
-                          {err.field}
-                        </td>
-                        <td className="px-4 py-2.5 text-xs text-slate-800">{err.message}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {previewReport.validRows.length > 0 && (
-            <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-              <div className="border-b border-slate-200 px-5 py-3.5">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Valid Rows Preview ({previewReport.validRows.length})
-                </h2>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                  <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-600">
-                    <tr>
-                      <th scope="col" className="px-4 py-2.5">
-                        Row
-                      </th>
-                      <th scope="col" className="px-4 py-2.5">
-                        Name
-                      </th>
-                      <th scope="col" className="px-4 py-2.5">
-                        Type
-                      </th>
-                      <th scope="col" className="px-4 py-2.5">
-                        Env
-                      </th>
-                      <th scope="col" className="px-4 py-2.5">
-                        Crit
-                      </th>
-                      <th scope="col" className="px-4 py-2.5">
-                        IP / Hostname
-                      </th>
-                      <th scope="col" className="px-4 py-2.5">
-                        Owner Team
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {previewReport.validRows.map((row) => (
-                      <tr key={row.rowNumber}>
-                        <td className="px-4 py-2.5 font-mono text-xs text-slate-500 tabular-nums">
-                          {row.rowNumber}
-                        </td>
-                        <td className="px-4 py-2.5 font-medium text-slate-900">
-                          {row.values.name}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-xs text-slate-700">
-                          {row.values.type}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-xs text-slate-700">
-                          {row.values.environment}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-xs text-slate-900 tabular-nums">
-                          {row.values.criticality}/5
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-xs text-slate-700">
-                          {row.values.ip || row.values.hostname || '—'}
-                        </td>
-                        <td className="px-4 py-2.5 text-xs text-slate-700">
-                          {teamNameById.get(row.values.owner_team_id) ?? row.values.owner_team_id}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-5 py-4">
-            <button
-              type="button"
-              onClick={() => setStep(1)}
-              className="inline-flex min-h-10 items-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-            >
-              Edit CSV Input
-            </button>
-            <button
-              type="button"
-              disabled={importing || previewReport.validRows.length === 0}
-              onClick={() => void handleCommitImport()}
-              className="inline-flex min-h-10 items-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
-            >
-              {importing
-                ? 'Importing...'
-                : `Import ${previewReport.validRows.length} Valid ${
-                    previewReport.validRows.length === 1 ? 'Asset' : 'Assets'
-                  }`}
-            </button>
-          </div>
-        </div>
+        <AssetCsvReviewStep
+          previewReport={previewReport}
+          teamNameById={teamNameById}
+          importing={importing}
+          onEditInput={() => {
+            setStep(1);
+          }}
+          onCommitImport={() => void handleCommitImport()}
+          onDownloadErrors={handleDownloadErrorReport}
+        />
       )}
 
-      {/* Step 3: Import Summary */}
       {step === 3 && importResult && (
-        <div className="rounded-lg border border-slate-200 bg-white p-6 space-y-5">
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-700 shrink-0" aria-hidden="true" />
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">Import Completed</h2>
-              <p className="mt-1 text-sm text-slate-600">
-                Processed <span className="font-semibold tabular-nums">{importResult.total_rows}</span>{' '}
-                row(s): created{' '}
-                <span className="font-semibold text-emerald-700 tabular-nums">
-                  {importResult.created_count}
-                </span>{' '}
-                asset(s) and skipped{' '}
-                <span className="font-semibold text-red-700 tabular-nums">
-                  {importResult.failed_count}
-                </span>{' '}
-                row(s). An <span className="font-mono">asset.bulk_imported</span> audit event was
-                recorded.
-              </p>
-            </div>
-          </div>
-
-          {importResult.errors.length > 0 && (
-            <div className="rounded-md border border-slate-200 bg-slate-50 p-4 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-slate-700">
-                {importResult.errors.length} row(s) failed validation and were excluded. Download
-                the CSV error report to fix and re-upload them.
-              </p>
-              <button
-                type="button"
-                onClick={() => handleDownloadErrorReport(importResult.errors)}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
-              >
-                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Download Error Report</span>
-              </button>
-            </div>
-          )}
-
-          <div className="flex justify-end border-t border-slate-200 pt-4">
-            <button
-              type="button"
-              onClick={() => onComplete(importResult)}
-              className="inline-flex min-h-10 items-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
-            >
-              Return to Asset Inventory
-            </button>
-          </div>
-        </div>
+        <AssetCsvSummaryStep
+          importResult={importResult}
+          onDownloadErrors={handleDownloadErrorReport}
+          onComplete={onComplete}
+        />
       )}
     </section>
   );

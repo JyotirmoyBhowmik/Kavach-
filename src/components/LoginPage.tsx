@@ -52,11 +52,7 @@ export function LoginPage() {
         </div>
 
         <div
-          className={
-            isDemoMode
-              ? 'grid grid-cols-1 gap-6 lg:grid-cols-12 items-start'
-              : 'w-full'
-          }
+          className={isDemoMode ? 'grid grid-cols-1 gap-6 lg:grid-cols-12 items-start' : 'w-full'}
         >
           {/* Primary Sign-In Form */}
           <section
@@ -81,12 +77,9 @@ export function LoginPage() {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
+            <form onSubmit={(e) => void handleSubmit(e)} noValidate className="mt-6 space-y-5">
               <div>
-                <label
-                  htmlFor="login-email"
-                  className="block text-sm font-medium text-slate-900"
-                >
+                <label htmlFor="login-email" className="block text-sm font-medium text-slate-900">
                   Work email
                 </label>
                 <input
@@ -96,7 +89,9 @@ export function LoginPage() {
                   autoComplete="username"
                   required
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                  }}
                   aria-invalid={error ? 'true' : undefined}
                   aria-describedby={error ? 'login-error' : undefined}
                   placeholder="Enter your work email"
@@ -118,7 +113,9 @@ export function LoginPage() {
                   autoComplete="current-password"
                   required
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                  }}
                   aria-invalid={error ? 'true' : undefined}
                   aria-describedby={error ? 'login-error' : undefined}
                   placeholder="Enter your password"
@@ -141,8 +138,8 @@ export function LoginPage() {
                 <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
                 <p>
                   Enterprise SSO (Keycloak / Auth0 OIDC) is supported via the pluggable{' '}
-                  <code className="font-mono text-slate-800">AUTH_PROVIDER=oidc</code>{' '}
-                  identity adapter configured on the API server.
+                  <code className="font-mono text-slate-800">AUTH_PROVIDER=oidc</code> identity
+                  adapter configured on the API server.
                 </p>
               </div>
             </div>

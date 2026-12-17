@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-kavach}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kavach_dev_password}
       POSTGRES_DB: ${POSTGRES_DB:-kavach}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
@@ -14,27 +14,53 @@ services:
       - kavach_pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kavach} -d ${POSTGRES_DB:-kavach}"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      retries: 5
-      start_period: 10s
+      retries: 10
+      start_period: 5s
     networks:
       - kavach_internal
 
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"]
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:-kavach_redis_password}
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - kavach_redisdata:/data
     healthcheck:
-      test: ["CMD-SHELL", "REDISCLI_AUTH=${REDIS_PASSWORD} redis-cli ping | grep -q PONG"]
-      interval: 10s
+      test: ["CMD-SHELL", "REDISCLI_AUTH=${REDIS_PASSWORD:-kavach_redis_password} redis-cli ping | grep -q PONG"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
       start_period: 5s
+    networks:
+      - kavach_internal
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-kavach}:${POSTGRES_PASSWORD:-kavach_dev_password}@postgres:5432/${POSTGRES_DB:-kavach}
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-kavach}:${POSTGRES_PASSWORD:-kavach_dev_password}@postgres:5432/${POSTGRES_DB:-kavach}
+      SECRET_KEY: ${SECRET_KEY:-kavach-local-dev-secret-key-at-least-32-characters-long}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-k1:kavach-local-dev-encryption-key-at-least-32-chars}
+      INTERNAL_JOB_SECRET: ${INTERNAL_JOB_SECRET:-kavach-local-dev-internal-job-secret-at-least-32-chars}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
     networks:
       - kavach_internal
 
@@ -43,13 +69,21 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-kavach}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-kavach}
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
-      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
-      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD}@redis:6379/2
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-kavach}:${POSTGRES_PASSWORD:-kavach_dev_password}@postgres:5432/${POSTGRES_DB:-kavach}
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-kavach}:${POSTGRES_PASSWORD:-kavach_dev_password}@postgres:5432/${POSTGRES_DB:-kavach}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-kavach_redis_password}@redis:6379/0
+      JOBS_MODE: ${JOBS_MODE:-inline}
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:-kavach_redis_password}@redis:6379/1
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:-kavach_redis_password}@redis:6379/2
+      SECRET_KEY: ${SECRET_KEY:-kavach-local-dev-secret-key-at-least-32-characters-long}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-k1:kavach-local-dev-encryption-key-at-least-32-chars}
+      INTERNAL_JOB_SECRET: ${INTERNAL_JOB_SECRET:-kavach-local-dev-internal-job-secret-at-least-32-chars}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE:-false}
       SCAN_STORAGE_DIR: /var/lib/kavach/scans
     volumes:
       - kavach_scans:/var/lib/kavach/scans
@@ -60,12 +94,14 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
-      interval: 15s
+      interval: 10s
       timeout: 5s
-      retries: 5
-      start_period: 15s
+      retries: 10
+      start_period: 10s
     security_opt:
       - no-new-privileges:true
     networks:
@@ -78,13 +114,16 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=info", "--concurrency=2"]
-    env_file:
-      - .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-kavach}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-kavach}
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
-      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
-      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD}@redis:6379/2
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-kavach}:${POSTGRES_PASSWORD:-kavach_dev_password}@postgres:5432/${POSTGRES_DB:-kavach}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-kavach_redis_password}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:-kavach_redis_password}@redis:6379/1
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:-kavach_redis_password}@redis:6379/2
+      SECRET_KEY: ${SECRET_KEY:-kavach-local-dev-secret-key-at-least-32-characters-long}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-k1:kavach-local-dev-encryption-key-at-least-32-chars}
+      INTERNAL_JOB_SECRET: ${INTERNAL_JOB_SECRET:-kavach-local-dev-internal-job-secret-at-least-32-chars}
       SCAN_STORAGE_DIR: /var/lib/kavach/scans
     volumes:
       - kavach_scans:/var/lib/kavach/scans
@@ -93,6 +132,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     security_opt:
       - no-new-privileges:true
     networks:
@@ -110,6 +151,12 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
     security_opt:
       - no-new-privileges:true
     networks:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.api.agents_admin import agents_admin_v1_router
 from app.api.assets import assets_v1_router
 from app.api.auth import auth_v1_router
 from app.api.collectors import collectors_v1_router
@@ -29,6 +30,7 @@ api_v1_router.include_router(iam_v1_router)
 api_v1_router.include_router(scans_v1_router)
 api_v1_router.include_router(connectors_v1_router)
 api_v1_router.include_router(collectors_v1_router)
+api_v1_router.include_router(agents_admin_v1_router)
 api_v1_router.include_router(identity_v1_router)
 api_v1_router.include_router(findings_v1_router)
 api_v1_router.include_router(integrations_v1_router)

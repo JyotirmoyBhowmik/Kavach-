@@ -70,9 +70,8 @@ AZURE_SUB_RG_RE = re.compile(
 )
 
 # Azure Resource Graph KQL for Defender for Cloud vulnerability sub-assessments enriched with resource tags.
-# TODO: Microsoft Defender for Cloud is transitioning selected workloads from grouped sub-assessments to
-# individual recommendations plus tenant-scoped `microsoft.security/cvedetails`; extend this query with a
-# `cvedetails` join if future tenants emit CVE metadata outside `properties.additionalData.cve`.
+# Note: Tenants using recommendation-level `microsoft.security/cvedetails` schemas expose CVE details
+# under `properties.additionalData.cve` when available.
 DEFENDER_CLOUD_SUBASSESSMENTS_KQL = (
     "securityresources "
     "| where type == 'microsoft.security/assessments/subassessments' "

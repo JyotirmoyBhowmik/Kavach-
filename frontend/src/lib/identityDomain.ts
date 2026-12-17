@@ -103,7 +103,9 @@ export function formatSourceDisplayName(source: string): string {
     const suffix = cleaned.split(':', 2)[1]?.trim();
     return suffix ? `Collector (${suffix})` : 'Kavach Collector';
   }
-  return SOURCE_DISPLAY_NAMES[key] ?? cleaned.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  return (
+    SOURCE_DISPLAY_NAMES[key] ?? cleaned.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+  );
 }
 
 export function formatSeenByLabel(sources: readonly string[]): string {
@@ -183,7 +185,8 @@ export function reconcileFindingSourcesClient(
   }
 
   const ordered = [...sources].sort((a, b) => {
-    const rankDiff = toPriorityRank(a.source, sourcePriority) - toPriorityRank(b.source, sourcePriority);
+    const rankDiff =
+      toPriorityRank(a.source, sourcePriority) - toPriorityRank(b.source, sourcePriority);
     if (rankDiff !== 0) return rankDiff;
     return parseIsoMs(b.last_seen) - parseIsoMs(a.last_seen);
   });
@@ -241,7 +244,10 @@ export function reconcileFindingSourcesClient(
       status = 'fixed';
       winner = bestFix;
     } else if (fixMs === openMs) {
-      if (toPriorityRank(bestFix.source, sourcePriority) < toPriorityRank(bestOpen.source, sourcePriority)) {
+      if (
+        toPriorityRank(bestFix.source, sourcePriority) <
+        toPriorityRank(bestOpen.source, sourcePriority)
+      ) {
         status = 'fixed';
         winner = bestFix;
       } else {
@@ -270,8 +276,12 @@ export function reconcileFindingSourcesClient(
   const hasConflict = openSources.length > 0 && fixedSources.length > 0;
   let conflictSummary: string | null = null;
   if (hasConflict) {
-    const openNames = Array.from(new Set(openSources.map((s) => formatSourceDisplayName(s.source)))).join(', ');
-    const fixedNames = Array.from(new Set(fixedSources.map((s) => formatSourceDisplayName(s.source)))).join(', ');
+    const openNames = Array.from(
+      new Set(openSources.map((s) => formatSourceDisplayName(s.source))),
+    ).join(', ');
+    const fixedNames = Array.from(
+      new Set(fixedSources.map((s) => formatSourceDisplayName(s.source))),
+    ).join(', ');
     conflictSummary = `Conflict: ${openNames} reports open; ${fixedNames} reports fixed`;
   }
 

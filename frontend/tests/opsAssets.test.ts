@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { test } from 'node:test';
+import { test } from 'vitest';
 
 import {
   buildSentryEnvelope,
@@ -40,16 +40,38 @@ test('Frontend Sentry helper parses HTTPS DSNs, rejects insecure DSNs, and scrub
   assert.ok(lines[2].includes('[REDACTED]'));
 });
 
-test('CI/CD workflow runs lint, test, pip-audit, npm audit, Trivy, Vercel deploy, and isolated Neon PR branches', async () => {
+test('CI/CD workflow runs lint, test, Postgres migrations, Vitest, Playwright compose E2E, security scans, and Vercel deploy', async () => {
   const ci = await readFile(resolve(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+  assert.ok(ci.includes('postgres:16-alpine'));
+  assert.ok(ci.includes('alembic upgrade head'));
+  assert.ok(ci.includes('alembic downgrade'));
+  assert.ok(ci.includes('from app.main import app'));
+  assert.ok(ci.includes('npm test'));
+  assert.ok(ci.includes('npm run test:bundle'));
+  assert.ok(ci.includes('docker compose'));
+  assert.ok(ci.includes('playwright test'));
   assert.ok(ci.includes('pip-audit'));
   assert.ok(ci.includes('npm audit --audit-level=high'));
   assert.ok(ci.includes('aquasecurity/trivy-action'));
+  assert.ok(ci.includes('gitleaks'));
   assert.ok(ci.includes('neondatabase/create-branch-action'));
   assert.ok(ci.includes('preview/pr-'));
   assert.ok(ci.includes('PROD_NEON_ENDPOINT_HOST'));
   assert.ok(ci.includes('vercel deploy --prebuilt'));
   assert.ok(ci.includes('vercel deploy --prebuilt --prod'));
+
+  const prTemplate = await readFile(
+    resolve(REPO_ROOT, '.github/pull_request_template.md'),
+    'utf8',
+  );
+  assert.ok(prTemplate.includes('Definition of Done'));
+
+  const branchProtection = await readFile(
+    resolve(REPO_ROOT, 'docs/ops/branch-protection-and-quality-gates.md'),
+    'utf8',
+  );
+  assert.ok(branchProtection.includes('Require a pull request before merging'));
+  assert.ok(branchProtection.includes('Require status checks to pass before merging'));
 
   const cleanup = await readFile(
     resolve(REPO_ROOT, '.github/workflows/preview-branch-cleanup.yml'),

@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
-import type { Role } from '../types/api';
+import { useAuth } from '../context/AuthContext';
 import { evaluateObjectAccess, filterCapabilities, ROLES } from '../lib/kavachDomain';
+import type { Role } from '../types/api';
+import { TenantHierarchyPanel } from './TenantHierarchyPanel';
 
 const ROLE_LABELS: Record<Role | 'all', string> = {
   all: 'All Roles',
@@ -12,15 +14,20 @@ const ROLE_LABELS: Record<Role | 'all', string> = {
 };
 
 export function AccessControlSection() {
+  const { user, tenant, teams } = useAuth();
   const [roleFilter, setRoleFilter] = useState<Role | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Interactive IDOR & RBAC policy simulator state
+  const activeOrgId = tenant?.id ?? user?.organization_id ?? 'current-tenant';
+  const foreignOrgId = 'external-tenant-boundary';
+  const defaultTeam = teams[0]?.id ?? user?.team_ids[0] ?? 'unassigned';
+  const secondTeam = teams[1]?.id ?? teams[0]?.id ?? 'secondary-team';
+
   const [simRole, setSimRole] = useState<Role>('remediator');
-  const [actorOrg, setActorOrg] = useState('org-acme');
-  const [actorTeam, setActorTeam] = useState('team-platform');
-  const [resourceOrg, setResourceOrg] = useState('org-acme');
-  const [resourceTeam, setResourceTeam] = useState('team-payments');
+  const [actorOrg, setActorOrg] = useState(activeOrgId);
+  const [actorTeam, setActorTeam] = useState(defaultTeam);
+  const [resourceOrg, setResourceOrg] = useState(activeOrgId);
+  const [resourceTeam, setResourceTeam] = useState(secondTeam);
   const [action, setAction] = useState<'read' | 'write' | 'dashboard'>('write');
 
   const filteredPolicies = useMemo(
@@ -49,17 +56,21 @@ export function AccessControlSection() {
     <div className="space-y-8">
       <section aria-labelledby="rbac-heading" className="space-y-2">
         <h1 id="rbac-heading" className="text-2xl font-semibold tracking-tight text-slate-900">
-          RBAC &amp; Object-Level Authorization
+          RBAC &amp; Tenant Governance
         </h1>
         <p className="text-sm text-slate-600 max-w-2xl">
           Every endpoint under <code className="font-mono text-slate-800">/api/v1</code> enforces
-          role membership via <code className="font-mono text-slate-800">require_roles()</code> and
-          object-level tenant/team boundaries via{' '}
-          <code className="font-mono text-slate-800">enforce_object_access()</code>.
+          role membership via <code className="font-mono text-slate-800">require_roles()</code>,
+          object-level team boundaries, and tenant-wide PostgreSQL RLS.
         </p>
       </section>
 
-      <section aria-labelledby="matrix-heading" className="rounded-lg border border-slate-200 bg-white">
+      <TenantHierarchyPanel />
+
+      <section
+        aria-labelledby="matrix-heading"
+        className="rounded-lg border border-slate-200 bg-white"
+      >
         <div className="border-b border-slate-200 p-6 space-y-4">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
@@ -70,7 +81,6 @@ export function AccessControlSection() {
                 Showing {filteredPolicies.length} of 5 roles
               </p>
             </div>
-
             <div className="w-full lg:w-72">
               <label htmlFor="rbac-search" className="sr-only">
                 Search roles or permissions
@@ -79,7 +89,9 @@ export function AccessControlSection() {
                 id="rbac-search"
                 type="search"
                 value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
+                onChange={(event) => {
+                  setSearchQuery(event.target.value);
+                }}
                 placeholder="Filter capabilities or guards…"
                 className="block w-full min-h-10 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none"
               />
@@ -98,7 +110,9 @@ export function AccessControlSection() {
                   key={roleKey}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setRoleFilter(roleKey)}
+                  onClick={() => {
+                    setRoleFilter(roleKey);
+                  }}
                   className={`min-h-9 rounded px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-white text-slate-900 shadow-xs'
@@ -112,71 +126,49 @@ export function AccessControlSection() {
           </div>
         </div>
 
-        {filteredPolicies.length === 0 ? (
-          <div className="p-8 text-center space-y-3">
-            <p className="text-sm font-medium text-slate-900">
-              No roles match your current filter.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setRoleFilter('all');
-                setSearchQuery('');
-              }}
-              className="min-h-10 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
-            >
-              Reset Filters
-            </button>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                  <th scope="col" className="px-6 py-3 whitespace-nowrap">
-                    Role
-                  </th>
-                  <th scope="col" className="px-6 py-3 whitespace-nowrap">
-                    Scope
-                  </th>
-                  <th scope="col" className="px-6 py-3 whitespace-nowrap">
-                    Access Mode
-                  </th>
-                  <th scope="col" className="px-6 py-3 whitespace-nowrap">
-                    Capabilities
-                  </th>
-                  <th scope="col" className="px-6 py-3 whitespace-nowrap">
-                    Object-Level IDOR Guard
-                  </th>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
+                <th scope="col" className="px-6 py-3 whitespace-nowrap">
+                  Role
+                </th>
+                <th scope="col" className="px-6 py-3 whitespace-nowrap">
+                  Scope
+                </th>
+                <th scope="col" className="px-6 py-3 whitespace-nowrap">
+                  Access Mode
+                </th>
+                <th scope="col" className="px-6 py-3 whitespace-nowrap">
+                  Capabilities
+                </th>
+                <th scope="col" className="px-6 py-3 whitespace-nowrap">
+                  Object-Level IDOR Guard
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {filteredPolicies.map((policy) => (
+                <tr key={policy.id} className="hover:bg-slate-50 align-top">
+                  <td className="px-6 py-3.5 whitespace-nowrap">
+                    <div className="font-medium text-slate-900">{policy.roleLabel}</div>
+                    <div className="text-xs font-mono text-slate-600">{policy.role}</div>
+                  </td>
+                  <td className="px-6 py-3.5 text-slate-700 whitespace-nowrap">{policy.scope}</td>
+                  <td className="px-6 py-3.5 whitespace-nowrap">
+                    <span
+                      className={`text-xs font-medium ${policy.writeAccess ? 'text-slate-900' : 'text-slate-600'}`}
+                    >
+                      {policy.writeAccess ? 'Read / Write' : 'Read-Only'}
+                    </span>
+                  </td>
+                  <td className="px-6 py-3.5 text-slate-700 max-w-sm">{policy.capabilities}</td>
+                  <td className="px-6 py-3.5 text-slate-600 max-w-sm">{policy.objectLevelGuard}</td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {filteredPolicies.map((policy) => (
-                  <tr key={policy.id} className="hover:bg-slate-50 align-top">
-                    <td className="px-6 py-3.5 whitespace-nowrap">
-                      <div className="font-medium text-slate-900">{policy.roleLabel}</div>
-                      <div className="text-xs font-mono text-slate-600">{policy.role}</div>
-                    </td>
-                    <td className="px-6 py-3.5 text-slate-700 whitespace-nowrap">{policy.scope}</td>
-                    <td className="px-6 py-3.5 whitespace-nowrap">
-                      <span
-                        className={`text-xs font-medium ${
-                          policy.writeAccess ? 'text-slate-900' : 'text-slate-600'
-                        }`}
-                      >
-                        {policy.writeAccess ? 'Read / Write' : 'Read-Only'}
-                      </span>
-                    </td>
-                    <td className="px-6 py-3.5 text-slate-700 max-w-sm">{policy.capabilities}</td>
-                    <td className="px-6 py-3.5 text-slate-600 max-w-sm">
-                      {policy.objectLevelGuard}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section
@@ -188,8 +180,8 @@ export function AccessControlSection() {
             Object-Level Authorization (IDOR) Policy Evaluator
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Test how <code className="font-mono text-slate-800">app/core/security.py</code>{' '}
-            evaluates tenant and team ownership boundaries for any role and action.
+            Evaluate tenant and team ownership boundaries against your active organization and
+            teams.
           </p>
         </div>
 
@@ -201,7 +193,9 @@ export function AccessControlSection() {
             <select
               id="sim-role"
               value={simRole}
-              onChange={(event) => setSimRole(event.target.value as Role)}
+              onChange={(event) => {
+                setSimRole(event.target.value as Role);
+              }}
               className="block w-full min-h-10 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
             >
               {ROLES.map((r) => (
@@ -219,7 +213,9 @@ export function AccessControlSection() {
             <select
               id="sim-action"
               value={action}
-              onChange={(event) => setAction(event.target.value as 'read' | 'write' | 'dashboard')}
+              onChange={(event) => {
+                setAction(event.target.value as 'read' | 'write' | 'dashboard');
+              }}
               className="block w-full min-h-10 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
             >
               <option value="read">Read Resource (GET)</option>
@@ -230,61 +226,79 @@ export function AccessControlSection() {
 
           <div className="space-y-1.5">
             <label htmlFor="sim-actor-org" className="block text-xs font-medium text-slate-700">
-              Caller Organization
+              Caller Tenant
             </label>
             <select
               id="sim-actor-org"
               value={actorOrg}
-              onChange={(event) => setActorOrg(event.target.value)}
+              onChange={(event) => {
+                setActorOrg(event.target.value);
+              }}
               className="block w-full min-h-10 rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
             >
-              <option value="org-acme">org-acme</option>
-              <option value="org-globex">org-globex</option>
+              <option value={activeOrgId}>{tenant?.name ?? activeOrgId}</option>
+              <option value={foreignOrgId}>{foreignOrgId}</option>
             </select>
           </div>
 
           <div className="space-y-1.5">
             <label htmlFor="sim-actor-team" className="block text-xs font-medium text-slate-700">
-              Caller Team Membership
+              Caller Team
             </label>
             <select
               id="sim-actor-team"
               value={actorTeam}
-              onChange={(event) => setActorTeam(event.target.value)}
+              onChange={(event) => {
+                setActorTeam(event.target.value);
+              }}
               className="block w-full min-h-10 rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
             >
-              <option value="team-platform">team-platform</option>
-              <option value="team-payments">team-payments</option>
+              {teams.length > 0 ? (
+                teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))
+              ) : (
+                <option value={defaultTeam}>{defaultTeam}</option>
+              )}
             </select>
           </div>
 
           <div className="space-y-1.5">
             <label htmlFor="sim-resource-org" className="block text-xs font-medium text-slate-700">
-              Target Resource Organization
+              Target Tenant
             </label>
             <select
               id="sim-resource-org"
               value={resourceOrg}
-              onChange={(event) => setResourceOrg(event.target.value)}
+              onChange={(event) => {
+                setResourceOrg(event.target.value);
+              }}
               className="block w-full min-h-10 rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
             >
-              <option value="org-acme">org-acme</option>
-              <option value="org-globex">org-globex</option>
+              <option value={activeOrgId}>{tenant?.name ?? activeOrgId}</option>
+              <option value={foreignOrgId}>{foreignOrgId}</option>
             </select>
           </div>
 
           <div className="space-y-1.5">
             <label htmlFor="sim-resource-team" className="block text-xs font-medium text-slate-700">
-              Target Resource Owner Team
+              Target Owner Team
             </label>
             <select
               id="sim-resource-team"
               value={resourceTeam}
-              onChange={(event) => setResourceTeam(event.target.value)}
+              onChange={(event) => {
+                setResourceTeam(event.target.value);
+              }}
               className="block w-full min-h-10 rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
             >
-              <option value="team-platform">team-platform</option>
-              <option value="team-payments">team-payments</option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
               <option value="none">Unassigned (organization-level)</option>
             </select>
           </div>

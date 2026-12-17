@@ -12,7 +12,7 @@ from app.core.encryption import CredentialEncryptionService
 from app.core.errors import AuthorizationError, ErrorEnvelope
 from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import extract_client_ip, rate_limit_tenant
-from app.core.security import Principal, require_scope
+from app.core.security import Principal, Role, require_role
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.finding_repository import FindingRepository
 from app.repositories.integration_repository import IntegrationRepository
@@ -101,7 +101,15 @@ async def list_findings(
     search: str | None = Query(default=None, max_length=120),
     limit: int = Query(default=100, ge=1, le=250),
     offset: int = Query(default=0, ge=0),
-    principal: Principal = Depends(require_scope("findings:read")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            required_scopes=("findings:read",),
+        )
+    ),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingListResponse | Response:
     result = await service.list_findings(
@@ -129,7 +137,15 @@ async def list_findings(
     summary="Get tenant remediation SLA windows by severity",
 )
 async def get_sla_policy(
-    principal: Principal = Depends(require_scope("findings:read")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            required_scopes=("findings:read",),
+        )
+    ),
     service: FindingService = Depends(get_finding_service),
 ) -> TenantSlaPolicyResponse:
     return await service.get_sla_policy(principal=principal)
@@ -149,7 +165,9 @@ async def get_sla_policy(
 async def update_sla_policy(
     payload: TenantSlaPolicyUpdateRequest,
     request: Request,
-    principal: Principal = Depends(require_scope("findings:write")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("findings:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> TenantSlaPolicyResponse:
@@ -174,7 +192,15 @@ async def update_sla_policy(
     summary="List personal and shared saved filter presets for findings",
 )
 async def list_saved_filters(
-    principal: Principal = Depends(require_scope("findings:read")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            required_scopes=("findings:read",),
+        )
+    ),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingSavedFilterListResponse:
     return await service.list_saved_filters(principal=principal)
@@ -190,7 +216,14 @@ async def list_saved_filters(
 async def create_saved_filter(
     payload: FindingSavedFilterCreateRequest,
     request: Request,
-    principal: Principal = Depends(require_scope("findings:write")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            required_scopes=("findings:write",),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingSavedFilterResponse:
@@ -213,7 +246,14 @@ async def create_saved_filter(
 async def delete_saved_filter(
     filter_id: UUID,
     request: Request,
-    principal: Principal = Depends(require_scope("findings:write")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            required_scopes=("findings:write",),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> Response:
@@ -236,7 +276,14 @@ async def delete_saved_filter(
 async def bulk_finding_action(
     payload: FindingBulkActionRequest,
     request: Request,
-    principal: Principal = Depends(require_scope("findings:write")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            required_scopes=("findings:write",),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingBulkActionResponse:
@@ -257,7 +304,9 @@ async def bulk_finding_action(
     summary="Run SLA approaching/breach and expired-exception auto-reopen sweep for the tenant (tenant_admin)",
 )
 async def sweep_sla_and_exceptions(
-    principal: Principal = Depends(require_scope("findings:write")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("findings:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> RemediationSweepSummaryResponse:
@@ -284,7 +333,15 @@ async def get_finding_detail(
     finding_id: UUID,
     request: Request,
     response: Response,
-    principal: Principal = Depends(require_scope("findings:read")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            required_scopes=("findings:read",),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingDetailResponse | Response:
@@ -318,7 +375,14 @@ async def transition_finding(
     finding_id: UUID,
     payload: FindingTransitionRequest,
     request: Request,
-    principal: Principal = Depends(require_scope("findings:write")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            required_scopes=("findings:write",),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingDetailResponse:
@@ -352,7 +416,14 @@ async def assign_finding(
     finding_id: UUID,
     payload: FindingAssignRequest,
     request: Request,
-    principal: Principal = Depends(require_scope("findings:write")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            required_scopes=("findings:write",),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingDetailResponse:
@@ -382,7 +453,14 @@ async def add_finding_comment(
     finding_id: UUID,
     payload: FindingCommentCreateRequest,
     request: Request,
-    principal: Principal = Depends(require_scope("findings:write")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            required_scopes=("findings:write",),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingCommentResponse:
@@ -419,7 +497,14 @@ async def upload_finding_attachment(
     finding_id: UUID,
     request: Request,
     file: UploadFile = File(...),
-    principal: Principal = Depends(require_scope("findings:write")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            required_scopes=("findings:write",),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingAttachmentResponse:
@@ -451,7 +536,15 @@ async def download_finding_attachment(
     finding_id: UUID,
     attachment_id: UUID,
     request: Request,
-    principal: Principal = Depends(require_scope("findings:read")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            required_scopes=("findings:read",),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> Response:
@@ -488,7 +581,14 @@ async def request_finding_exception(
     finding_id: UUID,
     payload: FindingExceptionRequest,
     request: Request,
-    principal: Principal = Depends(require_scope("findings:write")),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            required_scopes=("findings:write",),
+        )
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingExceptionResponse:
@@ -524,7 +624,9 @@ async def decide_finding_exception(
     exception_id: UUID,
     payload: FindingExceptionDecisionRequest,
     request: Request,
-    principal: Principal = Depends(require_scope("findings:write")),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, Role.ANALYST, required_scopes=("findings:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: FindingService = Depends(get_finding_service),
 ) -> FindingExceptionResponse:

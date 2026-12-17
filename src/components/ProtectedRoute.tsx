@@ -12,11 +12,7 @@ interface ProtectedRouteProps {
   children: ReactNode;
 }
 
-export function ProtectedRoute({
-  routeId,
-  onNavigateFallback,
-  children,
-}: ProtectedRouteProps) {
+export function ProtectedRoute({ routeId, onNavigateFallback, children }: ProtectedRouteProps) {
   const { user, isAuthenticated, pendingMfa, recordPermissionDenial } = useAuth();
   const loggedDenialKeyRef = useRef<string | null>(null);
 
@@ -54,15 +50,18 @@ export function ProtectedRoute({
               403 · Access Restricted
             </h1>
             <p className="mt-1.5 text-sm text-slate-600">
-              Your active role (<span className="font-mono font-medium text-slate-900">{user.role}</span>)
-              does not have permission to view{' '}
+              Your active role (
+              <span className="font-mono font-medium text-slate-900">{user.role}</span>) does not
+              have permission to view{' '}
               <span className="font-medium text-slate-900">{policy?.label ?? routeId}</span>. This
               authorization denial has been recorded in the append-only audit log.
             </p>
             <div className="mt-5">
               <button
                 type="button"
-                onClick={() => onNavigateFallback(fallback)}
+                onClick={() => {
+                  onNavigateFallback(fallback);
+                }}
                 className="min-h-10 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 whitespace-nowrap"
               >
                 Return to Permitted View

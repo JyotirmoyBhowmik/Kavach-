@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const distDir = path.resolve(process.cwd(), 'dist');
+const targetArg = process.argv[2];
+const distDir = path.resolve(process.cwd(), targetArg || 'dist');
 
 if (!fs.existsSync(distDir)) {
   console.error(`Production build directory not found: ${distDir}. Run "npm run build" first.`);
@@ -10,11 +11,15 @@ if (!fs.existsSync(distDir)) {
 
 const forbidden = [
   { label: 'acme.sec domain', regex: /acme\.sec/i },
+  { label: 'demoFixtures module reference', regex: /demo[-_]?fixtures/i },
+  { label: 'fixtures module path or symbol', regex: /\bfixtures\b/i },
   { label: 'Role test accounts panel', regex: /Role test accounts/i },
   { label: 'Hardcoded demo admin password', regex: /KavachAdmin!2026/ },
   { label: 'Hardcoded demo user password', regex: /KavachUser!2026/ },
-  { label: 'Dev-only demo fixture email', regex: /admin@example\.local/i },
-  { label: 'Dev-only demoFixtures chunk', regex: /demoFixtures/i },
+  { label: 'Hardcoded E2E credential', regex: /KavachE2E!/ },
+  { label: 'Dev-only demo fixture email', regex: /example\.local/i },
+  { label: 'Dev-only DEMO_TOTP_CODE symbol', regex: /DEMO_TOTP_CODE/ },
+  { label: 'Dev-only DEMO_RECOVERY_CODES symbol', regex: /DEMO_RECOVERY_CODES/ },
 ];
 
 function walk(dir) {

@@ -9,7 +9,7 @@ from app.core.database import get_tenant_db_session
 from app.core.errors import ErrorEnvelope
 from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import rate_limit_tenant
-from app.core.security import Principal, get_current_principal
+from app.core.security import Principal, Role, require_role
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.auth_repository import AuthRepository
 from app.repositories.notification_repository import NotificationRepository
@@ -36,6 +36,15 @@ def get_session_service(
     )
 
 
+_SESSION_ROLES = (
+    Role.TENANT_ADMIN,
+    Role.ANALYST,
+    Role.REMEDIATOR,
+    Role.AUDITOR,
+    Role.EXECUTIVE,
+)
+
+
 @sessions_v1_router.get(
     "",
     response_model=DeviceSessionListResponse,
@@ -55,7 +64,9 @@ async def list_sessions(
     active_only: bool = Query(default=True),
     cursor: str | None = Query(default=None, max_length=512),
     limit: int = Query(default=20, ge=1, le=100),
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(*_SESSION_ROLES, required_scopes=("sessions:read",))
+    ),
     service: SessionService = Depends(get_session_service),
 ) -> DeviceSessionListResponse | Response:
     result = await service.list_sessions(
@@ -82,7 +93,9 @@ async def list_sessions(
 async def revoke_session(
     session_id: UUID,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(*_SESSION_ROLES, required_scopes=("sessions:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: SessionService = Depends(get_session_service),
 ) -> RevokeSessionResponse:
@@ -113,7 +126,9 @@ async def revoke_session(
 async def revoke_other_sessions(
     request: Request,
     payload: RevokeOtherSessionsRequest | None = Body(default=None),
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(*_SESSION_ROLES, required_scopes=("sessions:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: SessionService = Depends(get_session_service),
 ) -> RevokeOtherSessionsResponse:

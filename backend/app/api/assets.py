@@ -5,16 +5,20 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings, get_settings
 from app.core.database import get_tenant_db_session
 from app.core.errors import ErrorEnvelope, KavachError
 from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import rate_limit_tenant
 from app.core.security import Principal, Role, require_role
 from app.models.asset import AssetType, Environment
+from app.repositories.agent_snapshot_repository import AgentSnapshotRepository
 from app.repositories.asset_repository import AssetRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.enrichment_repository import EnrichmentRepository
 from app.repositories.iam_repository import IamRepository
+from app.schemas.agent import AssetAgentInventoryResponse
+from app.services.agent_inventory_read_service import AgentInventoryReadService
 from app.schemas.asset import (
     AssetBulkDeleteRequest,
     AssetBulkDeleteResponse,
@@ -38,6 +42,16 @@ def get_asset_service(session: AsyncSession = Depends(get_tenant_db_session)) ->
         iam_repo=IamRepository(session),
         audit_repo=AuditRepository(session),
         enrichment_repo=EnrichmentRepository(session),
+    )
+
+
+def get_asset_inventory_service(
+    session: AsyncSession = Depends(get_tenant_db_session),
+) -> AgentInventoryReadService:
+    return AgentInventoryReadService(
+        snapshot_repo=AgentSnapshotRepository(session),
+        asset_repo=AssetRepository(session),
+        audit_repo=AuditRepository(session),
     )
 
 
@@ -300,3 +314,40 @@ async def delete_asset(
     except Exception:
         await session.commit()
         raise
+
+
+@assets_v1_router.get(
+    "/{asset_id}/inventory",
+    response_model=AssetAgentInventoryResponse,
+    dependencies=[Depends(rate_limit_tenant("assets_read"))],
+    responses={
+        304: {"description": "Not Modified (ETag matched If-None-Match)"},
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
+    summary="List installed software packages, listening ports, and config checks collected by endpoint agent",
+)
+async def get_asset_inventory(
+    asset_id: UUID,
+    request: Request,
+    response: Response,
+    search: str | None = Query(default=None, max_length=120),
+    ecosystem: str | None = Query(default=None, max_length=32),
+    package_limit: int = Query(default=200, ge=1, le=500),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, Role.ANALYST, Role.REMEDIATOR, Role.AUDITOR)
+    ),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: AgentInventoryReadService = Depends(get_asset_inventory_service),
+) -> AssetAgentInventoryResponse | Response:
+    result = await service.get_asset_inventory(
+        asset_id=asset_id,
+        principal=principal,
+        search=search,
+        ecosystem=ecosystem,
+        package_limit=package_limit,
+        ip_address=request.client.host if request.client else None,
+    )
+    await session.commit()
+    return apply_etag_or_304(request, response, result)

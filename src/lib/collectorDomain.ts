@@ -85,11 +85,12 @@ export function buildCollectorDockerCommand(options: {
   collectorName: string;
   includeMtls: boolean;
 }): string {
-  const safeName = options.collectorName
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'kavach-collector';
-  const origin = options.serverUrl.trim().replace(/\/+$/, '') || 'https://api.kavach.example.com';
+  const safeName =
+    options.collectorName
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'kavach-collector';
+  const origin = options.serverUrl.trim().replace(/\/+$/, '') || '<KAVACH_API_ORIGIN>';
 
   const lines = [
     `docker run -d --name kavach-${safeName} --restart unless-stopped \\`,
@@ -120,13 +121,13 @@ export function formatCollectorHeartbeatAge(
   const parsed = Date.parse(lastHeartbeat);
   if (Number.isNaN(parsed)) return 'Unknown';
   const deltaSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
-  if (deltaSec < 60) return `${deltaSec}s ago`;
+  if (deltaSec < 60) return `${String(deltaSec)}s ago`;
   const mins = Math.floor(deltaSec / 60);
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 60) return `${String(mins)}m ago`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ${mins % 60}m ago`;
+  if (hrs < 24) return `${String(hrs)}h ${String(mins % 60)}m ago`;
   const days = Math.floor(hrs / 24);
-  return `${days}d ${hrs % 24}h ago`;
+  return `${String(days)}d ${String(hrs % 24)}h ago`;
 }
 
 export function computeOfflineCollectorAlerts(
@@ -153,7 +154,7 @@ export function computeOfflineCollectorAlerts(
         offline_seconds: elapsedSec,
         offline_alerted_at: collector.offline_alerted_at,
         queue_depth: collector.queue_depth,
-        message: `Collector '${collector.name}' has not reported a heartbeat for ${elapsedSec}s (threshold: ${thresholdSeconds}s).`,
+        message: `Collector '${collector.name}' has not reported a heartbeat for ${String(elapsedSec)}s (threshold: ${String(thresholdSeconds)}s).`,
       });
     }
   }

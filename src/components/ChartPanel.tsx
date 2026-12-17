@@ -10,14 +10,7 @@ interface ChartPanelProps {
   table: ReactNode;
 }
 
-export function ChartPanel({
-  id,
-  title,
-  subtitle,
-  headerRight,
-  chart,
-  table,
-}: ChartPanelProps) {
+export function ChartPanel({ id, title, subtitle, headerRight, chart, table }: ChartPanelProps) {
   const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
 
   return (
@@ -41,7 +34,9 @@ export function ChartPanel({
           >
             <button
               type="button"
-              onClick={() => setViewMode('chart')}
+              onClick={() => {
+                setViewMode('chart');
+              }}
               aria-pressed={viewMode === 'chart'}
               className={`inline-flex min-h-9 items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
                 viewMode === 'chart'
@@ -54,7 +49,9 @@ export function ChartPanel({
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('table')}
+              onClick={() => {
+                setViewMode('table');
+              }}
               aria-pressed={viewMode === 'table'}
               className={`inline-flex min-h-9 items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
                 viewMode === 'table'

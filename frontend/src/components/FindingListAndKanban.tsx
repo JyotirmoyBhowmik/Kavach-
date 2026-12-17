@@ -1,0 +1,383 @@
+import {
+  allowedTransitionsForRole,
+  FINDING_STATUS_LABELS,
+  WORKFLOW_KANBAN_STATUSES,
+} from '../lib/findingDomain';
+import type {
+  FindingListItem,
+  FindingStatus,
+  Role,
+  Severity,
+  TeamRecord,
+  UserSummary,
+} from '../types/api';
+
+const SEVERITY_TEXT_STYLES: Record<Severity, string> = {
+  critical: 'text-red-700 font-semibold',
+  high: 'text-orange-700 font-semibold',
+  medium: 'text-amber-700 font-medium',
+  low: 'text-slate-700',
+  info: 'text-slate-500',
+};
+
+const SLA_TEXT_STYLES: Record<string, string> = {
+  overdue: 'text-red-700 font-semibold',
+  approaching: 'text-amber-700 font-semibold',
+  ok: 'text-emerald-700',
+  closed: 'text-slate-500',
+  none: 'text-slate-400',
+};
+
+function formatSlaCountdown(item: FindingListItem): string {
+  if (item.sla_status === 'closed') return 'Closed';
+  if (!item.sla_due || item.hours_remaining === null) return 'No SLA';
+  const absHours = Math.abs(item.hours_remaining);
+  const label =
+    absHours >= 48 ? `${String(Math.round(absHours / 24))}d` : `${String(Math.round(absHours))}h`;
+  if (item.is_overdue) return `Overdue by ${label}`;
+  if (item.sla_status === 'approaching') return `Due in ${label} (Approaching)`;
+  return `Due in ${label}`;
+}
+
+interface FindingListViewProps {
+  loading: boolean;
+  filteredFindings: readonly FindingListItem[];
+  selectedIds: Set<string>;
+  canAssign: boolean;
+  users: readonly UserSummary[];
+  teams: readonly TeamRecord[];
+  bulkStatus: FindingStatus;
+  bulkAssignUserId: string;
+  bulkAssignGroupId: string;
+  isBulkBusy: boolean;
+  onChangeBulkStatus: (val: FindingStatus) => void;
+  onChangeBulkAssignUser: (val: string) => void;
+  onChangeBulkAssignGroup: (val: string) => void;
+  onToggleSelect: (id: string) => void;
+  onToggleSelectAll: () => void;
+  onBulkTransition: () => Promise<void>;
+  onBulkAssign: () => Promise<void>;
+  onSelectFinding: (id: string) => void;
+}
+
+export function FindingListView({
+  loading,
+  filteredFindings,
+  selectedIds,
+  canAssign,
+  users,
+  teams,
+  bulkStatus,
+  bulkAssignUserId,
+  bulkAssignGroupId,
+  isBulkBusy,
+  onChangeBulkStatus,
+  onChangeBulkAssignUser,
+  onChangeBulkAssignGroup,
+  onToggleSelect,
+  onToggleSelectAll,
+  onBulkTransition,
+  onBulkAssign,
+  onSelectFinding,
+}: FindingListViewProps) {
+  return (
+    <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      {selectedIds.size > 0 && canAssign && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
+          <span className="font-mono text-xs font-semibold tabular-nums text-slate-900">
+            {selectedIds.size} selected
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Bulk target status"
+              value={bulkStatus}
+              onChange={(e) => {
+                onChangeBulkStatus(e.target.value as FindingStatus);
+              }}
+              className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            >
+              {WORKFLOW_KANBAN_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {FINDING_STATUS_LABELS[st]}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={isBulkBusy}
+              onClick={() => void onBulkTransition()}
+              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+            >
+              Bulk Transition
+            </button>
+            <span className="mx-1 text-slate-300">|</span>
+            <select
+              aria-label="Bulk assignee user"
+              value={bulkAssignUserId}
+              onChange={(e) => {
+                onChangeBulkAssignUser(e.target.value);
+              }}
+              className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            >
+              <option value="">Assignee user...</option>
+              {users
+                .filter((u) => u.is_active)
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.email}
+                  </option>
+                ))}
+            </select>
+            <select
+              aria-label="Bulk assignee group"
+              value={bulkAssignGroupId}
+              onChange={(e) => {
+                onChangeBulkAssignGroup(e.target.value);
+              }}
+              className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            >
+              <option value="">Group...</option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={isBulkBusy}
+              onClick={() => void onBulkAssign()}
+              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-100"
+            >
+              Bulk Assign
+            </button>
+          </div>
+        </div>
+      )}
+
+      {loading && filteredFindings.length === 0 ? (
+        <div className="p-8 text-center text-sm text-slate-600">Loading scoped findings…</div>
+      ) : filteredFindings.length === 0 ? (
+        <div className="p-8 text-center text-sm text-slate-600">
+          No findings match the active filter criteria.
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+            <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
+              <tr>
+                <th className="w-10 px-4 py-3">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible findings"
+                    checked={
+                      filteredFindings.length > 0 &&
+                      filteredFindings.every((f) => selectedIds.has(f.id))
+                    }
+                    onChange={onToggleSelectAll}
+                  />
+                </th>
+                <th className="px-4 py-3">Finding &amp; Asset</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Assignee</th>
+                <th className="px-4 py-3 text-right">Risk</th>
+                <th className="px-4 py-3">SLA</th>
+                <th className="px-4 py-3">Sources</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {filteredFindings.map((item) => (
+                <tr key={item.id} className="transition-colors hover:bg-slate-50">
+                  <td className="px-4 py-3 align-top">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${item.cve_id ?? item.external_id}`}
+                      checked={selectedIds.has(item.id)}
+                      onChange={() => {
+                        onToggleSelect(item.id);
+                      }}
+                    />
+                  </td>
+                  <td className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectFinding(item.id);
+                      }}
+                      className="group text-left"
+                    >
+                      <p className="text-xs text-slate-600">
+                        <span className="font-mono font-semibold text-slate-900 group-hover:underline">
+                          {item.cve_id ?? item.external_id}
+                        </span>
+                        {' · '}
+                        <span className={SEVERITY_TEXT_STYLES[item.severity]}>
+                          {item.severity.toUpperCase()}
+                        </span>
+                        {item.is_kev && (
+                          <>
+                            {' · '}
+                            <span className="font-semibold text-red-700">KEV</span>
+                          </>
+                        )}
+                        {item.pending_exceptions_count > 0 && (
+                          <>
+                            {' · '}
+                            <span className="font-medium text-amber-700">Exception pending</span>
+                          </>
+                        )}
+                      </p>
+                      <p className="mt-0.5 font-medium text-slate-900 group-hover:underline">
+                        {item.title}
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {item.asset_name} · {item.asset_environment}
+                        {item.comments_count > 0
+                          ? ` · ${String(item.comments_count)} comments`
+                          : ''}
+                        {item.attachments_count > 0
+                          ? ` · ${String(item.attachments_count)} files`
+                          : ''}
+                      </p>
+                    </button>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-slate-900">
+                    {FINDING_STATUS_LABELS[item.status]}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-slate-700">
+                    <p>{item.assigned_to_email ?? 'Unassigned'}</p>
+                    {item.assigned_to_group_name && (
+                      <p className="text-slate-500">{item.assigned_to_group_name}</p>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-900">
+                    {item.risk_score.toFixed(1)}
+                  </td>
+                  <td
+                    className={`whitespace-nowrap px-4 py-3 font-mono text-xs tabular-nums ${SLA_TEXT_STYLES[item.sla_status] ?? 'text-slate-500'}`}
+                  >
+                    {formatSlaCountdown(item)}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-slate-600">
+                    <span>{item.seen_by_label}</span>
+                    {item.has_source_conflict && (
+                      <p className="font-medium text-amber-700">Source conflict</p>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+interface FindingKanbanBoardProps {
+  filteredFindings: readonly FindingListItem[];
+  userRole: Role | null;
+  onSelectFinding: (id: string) => void;
+  onQuickTransition: (findingId: string, nextStatus: FindingStatus) => Promise<void>;
+}
+
+export function FindingKanbanBoard({
+  filteredFindings,
+  userRole,
+  onSelectFinding,
+  onQuickTransition,
+}: FindingKanbanBoardProps) {
+  return (
+    <div className="overflow-x-auto pb-2">
+      <div className="grid min-w-[1120px] grid-cols-7 items-start gap-3">
+        {WORKFLOW_KANBAN_STATUSES.map((colStatus) => {
+          const colItems = filteredFindings.filter((f) => f.status === colStatus);
+          return (
+            <section
+              key={colStatus}
+              className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3"
+            >
+              <header className="flex items-center justify-between border-b border-slate-200 pb-2">
+                <h2 className="text-xs font-semibold text-slate-900">
+                  {FINDING_STATUS_LABELS[colStatus]}
+                </h2>
+                <span className="font-mono text-xs tabular-nums text-slate-500">
+                  {colItems.length}
+                </span>
+              </header>
+
+              {colItems.length === 0 ? (
+                <p className="py-4 text-center text-xs text-slate-400">No items</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {colItems.map((item) => {
+                    const transitions = userRole
+                      ? allowedTransitionsForRole(userRole, item.status)
+                      : [];
+                    return (
+                      <div
+                        key={item.id}
+                        className="space-y-2 rounded-md border border-slate-200 bg-white p-3"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectFinding(item.id);
+                          }}
+                          className="w-full space-y-1 text-left"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-xs">
+                            <span className="truncate font-mono font-semibold text-slate-900">
+                              {item.cve_id ?? item.external_id}
+                            </span>
+                            <span className="font-mono font-semibold tabular-nums text-slate-900">
+                              {item.risk_score.toFixed(0)}
+                            </span>
+                          </div>
+                          <p className="line-clamp-2 text-xs font-medium text-slate-800">
+                            {item.title}
+                          </p>
+                          <p className="truncate text-xs text-slate-500">
+                            {item.asset_name} ·{' '}
+                            <span className={SEVERITY_TEXT_STYLES[item.severity]}>
+                              {item.severity}
+                            </span>
+                          </p>
+                          <p
+                            className={`font-mono text-xs tabular-nums ${SLA_TEXT_STYLES[item.sla_status] ?? 'text-slate-500'}`}
+                          >
+                            {formatSlaCountdown(item)}
+                          </p>
+                        </button>
+
+                        {transitions.length > 0 && (
+                          <select
+                            aria-label={`Move ${item.cve_id ?? item.external_id} status`}
+                            value=""
+                            onChange={(e) => {
+                              const rawNext = e.target.value;
+                              if (!rawNext) return;
+                              void onQuickTransition(item.id, rawNext as FindingStatus);
+                            }}
+                            className="block w-full rounded border border-slate-300 bg-slate-50 px-2 py-1 text-xs text-slate-800"
+                          >
+                            <option value="">Move status...</option>
+                            {transitions.map((next) => (
+                              <option key={next} value={next}>
+                                → {FINDING_STATUS_LABELS[next]}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

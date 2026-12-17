@@ -15,7 +15,7 @@ from httpx import AsyncClient
 from app.api.internal_jobs import get_scheduler_service
 from app.connectors.base import (
     ConnectorBatch,
-    ConnectorTestResult,
+    ConnectorValidationResult,
     NormalizedAsset,
     NormalizedAssetIdentifier,
     NormalizedFinding,
@@ -108,8 +108,8 @@ class _StubResumableConnector:
 
     async def test(
         self, credentials: dict[str, Any], config: dict[str, Any]
-    ) -> ConnectorTestResult:
-        return ConnectorTestResult(
+    ) -> ConnectorValidationResult:
+        return ConnectorValidationResult(
             ok=True,
             message="ok",
             checked_host="stub.example.test",

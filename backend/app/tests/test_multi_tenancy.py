@@ -730,11 +730,14 @@ async def test_rls_session_context_and_migration_0007_invariants() -> None:
     sql_text, params = executed[0]
     assert "set_config('app.tenant_id', :tenant_id, true)" in sql_text
     assert "set_config('app.bypass_rls', :bypass_rls, true)" in sql_text
-    assert params == {"tenant_id": str(tid), "bypass_rls": "off"}
+    assert "set_config('app.auth_lookup', :auth_lookup, true)" in sql_text
+    assert params == {"tenant_id": str(tid), "bypass_rls": "off", "auth_lookup": "off"}
 
-    # Missing tenant without bypass must fail closed
-    with pytest.raises(ValueError):
-        await set_rls_context(session, tenant_id=None, bypass_rls=False)  # type: ignore[arg-type]
+    # Missing tenant without bypass binds empty tenant_id & bypass_rls=off so NULLIF(..., '')::uuid fails closed
+    executed.clear()
+    await set_rls_context(session, tenant_id=None, bypass_rls=False)  # type: ignore[arg-type]
+    assert len(executed) == 1
+    assert executed[0][1] == {"tenant_id": "", "bypass_rls": "off", "auth_lookup": "off"}
 
     # Verify migration 0007 enforces ENABLE + FORCE ROW LEVEL SECURITY on all 13 tenant tables
     # and grants least-privilege access to non-owner NOBYPASSRLS role kavach_app

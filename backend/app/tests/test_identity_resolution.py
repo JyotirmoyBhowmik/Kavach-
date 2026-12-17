@@ -8,7 +8,7 @@ from httpx import AsyncClient
 
 from app.core.config import Settings
 from app.core.security import Role
-from app.models.asset import AssetEnvironment, AssetType
+from app.models.asset import AssetType, Environment
 from app.models.connector import (
     AssetIdentifierKind,
     AssetMatchCandidateStatus,
@@ -16,7 +16,7 @@ from app.models.connector import (
     MatchConfidenceTier,
 )
 from app.models.scan import FindingStatus, Severity
-from app.services.connectors.base import (
+from app.connectors.base import (
     NormalizedAsset,
     NormalizedAssetIdentifier,
     NormalizedFinding,
@@ -52,7 +52,7 @@ def _norm_asset(
     return NormalizedAsset(
         name=name,
         asset_type=AssetType.HOST,
-        environment=AssetEnvironment.PROD,
+        environment=Environment.PROD,
         hostname=hostname,
         ip_address=ip,
         criticality=4,
@@ -809,7 +809,7 @@ async def test_cross_source_dedup_and_tenant_source_priority_re_reconciliation(
         hostname="api-gateway.prod.internal",
         ip="10.88.1.5",
         asset_type=AssetType.HOST,
-        environment=AssetEnvironment.PROD,
+        environment=Environment.PROD,
     )
     assert asset_3.id == asset_1.id
     vuln = next(v for v in store.vulnerabilities.values() if v.external_id == "CVE-2024-9999")

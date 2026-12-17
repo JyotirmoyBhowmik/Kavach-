@@ -31,15 +31,23 @@ def _ensure_safe_export_env() -> None:
     os.environ.setdefault("FRONTEND_URL", "https://kavach.jyotirmoyb.com")
 
 
-def render_openapi_json() -> str:
-    _ensure_safe_export_env()
-    from app.core.config import get_settings
-    from app.main import create_app
+def render_openapi_json(*, use_ast_fallback: bool = False) -> str:
+    if not use_ast_fallback:
+        try:
+            _ensure_safe_export_env()
+            from app.core.config import get_settings
+            from app.main import create_app
 
-    get_settings.cache_clear()
-    app = create_app()
-    schema = app.openapi()
-    return json.dumps(schema, indent=2, sort_keys=True) + "\n"
+            get_settings.cache_clear()
+            app = create_app()
+            schema = app.openapi()
+            return json.dumps(schema, indent=2, sort_keys=True) + "\n"
+        except ModuleNotFoundError as exc:
+            if exc.name not in {"fastapi", "pydantic", "pydantic_settings", "sqlalchemy"}:
+                raise
+    from scripts.ast_openapi import render_openapi_json_ast
+
+    return render_openapi_json_ast()
 
 
 def main() -> int:
@@ -55,9 +63,14 @@ def main() -> int:
         action="store_true",
         help="Exit non-zero if the file on disk differs from the freshly generated spec.",
     )
+    parser.add_argument(
+        "--ast",
+        action="store_true",
+        help="Extract OpenAPI directly from Python AST without requiring runtime FastAPI install.",
+    )
     args = parser.parse_args()
 
-    rendered = render_openapi_json()
+    rendered = render_openapi_json(use_ast_fallback=args.ast)
     if args.check:
         if not args.output.exists():
             print(f"OpenAPI spec missing at {args.output}", file=sys.stderr)

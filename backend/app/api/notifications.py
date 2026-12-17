@@ -10,7 +10,7 @@ from app.core.database import get_tenant_db_session
 from app.core.errors import ErrorEnvelope
 from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import rate_limit_tenant
-from app.core.security import Principal, get_current_principal
+from app.core.security import Principal, Role, require_role
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.finding_repository import FindingRepository
 from app.repositories.notification_repository import NotificationRepository
@@ -47,6 +47,15 @@ def get_notification_service(
     )
 
 
+_ALL_USER_ROLES = (
+    Role.TENANT_ADMIN,
+    Role.ANALYST,
+    Role.REMEDIATOR,
+    Role.AUDITOR,
+    Role.EXECUTIVE,
+)
+
+
 @notifications_v1_router.get(
     "/push-tokens",
     response_model=PushTokenListResponse,
@@ -61,7 +70,9 @@ async def list_push_tokens(
     request: Request,
     response: Response,
     active_only: bool = Query(default=True),
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(*_ALL_USER_ROLES, required_scopes=("notifications:read",))
+    ),
     service: NotificationService = Depends(get_notification_service),
 ) -> PushTokenListResponse | Response:
     result = await service.list_push_tokens(
@@ -86,7 +97,9 @@ async def list_push_tokens(
 async def register_push_token(
     payload: PushTokenRegisterRequest,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(*_ALL_USER_ROLES, required_scopes=("notifications:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: NotificationService = Depends(get_notification_service),
 ) -> PushTokenResponse:
@@ -114,7 +127,9 @@ async def register_push_token(
 async def delete_push_token(
     token_id: UUID,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(*_ALL_USER_ROLES, required_scopes=("notifications:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: NotificationService = Depends(get_notification_service),
 ) -> PushTokenDeleteResponse:
@@ -145,7 +160,9 @@ async def delete_push_token(
 async def get_notification_preferences(
     request: Request,
     response: Response,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(*_ALL_USER_ROLES, required_scopes=("notifications:read",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: NotificationService = Depends(get_notification_service),
 ) -> NotificationPreferencesResponse | Response:
@@ -167,7 +184,9 @@ async def get_notification_preferences(
 async def update_notification_preferences(
     payload: NotificationPreferencesUpdateRequest,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(*_ALL_USER_ROLES, required_scopes=("notifications:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: NotificationService = Depends(get_notification_service),
 ) -> NotificationPreferencesResponse:
@@ -196,7 +215,9 @@ async def list_in_app_notifications(
     response: Response,
     unread_only: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=200),
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(*_ALL_USER_ROLES, required_scopes=("notifications:read",))
+    ),
     service: NotificationService = Depends(get_notification_service),
 ) -> InAppNotificationListResponse | Response:
     result = await service.list_in_app_notifications(
@@ -215,7 +236,9 @@ async def list_in_app_notifications(
 )
 async def mark_in_app_notification_read(
     notification_id: UUID,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(*_ALL_USER_ROLES, required_scopes=("notifications:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: NotificationService = Depends(get_notification_service),
 ) -> NotificationReadResponse:
@@ -234,7 +257,9 @@ async def mark_in_app_notification_read(
     summary="Mark all visible in-app notifications as read",
 )
 async def mark_all_in_app_notifications_read(
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(*_ALL_USER_ROLES, required_scopes=("notifications:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: NotificationService = Depends(get_notification_service),
 ) -> NotificationReadResponse:
@@ -250,7 +275,9 @@ async def mark_all_in_app_notifications_read(
     summary="Read tenant-wide remediation notification channels (in-app, email, Slack webhook)",
 )
 async def get_notification_channels(
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, Role.AUDITOR, required_scopes=("notifications:read",))
+    ),
     service: NotificationService = Depends(get_notification_service),
 ) -> TenantNotificationChannelResponse:
     return await service.get_channel_config(principal=principal)
@@ -270,7 +297,9 @@ async def get_notification_channels(
 async def update_notification_channels(
     payload: TenantNotificationChannelUpdateRequest,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("notifications:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: NotificationService = Depends(get_notification_service),
 ) -> TenantNotificationChannelResponse:
@@ -295,7 +324,9 @@ async def update_notification_channels(
     summary="Send a test alert to the configured tenant Slack incoming webhook (tenant_admin)",
 )
 async def test_slack_notification_channel(
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("notifications:write",))
+    ),
     service: NotificationService = Depends(get_notification_service),
 ) -> NotificationSlackTestResponse:
     return await service.test_slack_webhook(principal=principal)

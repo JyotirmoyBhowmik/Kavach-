@@ -57,6 +57,8 @@ class AssetIdentifierKind(StrEnum):
     CONTAINER_IMAGE_DIGEST = "container_image_digest"
     AWS_RESOURCE_ARN = "aws_resource_arn"
     MDE_DEVICE_ID = "mde_device_id"
+    MACHINE_ID_HASH = "machine_id_hash"
+    BIOS_UUID = "bios_uuid"
 
 
 class FindingSourceState(StrEnum):
@@ -199,7 +201,8 @@ class AssetIdentifier(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint(
             "kind IN ('hostname', 'ip', 'fqdn', 'mac', 'cloud_instance_id', "
             "'azure_resource_id', 'tenable_asset_uuid', 'crowdstrike_aid', 'agent_id', "
-            "'container_image_digest', 'aws_resource_arn', 'mde_device_id')",
+            "'container_image_digest', 'aws_resource_arn', 'mde_device_id', "
+            "'machine_id_hash', 'bios_uuid')",
             name="ck_asset_identifiers_kind_valid",
         ),
         Index("ix_asset_identifiers_tenant_id", "tenant_id"),

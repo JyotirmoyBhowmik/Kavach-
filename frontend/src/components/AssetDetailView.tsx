@@ -7,6 +7,7 @@ import {
   canMutateAssetForTeam,
 } from '../lib/assetDomain';
 import type { AssetRecord, TeamRecord, UserSummary } from '../types/api';
+import { AssetInstalledSoftwarePanel } from './AssetInstalledSoftwarePanel';
 
 interface AssetDetailViewProps {
   asset: AssetRecord;
@@ -93,7 +94,9 @@ export function AssetDetailView({
             {!confirmingDelete && (
               <button
                 type="button"
-                onClick={() => setConfirmingDelete(true)}
+                onClick={() => {
+                  setConfirmingDelete(true);
+                }}
                 className="inline-flex min-h-10 items-center gap-2 rounded-md border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 whitespace-nowrap shrink-0"
               >
                 <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -115,8 +118,8 @@ export function AssetDetailView({
           </h2>
           <p className="mt-1 text-sm text-red-800">
             This sets <span className="font-mono">deleted_at</span>, removes the asset from active
-            inventory queries, and appends an <span className="font-mono">asset.deleted</span>{' '}
-            event to the audit log. Historical references remain preserved.
+            inventory queries, and appends an <span className="font-mono">asset.deleted</span> event
+            to the audit log. Historical references remain preserved.
           </p>
           {deleteError && (
             <p role="alert" className="mt-2 text-sm font-medium text-red-900">
@@ -167,7 +170,7 @@ export function AssetDetailView({
               asset.criticality >= 4 ? 'text-red-700' : 'text-slate-900'
             }`}
           >
-            {CRITICALITY_LABELS[asset.criticality] ?? `${asset.criticality} / 5`}
+            {CRITICALITY_LABELS[asset.criticality] ?? `${String(asset.criticality)} / 5`}
           </p>
         </div>
 
@@ -251,6 +254,8 @@ export function AssetDetailView({
           )}
         </div>
       </div>
+
+      <AssetInstalledSoftwarePanel assetId={asset.id} />
     </section>
   );
 }

@@ -91,7 +91,7 @@ flowchart TB
 | **API Reference (Auto-Generated)** | [`docs/api/API-REFERENCE.md`](./docs/api/API-REFERENCE.md) · Generators: `backend/scripts/generate_api_docs.py` & `backend/scripts/export_openapi.py` |
 | **Guides** | [Admin Guide](./docs/guides/admin-guide.md) · [User Guide by Role](./docs/guides/user-guide-by-role.md) · [Vendor Connector Setup Guides](./docs/guides/connector-setup-guides.md) |
 | **Compliance & Governance** | [DPDP Act Compliance Checklist](./docs/compliance/dpdp-act-compliance-checklist.md) · [ISO 27001 Annex A & SOC 2 Control Mapping](./docs/compliance/iso27001-soc2-control-mapping.md) |
-| **Operations & Performance** | [Observability & Uptime](./docs/ops/observability-and-uptime.md) · [Backup & Restore](./docs/ops/backup-and-restore.md) · [Disaster Recovery](./docs/ops/disaster-recovery-runbook.md) · [Secrets Rotation](./docs/ops/secrets-rotation-runbook.md) · [Incident Response](./docs/ops/incident-response-checklist.md) · [Free-Tier Scaling Guide](./docs/ops/free-tier-scaling-guide.md) · [Performance & EXPLAIN Tuning](./docs/performance-and-load-testing.md) |
+| **Operations & Performance** | [Branch Protection & Quality Gates](./docs/ops/branch-protection-and-quality-gates.md) · [Observability & Uptime](./docs/ops/observability-and-uptime.md) · [Backup & Restore](./docs/ops/backup-and-restore.md) · [Disaster Recovery](./docs/ops/disaster-recovery-runbook.md) · [Secrets Rotation](./docs/ops/secrets-rotation-runbook.md) · [Incident Response](./docs/ops/incident-response-checklist.md) · [Free-Tier Scaling Guide](./docs/ops/free-tier-scaling-guide.md) · [Performance & EXPLAIN Tuning](./docs/performance-and-load-testing.md) |
 
 ---
 
@@ -312,42 +312,21 @@ All versioned endpoints are mounted under `/api/v1` (plus root health probes and
 
 ### Option 1: Docker Compose (Full Local Stack)
 
-Requires **Docker** and **Docker Compose v2**.
+Requires **Docker** and **Docker Compose v2**. Start the entire stack (`postgres`, `redis`, automatic `migrate`, `api`, `worker`, `frontend`) with one command—no `.env` setup required for local development (optional `.env` overrides are still honored):
 
-1. **Create your `.env` file** from `.env.example` and populate the required local secrets:
+```bash
+docker compose up --build
+# or detached via Makefile:
+make up
+```
 
-   ```bash
-   cp .env.example .env
-   ```
+The `migrate` init container automatically runs `alembic upgrade head` before `api` and `worker` start.
 
-   Ensure at minimum these variables are set with strong local values:
-   - `POSTGRES_PASSWORD`, `REDIS_PASSWORD`
-   - `SECRET_KEY` (≥ 32 chars, e.g. `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`)
-   - `ENCRYPTION_KEY` (≥ 32 chars or `k1:<secret>`)
-   - `INTERNAL_JOB_SECRET` (≥ 32 chars)
-
-2. **Build and launch all containers** (`postgres`, `redis`, `api`, `worker`, `frontend`):
-
-   ```bash
-   make up
-   ```
-
-3. **Run database migrations**:
-
-   ```bash
-   make migrate
-   ```
-
-4. **Open the application**:
-   - Web Console: `http://localhost:5173`
-   - FastAPI Docs / OpenAPI (non-production): `http://localhost:8000/docs`
-   - Readiness probe: `http://localhost:8000/ready`
-
-5. **Tear down when finished** (`make down` preserves DB/Redis volumes):
-
-   ```bash
-   make down
-   ```
+- **Web Console**: `http://localhost:5173`
+- **FastAPI Docs / OpenAPI (non-production)**: `http://localhost:8000/api/v1/docs`
+- **Readiness probe**: `http://localhost:8000/ready`
+- **Optional E2E / dev seed**: `docker compose exec api python scripts/seed_e2e.py`
+- **Tear down**: `make down` (preserves DB/Redis volumes; add `-v` to wipe)
 
 ---
 
@@ -444,29 +423,29 @@ Covered backend suites include multi-tenancy & RLS (`test_multi_tenancy.py`), RB
 ### Frontend & Domain Suites
 
 ```bash
-# Pure TypeScript domain unit tests (API trust, connectors, collectors, scheduler, identity, risk scoring)
-npx --yes tsx --test frontend/tests/*.test.ts
-
-# Root applet TypeScript check & production build
-npm run lint
-npm run build
-
-# Standalone frontend workspace checks + bundle safety audit
+# Standalone frontend workspace checks + Vitest + bundle safety audit
 cd frontend
+npm run typecheck
 npm run lint
 npm run format:check
-npm run typecheck
+npm test                    # Runs Vitest unit, contract, and bundle-exclusion tests
 npm run build
-npm run test:bundle
+npm run test:bundle         # Fails if acme.sec, demoFixtures, or fixtures appear in dist/
 npm audit --audit-level=high
 ```
 
-### CI Pipeline & Makefile Shortcuts
+### CI Pipeline, Branch Protection & Makefile Shortcuts
 
-GitHub Actions ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs all backend checks, frontend checks, production bundle audits, `pip-audit`, `npm audit`, and **Trivy container image scans** (failing on `CRITICAL`/`HIGH` unfixed CVEs and uploading SARIF reports). Locally, use `Makefile` targets:
+GitHub Actions ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs on **every push and pull request** with four required gate jobs:
+1. **Backend**: `ruff`, `black`, `mypy`, `app.main` import smoke test, `alembic upgrade head` from empty DB + `downgrade`/`upgrade` cycle, and `pytest` against PostgreSQL 16 + Redis 7 service containers.
+2. **Frontend**: `tsc --noEmit`, `eslint`, `prettier --check`, `vitest`, production `vite build`, and bundle leak guard (`acme.sec`, `demoFixtures`, `fixtures`).
+3. **E2E**: Playwright suite against the full `docker compose` stack (`postgres`, `redis`, `migrate`, `api`, `worker`, `frontend`).
+4. **Security**: `pip-audit`, `npm audit --audit-level=high`, Gitleaks secret scan, and Trivy filesystem + container scans.
+
+Required GitHub branch protection rules and the PR Definition-of-Done checklist are documented in [`docs/ops/branch-protection-and-quality-gates.md`](./docs/ops/branch-protection-and-quality-gates.md) and [`.github/pull_request_template.md`](./.github/pull_request_template.md). Locally, use `Makefile` targets:
 
 ```bash
-make test       # Backend pytest + frontend typecheck & build
+make test       # Backend pytest + frontend typecheck, vitest, build & bundle audit
 make lint       # ruff + black + mypy + eslint + prettier
 make format     # Auto-format backend and frontend
 make audit      # pip-audit + npm audit

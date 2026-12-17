@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 import {
   createKavachApiClient,
   isAuthRoutePath,
   resolveApiUrl,
-} from '../src/lib/apiClient';
+} from '../src/api/client';
 
 function jsonResponse(
   body: unknown,
@@ -42,21 +42,46 @@ const SAMPLE_TENANT = {
 };
 
 describe('Kavach API client web/API trust contract', () => {
-  it('normalizes VITE_API_BASE_URL with or without trailing /api/v1 without duplicating prefixes', () => {
-    assert.equal(
-      resolveApiUrl('https://api.kavach.jyotirmoyb.com/api/v1', '/api/v1/auth/session'),
-      'https://api.kavach.jyotirmoyb.com/api/v1/auth/session',
-    );
-    assert.equal(
-      resolveApiUrl('https://api.kavach.jyotirmoyb.com/api/v1/', '/api/v1/auth/refresh'),
-      'https://api.kavach.jyotirmoyb.com/api/v1/auth/refresh',
-    );
-    assert.equal(
-      resolveApiUrl('https://api.kavach.jyotirmoyb.com/', '/api/v1/assets'),
-      'https://api.kavach.jyotirmoyb.com/api/v1/assets',
-    );
+  it('normalizes VITE_API_BASE_URL to origin only and prepends /api/v1 exactly once', () => {
+    const cases: Array<[string, string, string]> = [
+      ['https://api.kavach.test', '/assets', 'https://api.kavach.test/api/v1/assets'],
+      ['https://api.kavach.test/', '/assets', 'https://api.kavach.test/api/v1/assets'],
+      ['https://api.kavach.test/api/v1', '/assets', 'https://api.kavach.test/api/v1/assets'],
+      [
+        'https://api.kavach.test/api/v1',
+        '/api/v1/auth/session',
+        'https://api.kavach.test/api/v1/auth/session',
+      ],
+      [
+        'https://api.kavach.test/api/v1/',
+        '/api/v1/auth/refresh',
+        'https://api.kavach.test/api/v1/auth/refresh',
+      ],
+      [
+        'https://api.kavach.test/api/v1',
+        '/api/v1/api/v1/assets?limit=25',
+        'https://api.kavach.test/api/v1/assets?limit=25',
+      ],
+      ['', '/assets', '/api/v1/assets'],
+      ['', '/api/v1/assets', '/api/v1/assets'],
+      ['https://api.kavach.test/api/v1', '/health', 'https://api.kavach.test/health'],
+      ['https://api.kavach.test/api/v1', '/live', 'https://api.kavach.test/live'],
+      ['https://api.kavach.test/api/v1', '/ready', 'https://api.kavach.test/ready'],
+    ];
+
+    for (const [base, path, expected] of cases) {
+      const resolved = resolveApiUrl(base, path);
+      assert.equal(resolved, expected);
+      assert.equal(
+        /\/api\/v1\/api\/v1/i.test(resolved),
+        false,
+        `Doubled /api/v1 path produced for ${base} + ${path}: ${resolved}`,
+      );
+    }
+
     assert.equal(isAuthRoutePath('/api/v1/auth/login'), true);
     assert.equal(isAuthRoutePath('/api/v1/auth/session'), true);
+    assert.equal(isAuthRoutePath('/auth/login'), true);
     assert.equal(isAuthRoutePath('/api/v1/assets'), false);
   });
 

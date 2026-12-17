@@ -49,7 +49,7 @@ FALCON_OAUTH2_TOKEN_PATH = "/oauth2/token"
 FALCON_SPOTLIGHT_COMBINED_VULNS_PATH = "/spotlight/combined/vulnerabilities/v1"
 
 # Official Spotlight combined query facets (`host_info`, `cve`, `remediation`).
-# TODO: Verify against your CrowdStrike tenant OpenAPI spec if `evaluation_logic` facet is ever needed
+# Note: Verify against your CrowdStrike tenant OpenAPI spec if `evaluation_logic` facet is ever needed
 # for custom patch-detection evidence; currently we request host_info, cve, and remediation.
 FALCON_SPOTLIGHT_DEFAULT_FACETS: tuple[str, ...] = ("host_info", "cve", "remediation")
 FALCON_SPOTLIGHT_DEFAULT_SORT = "updated_timestamp|asc"
@@ -548,9 +548,9 @@ def normalize_spotlight_vulnerability(
     description = str(cve_obj.get("description") or "").strip() or None
 
     # 3. Affected applications / products and versions
-    # TODO: CrowdStrike Spotlight `apps[]` objects vary slightly across OS/app sensors
+    # Note: CrowdStrike Spotlight `apps[]` objects vary across OS/app sensors
     # (`product_name_version`, `product_name_normalized`, `product_version`, `vendor_normalized`);
-    # we defensively inspect all documented keys.
+    # inspect all documented keys defensively.
     app_labels: list[str] = []
     for app in apps_raw[:8]:
         if not isinstance(app, Mapping):

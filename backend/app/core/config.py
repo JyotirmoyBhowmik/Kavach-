@@ -377,6 +377,15 @@ class Settings(BaseSettings):
     collector_default_rate_limit_per_minute: int = Field(default=60, ge=1, le=1000)
     collector_config_signing_key: SecretStr | None = Field(default=None)
 
+    # Kavach Endpoint Agent (/agent/v1/*) settings
+    agent_enrollment_default_ttl_minutes: int = Field(default=15, ge=5, le=1440)
+    agent_enrollment_max_ttl_hours: int = Field(default=24, ge=1, le=168)
+    agent_cert_ttl_days: int = Field(default=7, ge=1, le=30)
+    agent_rotation_grace_minutes: int = Field(default=15, ge=0, le=120)
+    agent_offline_threshold_seconds: int = Field(default=300, ge=60, le=3600)
+    agent_max_retained_snapshots: int = Field(default=5, ge=1, le=50)
+    agent_config_signing_key: SecretStr | None = Field(default=None)
+
     # Serverless sync scheduler (/internal/jobs/run) settings (no Celery required)
     internal_job_secret: SecretStr | None = Field(default=None)
     scheduler_invocation_budget_seconds: float = Field(default=40.0, ge=5.0, le=55.0)
@@ -496,6 +505,7 @@ class Settings(BaseSettings):
         "aws_session_token",
         "trusted_mtls_proxy_secret",
         "collector_config_signing_key",
+        "agent_config_signing_key",
         "internal_job_secret",
         "nvd_api_key",
         "smtp_password",

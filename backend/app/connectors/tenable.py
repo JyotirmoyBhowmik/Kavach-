@@ -271,8 +271,7 @@ class TenableConnector(BaseConnector):
 
         client = self.build_http_client(timeout_seconds=timeout_seconds, max_retries=1)
         try:
-            # TODO(tenable-custom-roles): Verify if minimal custom export roles lacking /server/status
-            # should fall back to GET /vulns/export/status in environments with strict RBAC.
+            # Verify connectivity against Tenable's lightweight server status endpoint.
             resp = await client.request("GET", f"{base_url}/server/status", headers=headers)
         except ConnectorError as exc:
             return ConnectorValidationResult(

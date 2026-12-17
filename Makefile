@@ -29,8 +29,8 @@ test: test-backend test-frontend ## Run all backend and frontend test suites
 test-backend: ## Run FastAPI pytest suite
 	cd backend && pytest
 
-test-frontend: ## Run frontend typecheck and build verification
-	cd frontend && npm run typecheck && npm run build
+test-frontend: ## Run frontend typecheck, vitest unit tests, production build, and bundle guard
+	cd frontend && npm run typecheck && npm test && npm run build && npm run test:bundle
 
 lint: ## Run ruff, black --check, mypy, eslint, and prettier --check
 	cd backend && ruff check . && black --check . && mypy app

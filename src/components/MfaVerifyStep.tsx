@@ -69,7 +69,9 @@ export function MfaVerifyStep() {
               type="button"
               role="tab"
               aria-selected={mode === 'totp'}
-              onClick={() => handleModeChange('totp')}
+              onClick={() => {
+                handleModeChange('totp');
+              }}
               className={`min-h-9 rounded px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                 mode === 'totp'
                   ? 'bg-white text-slate-900 border border-slate-200'
@@ -82,7 +84,9 @@ export function MfaVerifyStep() {
               type="button"
               role="tab"
               aria-selected={mode === 'recovery'}
-              onClick={() => handleModeChange('recovery')}
+              onClick={() => {
+                handleModeChange('recovery');
+              }}
               className={`min-h-9 rounded px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                 mode === 'recovery'
                   ? 'bg-white text-slate-900 border border-slate-200'
@@ -104,7 +108,7 @@ export function MfaVerifyStep() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-5">
+          <form onSubmit={(e) => void handleSubmit(e)} noValidate className="mt-5 space-y-5">
             <div>
               <label htmlFor="mfa-code-input" className="block text-sm font-medium text-slate-900">
                 {mode === 'totp' ? '6-digit authenticator code' : 'Single-use recovery code'}
@@ -115,9 +119,10 @@ export function MfaVerifyStep() {
                 type="text"
                 inputMode={mode === 'totp' ? 'numeric' : 'text'}
                 autoComplete="one-time-code"
-                autoFocus
                 value={code}
-                onChange={(e) => setCode(e.target.value)}
+                onChange={(e) => {
+                  setCode(e.target.value);
+                }}
                 aria-invalid={error ? 'true' : undefined}
                 aria-describedby={error ? 'mfa-error mfa-help' : 'mfa-help'}
                 placeholder={mode === 'totp' ? '000000' : 'XXXX-XXXX'}
