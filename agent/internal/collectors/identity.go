@@ -1,6 +1,7 @@
 package collectors
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -14,8 +15,15 @@ import (
 
 var macRegex = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
 
-// CollectIdentity gathers non-PII host identity signals; raw machine-id is always SHA-256 hashed on-device.
+// CollectIdentity gathers non-PII host identity signals; raw machine-id / MachineGuid is always SHA-256 hashed on-device.
 func CollectIdentity(env Env) protocol.IdentitySignals {
+	if env.effectivePlatform() == "windows" {
+		data := env.WinData
+		if data == nil {
+			data = loadLiveWindowsData(context.Background(), env, Options{})
+		}
+		return collectWindowsIdentity(env, data)
+	}
 	hostname := "unknown-host"
 	if env.Hostname != nil {
 		if h, err := env.Hostname(); err == nil && strings.TrimSpace(h) != "" {

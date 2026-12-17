@@ -105,6 +105,7 @@ class EnabledCollectorsConfig(BaseModel):
             PackageEcosystem.FLATPAK,
             PackageEcosystem.HOMEBREW,
             PackageEcosystem.WINDOWS_MSI,
+            PackageEcosystem.WINDOWS_APPX,
             PackageEcosystem.WINDOWS_UPDATE,
             PackageEcosystem.OS_KERNEL,
         ]

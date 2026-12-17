@@ -18,7 +18,9 @@ const maxReadBytes = 32 * 1024 * 1024
 // Env abstracts read-only host inspection paths and fixed-argument read-only queries
 // so every collector can run both on real Linux hosts and against multi-distro unit test fixtures.
 type Env struct {
+	Platform   string // optional override ("linux" or "windows"); defaults to runtime.GOOS
 	RootDir    string
+	WinData    *WindowsHostData
 	LookPath   func(name string) (string, error)
 	RunReadCmd func(ctx context.Context, bin string, args ...string) ([]byte, error)
 	Hostname   func() (string, error)
@@ -26,6 +28,13 @@ type Env struct {
 	AddrsForIf func(iface net.Interface) ([]net.Addr, error)
 	GoArch     string
 	Now        func() time.Time
+}
+
+func (e Env) effectivePlatform() string {
+	if strings.TrimSpace(e.Platform) != "" {
+		return strings.ToLower(strings.TrimSpace(e.Platform))
+	}
+	return runtime.GOOS
 }
 
 // DefaultEnv returns a production host inspection environment.

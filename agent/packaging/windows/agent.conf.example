@@ -1,0 +1,16 @@
+{
+  "server_url": "https://api.kavach.example.com",
+  "enrollment_token_file": "C:\\ProgramData\\Kavach\\agent\\enrollment.token",
+  "state_dir": "C:\\ProgramData\\Kavach\\agent\\state",
+  "spool_dir": "C:\\ProgramData\\Kavach\\agent\\spool",
+  "proxy_url": "",
+  "ca_bundle_path": "",
+  "server_spki_pins": [],
+  "allow_jwt_pop_fallback": true,
+  "allow_insecure_http_for_dev": false,
+  "log_level": "INFO",
+  "max_memory_mb": 128,
+  "max_cpu_percent": 5,
+  "max_spool_mb": 100,
+  "enable_wua": false
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "Name": "Microsoft.SecHealthUI",
+    "Version": "1000.25992.9000.0",
+    "Architecture": "X64",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "PackageFullName": "Microsoft.SecHealthUI_1000.25992.9000.0_x64__8wekyb3d8bbwe"
+  },
+  {
+    "Name": "Microsoft.WindowsNotepad",
+    "Version": "11.2409.9.0",
+    "Architecture": "X64",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "PackageFullName": "Microsoft.WindowsNotepad_11.2409.9.0_x64__8wekyb3d8bbwe"
+  }
+]

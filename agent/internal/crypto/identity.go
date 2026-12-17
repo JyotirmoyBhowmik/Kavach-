@@ -16,6 +16,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/jyotirmoyb/kavach/agent/internal/config"
 )
 
 // GenerateECDSAP256KeyAndCSR generates a fresh ECDSA P-256 private key (PKCS#8 PEM) and PKCS#10 CSR PEM.
@@ -128,7 +130,7 @@ func WriteFileAtomic0600(path string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	_ = os.Chmod(dir, 0o700)
+	_ = config.EnsureRestrictedACL(dir, true)
 	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
 		return err
@@ -150,7 +152,11 @@ func WriteFileAtomic0600(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, path)
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	_ = config.EnsureRestrictedACL(path, false)
+	return nil
 }
 
 // ShredFile overwrites a bootstrap token file with zeros and deletes it.

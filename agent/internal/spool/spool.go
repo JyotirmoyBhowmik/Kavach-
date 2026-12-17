@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jyotirmoyb/kavach/agent/internal/config"
 	agentcrypto "github.com/jyotirmoyb/kavach/agent/internal/crypto"
 )
 
@@ -58,7 +59,7 @@ func Open(dir string, maxBytes int64, maxAge time.Duration) (*Spool, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create spool dir: %w", err)
 	}
-	_ = os.Chmod(dir, 0o700)
+	_ = config.EnsureRestrictedACL(dir, true)
 	s := &Spool{dir: dir, maxBytes: maxBytes, maxAge: maxAge}
 	if err := s.enforceLocked(time.Now().UTC()); err != nil {
 		return nil, err

@@ -199,7 +199,7 @@ Response (`200 OK`) returns `agent_id`, `status`, `server_time`, `rotation_recom
       "items": {
         "type": "object", "additionalProperties": false, "required": ["ecosystem", "name", "version", "architecture", "source"],
         "properties": {
-          "ecosystem": { "type": "string", "enum": ["deb", "rpm", "apk", "snap", "flatpak", "arch", "homebrew", "pkgutil", "windows_msi", "windows_update", "winget", "pypi", "npm", "go", "cargo", "maven", "nuget", "gem", "os_kernel"] },
+          "ecosystem": { "type": "string", "enum": ["deb", "rpm", "apk", "snap", "flatpak", "arch", "homebrew", "pkgutil", "windows_msi", "windows_appx", "windows_update", "winget", "pypi", "npm", "go", "cargo", "maven", "nuget", "gem", "os_kernel"] },
           "name": { "type": "string", "minLength": 1, "maxLength": 255 }, "version": { "type": "string", "minLength": 1, "maxLength": 128 },
           "release": { "type": ["string", "null"], "maxLength": 64 }, "epoch": { "type": ["string", "null"], "maxLength": 16 },
           "architecture": { "type": "string", "minLength": 1, "maxLength": 32 }, "source": { "type": "string", "minLength": 1, "maxLength": 128 },

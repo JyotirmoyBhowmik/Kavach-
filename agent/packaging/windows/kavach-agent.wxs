@@ -1,0 +1,118 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package
+      Name="Kavach Endpoint Agent"
+      Manufacturer="Kavach Security"
+      Version="$(var.ProductVersion)"
+      UpgradeCode="D9E64F1B-4C7A-4A56-9E0A-2B9E6D2F1B88"
+      Scope="perMachine"
+      Compressed="yes"
+      InstallerVersion="500">
+
+    <SummaryInformation
+        Description="Kavach Read-Only Endpoint Security &amp; Inventory Agent for Windows"
+        Manufacturer="Kavach Security" />
+
+    <MajorUpgrade
+        DowngradeErrorMessage="A newer version of [ProductName] is already installed."
+        Schedule="afterInstallInitialize" />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Public MSI parameters for Group Policy (GPO) / Microsoft Intune silent deployment -->
+    <!-- Example: msiexec /i kavach-agent.msi /qn SERVER_URL="https://api.kavach.example.com" ENROLLMENT_TOKEN="kvt_..." -->
+    <Property Id="SERVER_URL" Secure="yes" />
+    <Property Id="ENROLLMENT_TOKEN" Secure="yes" Hidden="yes" />
+    <Property Id="ENABLE_WUA" Value="false" Secure="yes" />
+    <Property Id="PROXY_URL" Secure="yes" />
+    <Property Id="CA_BUNDLE_PATH" Secure="yes" />
+    <Property Id="PURGE_STATE" Value="1" Secure="yes" />
+
+    <Launch
+        Condition="Installed OR REMOVE=&quot;ALL&quot; OR SERVER_URL"
+        Message="SERVER_URL must be supplied on initial installation (e.g. msiexec /i kavach-agent.msi /qn SERVER_URL=https://api.kavach.example.com ENROLLMENT_TOKEN=...)." />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="ManufacturerFolder" Name="Kavach">
+        <Directory Id="INSTALLDIR" Name="Agent" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="KavachDataRoot" Name="Kavach">
+        <Directory Id="DATA_DIR" Name="agent" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="AgentComponents" Directory="INSTALLDIR">
+      <Component Id="KavachAgentExecutable" Guid="B8A9C7E1-9E32-44C1-B2A5-001122334455">
+        <File Id="KavachAgentExe" Source="$(var.AgentBinaryPath)" KeyPath="yes" />
+
+        <ServiceInstall
+            Id="KavachAgentServiceInstall"
+            Name="KavachAgent"
+            DisplayName="Kavach Endpoint Security Agent"
+            Description="Read-only endpoint inventory, listening port, service, and security posture telemetry agent."
+            Type="ownProcess"
+            Start="auto"
+            ErrorControl="normal"
+            Account="LocalSystem"
+            Arguments="--config &quot;C:\ProgramData\Kavach\agent\agent.conf&quot;"
+            Vital="yes">
+          <util:ServiceConfig
+              FirstFailureActionType="restart"
+              SecondFailureActionType="restart"
+              ThirdFailureActionType="restart"
+              RestartServiceDelayInSeconds="30"
+              ResetPeriodInDays="1" />
+        </ServiceInstall>
+
+        <ServiceControl
+            Id="KavachAgentServiceControl"
+            Name="KavachAgent"
+            Start="install"
+            Stop="both"
+            Remove="uninstall"
+            Wait="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Custom actions run inside kavach-agent.exe itself so zero external C++/C# CA DLLs are needed -->
+    <CustomAction
+        Id="SetProvisionCmd"
+        Property="RunProvisionCA"
+        Value="&quot;[#KavachAgentExe]&quot; --provision --config &quot;[DATA_DIR]agent.conf&quot; --server-url &quot;[SERVER_URL]&quot; --enrollment-token &quot;[ENROLLMENT_TOKEN]&quot; --proxy-url &quot;[PROXY_URL]&quot; --ca-bundle &quot;[CA_BUNDLE_PATH]&quot; --enable-wua=[ENABLE_WUA]" />
+
+    <CustomAction
+        Id="RunProvisionCA"
+        BinaryRef="Wix4UtilCA_X64"
+        DllEntry="WixQuietExec64"
+        Execute="deferred"
+        Impersonate="no"
+        Return="check" />
+
+    <CustomAction
+        Id="SetUninstallCleanupCmd"
+        Property="RunUninstallCleanupCA"
+        Value="&quot;[#KavachAgentExe]&quot; --uninstall-cleanup --config &quot;[DATA_DIR]agent.conf&quot; --purge-state" />
+
+    <CustomAction
+        Id="RunUninstallCleanupCA"
+        BinaryRef="Wix4UtilCA_X64"
+        DllEntry="WixQuietExec64"
+        Execute="deferred"
+        Impersonate="no"
+        Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="SetProvisionCmd" After="InstallFiles" Condition="NOT Installed AND SERVER_URL" />
+      <Custom Action="RunProvisionCA" Before="StartServices" Condition="NOT Installed AND SERVER_URL" />
+      <Custom Action="SetUninstallCleanupCmd" After="StopServices" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND PURGE_STATE=&quot;1&quot;" />
+      <Custom Action="RunUninstallCleanupCA" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND PURGE_STATE=&quot;1&quot;" />
+    </InstallExecuteSequence>
+
+    <Feature Id="MainFeature" Title="Kavach Endpoint Agent" Level="1">
+      <ComponentGroupRef Id="AgentComponents" />
+    </Feature>
+  </Package>
+</Wix>

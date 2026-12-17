@@ -5,13 +5,20 @@ COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo "dev")
 BUILD_DATE := $(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
 LDFLAGS := -s -w -X main.buildCommit=$(COMMIT) -X main.buildDate=$(BUILD_DATE)
 
-.PHONY: all build-static test test-race vet test-integration verify-static clean install
+.PHONY: all build-static build-windows build-all test test-race vet vet-windows test-integration verify-static clean install
 
 all: build-static
 
 build-static:
 	@mkdir -p $(BIN_DIR)
 	CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/$(BINARY_NAME) ./cmd/kavach-agent
+
+build-windows:
+	@mkdir -p $(BIN_DIR)
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/$(BINARY_NAME)-amd64.exe ./cmd/kavach-agent
+	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/$(BINARY_NAME)-arm64.exe ./cmd/kavach-agent
+
+build-all: build-static build-windows
 
 verify-static: build-static
 	@echo "Checking binary ELF linkage and CLI flags..."
@@ -21,6 +28,9 @@ verify-static: build-static
 
 vet:
 	go vet ./...
+
+vet-windows:
+	GOOS=windows GOARCH=amd64 go vet ./...
 
 test:
 	go test -v ./...

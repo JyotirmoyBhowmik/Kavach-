@@ -1,0 +1,84 @@
+{
+  "current_version": {
+    "product_name": "Windows Server 2022 Standard",
+    "edition_id": "ServerStandard",
+    "display_version": "21H2",
+    "current_build_number": "20348",
+    "current_major_version_number": 10,
+    "current_minor_version_number": 0,
+    "ubr": 2762
+  },
+  "identity": {
+    "hostname": "SRV-LEGACY-01",
+    "domain": "",
+    "machine_guid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    "boot_id": "winboot-1765900000"
+  },
+  "uninstall": [
+    {
+      "registry_view": "64bit",
+      "key_name": "OpenSSH",
+      "display_name": "OpenSSH for Windows",
+      "display_version": "9.5.0.0",
+      "publisher": "Microsoft",
+      "windows_installer": 1,
+      "system_component": 0
+    }
+  ],
+  "hotfixes": [
+    {
+      "HotFixID": "KB5044281",
+      "Description": "Update",
+      "InstalledOn": "2025-10-08"
+    }
+  ],
+  "sockets": [
+    {
+      "protocol": "tcp",
+      "bind_address": "0.0.0.0",
+      "port": 445,
+      "pid": 4,
+      "process_name": "System"
+    }
+  ],
+  "services": [
+    {
+      "name": "LanmanServer",
+      "display_name": "Server",
+      "status": "running",
+      "start_mode": "auto",
+      "binary_path": "C:\\Windows\\system32\\svchost.exe -k netsvcs -p"
+    }
+  ],
+  "posture": {
+    "defender": {
+      "antivirus_enabled": true,
+      "real_time_protection_enabled": false,
+      "disable_realtime_monitoring": 1
+    },
+    "firewall": {
+      "domain_enabled": 1,
+      "private_enabled": 1,
+      "public_enabled": 0
+    },
+    "bitlocker": {
+      "volume": "C:",
+      "protection_status": "off"
+    },
+    "smbv1": {
+      "lanman_server_smb1": 1,
+      "mrxsmb10_start": 2
+    },
+    "password_policy": {
+      "loaded": true,
+      "min_password_length": 8,
+      "max_password_age_days": 42,
+      "password_history_length": 5,
+      "lockout_threshold": 0
+    },
+    "uac": {
+      "enable_lua": 0,
+      "consent_prompt_behavior_admin": 0
+    }
+  }
+}

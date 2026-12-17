@@ -3,13 +3,21 @@ package collectors
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"strings"
 
 	"github.com/jyotirmoyb/kavach/agent/internal/protocol"
 )
 
-// CollectOSAndKernel reads /etc/os-release (fallback /usr/lib/os-release) and kernel release/version from /proc/sys/kernel.
+// CollectOSAndKernel reads OS release, version, build, and kernel metadata across Linux and Windows.
 func CollectOSAndKernel(env Env) (protocol.OSInfo, protocol.KernelBuildInfo, error) {
+	if env.effectivePlatform() == "windows" {
+		data := env.WinData
+		if data == nil {
+			data = loadLiveWindowsData(context.Background(), env, Options{})
+		}
+		return collectWindowsOSAndKernel(env, data)
+	}
 	arch := normArch(env.GoArch)
 	if arch != "amd64" && arch != "arm64" {
 		arch = "amd64"

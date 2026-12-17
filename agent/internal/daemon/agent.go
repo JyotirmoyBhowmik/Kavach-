@@ -71,6 +71,7 @@ func New(cfg config.Config, env collectors.Env, cl *client.Client, sp *spool.Spo
 // DryRun executes all enabled read-only collectors and writes the exact inventory payload JSON to out without mutating disk or network.
 func DryRun(ctx context.Context, cfg config.Config, env collectors.Env, out io.Writer) error {
 	opts := collectors.DefaultOptions(cfg.EnableSnap, cfg.EnableFlatpak)
+	opts.IncludeWUA = cfg.EnableWUA
 	res, err := collectors.CollectAll(ctx, env, opts, 1)
 	if err != nil {
 		return err
@@ -502,6 +503,7 @@ func (a *Agent) CollectAndUpload(ctx context.Context) error {
 		PackageEcosystems:    ec.PackageEcosystems,
 		IncludeSnap:          a.cfg.EnableSnap,
 		IncludeFlatpak:       a.cfg.EnableFlatpak,
+		IncludeWUA:           a.cfg.EnableWUA,
 		EnableListeningPorts: ec.ListeningPorts,
 		EnableServices:       ec.Services,
 		EnableConfigChecks:   ec.ConfigurationChecks,

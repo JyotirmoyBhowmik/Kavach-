@@ -4,21 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
 
-const (
-	DefaultConfigPath = "/etc/kavach-agent/agent.conf"
-	DefaultStateDir   = "/var/lib/kavach-agent"
-	DefaultSpoolDir   = "/var/lib/kavach-agent/spool"
-)
-
-// Config holds strictly validated local startup settings for the Kavach Linux agent.
+// Config holds strictly validated local startup settings for the Kavach endpoint agent.
 type Config struct {
 	ServerURL               string   `json:"server_url"`
 	EnrollmentTokenFile     string   `json:"enrollment_token_file,omitempty"`
@@ -35,6 +27,7 @@ type Config struct {
 	MaxSpoolMB              int      `json:"max_spool_mb"`
 	EnableSnap              bool     `json:"enable_snap"`
 	EnableFlatpak           bool     `json:"enable_flatpak"`
+	EnableWUA               bool     `json:"enable_wua"`
 }
 
 // DefaultConfig returns bounded, safe defaults matching docs/agent-protocol.md.
@@ -49,6 +42,7 @@ func DefaultConfig() Config {
 		MaxSpoolMB:          100,
 		EnableSnap:          true,
 		EnableFlatpak:       true,
+		EnableWUA:           false,
 	}
 }
 
@@ -87,28 +81,6 @@ func Load(path string, explicit bool) (Config, error) {
 		return cfg, err
 	}
 	return cfg, nil
-}
-
-// ValidateStrictFilePermissions ensures the target config or secret file is a regular file,
-// not a symlink, owned by root or the effective UID, and has zero group/other permission bits (0600 or stricter).
-func ValidateStrictFilePermissions(path string, info fs.FileInfo) error {
-	if info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("insecure config %q: symlinks are not permitted", path)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("insecure config %q: must be a regular file", path)
-	}
-	perm := info.Mode().Perm()
-	if perm&0o077 != 0 {
-		return fmt.Errorf("insecure permissions %#o on %q: expected 0600 or 0400 (no group/world access)", perm, path)
-	}
-	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-		euid := uint32(os.Geteuid())
-		if stat.Uid != euid && stat.Uid != 0 {
-			return fmt.Errorf("insecure ownership on %q: owned by uid %d, expected %d or root (0)", path, stat.Uid, euid)
-		}
-	}
-	return nil
 }
 
 // NormalizeAndValidate applies safe bounds and enforces HTTPS TLS 1.3 unless dev override is set.
@@ -174,4 +146,44 @@ func (c *Config) NormalizeAndValidate(dryRun bool) error {
 		}
 	}
 	return nil
+}
+
+// ProvisionConfig writes an installer-provisioned configuration and optional enrollment token
+// with strict platform permissions / ACLs (used by MSI silent GPO/Intune deployment).
+func ProvisionConfig(configPath string, cfg Config, enrollmentToken string) error {
+	if strings.TrimSpace(configPath) == "" {
+		configPath = DefaultConfigPath
+	}
+	if err := cfg.NormalizeAndValidate(false); err != nil {
+		return err
+	}
+	cfgDir := filepath.Dir(configPath)
+	for _, d := range []string{cfgDir, cfg.StateDir, cfg.SpoolDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return fmt.Errorf("create dir %q: %w", d, err)
+		}
+		_ = EnsureRestrictedACL(d, true)
+	}
+
+	tok := strings.TrimSpace(enrollmentToken)
+	if tok != "" {
+		if cfg.EnrollmentTokenFile == "" {
+			cfg.EnrollmentTokenFile = filepath.Join(cfgDir, "enrollment.token")
+		}
+		if err := os.WriteFile(cfg.EnrollmentTokenFile, []byte(tok+"\n"), 0o600); err != nil {
+			return fmt.Errorf("write enrollment token: %w", err)
+		}
+		if err := EnsureRestrictedACL(cfg.EnrollmentTokenFile, false); err != nil {
+			return err
+		}
+	}
+
+	raw, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(configPath, append(raw, '\n'), 0o600); err != nil {
+		return fmt.Errorf("write config %q: %w", configPath, err)
+	}
+	return EnsureRestrictedACL(configPath, false)
 }

@@ -45,6 +45,7 @@ class PackageEcosystem(StrEnum):
     HOMEBREW = "homebrew"
     PKGUTIL = "pkgutil"
     WINDOWS_MSI = "windows_msi"
+    WINDOWS_APPX = "windows_appx"
     WINDOWS_UPDATE = "windows_update"
     WINGET = "winget"
     PYPI = "pypi"

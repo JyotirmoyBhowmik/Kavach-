@@ -5003,7 +5003,7 @@ export interface components {
          * PackageEcosystem
          * @enum {string}
          */
-        PackageEcosystem: "deb" | "rpm" | "apk" | "snap" | "flatpak" | "arch" | "homebrew" | "pkgutil" | "windows_msi" | "windows_update" | "winget" | "pypi" | "npm" | "go" | "cargo" | "maven" | "nuget" | "gem" | "os_kernel";
+        PackageEcosystem: "deb" | "rpm" | "apk" | "snap" | "flatpak" | "arch" | "homebrew" | "pkgutil" | "windows_msi" | "windows_appx" | "windows_update" | "winget" | "pypi" | "npm" | "go" | "cargo" | "maven" | "nuget" | "gem" | "os_kernel";
         /** PackageSectionDiff */
         PackageSectionDiff: {
             added?: components["schemas"]["AgentPackageItem"][];

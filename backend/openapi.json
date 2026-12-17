@@ -10233,6 +10233,7 @@
           "homebrew",
           "pkgutil",
           "windows_msi",
+          "windows_appx",
           "windows_update",
           "winget",
           "pypi",

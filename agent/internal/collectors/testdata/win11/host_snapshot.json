@@ -1,0 +1,160 @@
+{
+  "current_version": {
+    "product_name": "Windows 10 Enterprise",
+    "edition_id": "Enterprise",
+    "display_version": "23H2",
+    "release_id": "2009",
+    "current_build_number": "22631",
+    "current_major_version_number": 10,
+    "current_minor_version_number": 0,
+    "ubr": 4317
+  },
+  "identity": {
+    "hostname": "WIN11-FIN-WS01",
+    "domain": "corp.acme-fintech.internal",
+    "machine_guid": "8e3b9f10-4c22-4a89-b177-1029384756ab",
+    "bios_system_uuid": "4C4C4544-0052-4A10-8038-B2C04F4E5933",
+    "boot_id": "winboot-1765980000"
+  },
+  "uninstall": [
+    {
+      "registry_view": "64bit",
+      "key_name": "Google Chrome",
+      "display_name": "Google Chrome",
+      "display_version": "131.0.6778.86",
+      "publisher": "Google LLC",
+      "windows_installer": 0,
+      "system_component": 0
+    },
+    {
+      "registry_view": "32bit",
+      "key_name": "{23170F69-40C1-2702-2408-000001000000}",
+      "display_name": "7-Zip 24.08 (x86)",
+      "display_version": "24.08",
+      "publisher": "Igor Pavlov",
+      "windows_installer": 1,
+      "system_component": 0
+    },
+    {
+      "registry_view": "64bit",
+      "key_name": "HiddenSystemSubcomponent",
+      "display_name": "Internal Runtime Subcomponent",
+      "display_version": "1.0.0",
+      "publisher": "Microsoft",
+      "windows_installer": 1,
+      "system_component": 1
+    }
+  ],
+  "msi_products": [
+    {
+      "product_code": "89F4137D1B7B4781A45E1234567890AB",
+      "product_name": "Microsoft Visual C++ 2022 X64 Minimum Runtime",
+      "version_string": "14.40.33810",
+      "publisher": "Microsoft Corporation",
+      "architecture": "x64"
+    }
+  ],
+  "appx_packages": [
+    {
+      "Name": "Microsoft.WindowsTerminal",
+      "Version": "1.21.2911.0",
+      "Architecture": "X64",
+      "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+      "PackageFullName": "Microsoft.WindowsTerminal_1.21.2911.0_x64__8wekyb3d8bbwe"
+    }
+  ],
+  "hotfixes": [
+    {
+      "HotFixID": "KB5044284",
+      "Description": "Security Update",
+      "InstalledOn": "2025-10-14"
+    }
+  ],
+  "cbs_packages": [
+    "Package_for_KB5044033~31bf3856ad364e35~amd64~~22621.4310.1.0",
+    "Package_for_DotNetRollup~31bf3856ad364e35~amd64~~10.0.9228.1"
+  ],
+  "sockets": [
+    {
+      "protocol": "tcp",
+      "bind_address": "0.0.0.0",
+      "port": 135,
+      "pid": 948,
+      "process_name": "svchost.exe"
+    },
+    {
+      "protocol": "tcp6",
+      "bind_address": "::",
+      "port": 445,
+      "pid": 4,
+      "process_name": "System"
+    },
+    {
+      "protocol": "tcp",
+      "bind_address": "127.0.0.1",
+      "port": 50051,
+      "pid": 4120,
+      "process_name": "localtool.exe"
+    }
+  ],
+  "services": [
+    {
+      "name": "WinDefend",
+      "display_name": "Microsoft Defender Antivirus Service",
+      "status": "running",
+      "start_mode": "auto",
+      "binary_path": "\"C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18.24090.11-0\\MsMpEng.exe\" --secret-arg=should-strip"
+    },
+    {
+      "name": "mpssvc",
+      "display_name": "Windows Defender Firewall",
+      "status": "running",
+      "start_mode": "auto",
+      "binary_path": "C:\\Windows\\system32\\svchost.exe -k LocalServiceNoNetworkFirewall -p"
+    }
+  ],
+  "posture": {
+    "defender": {
+      "antivirus_enabled": true,
+      "real_time_protection_enabled": true,
+      "disable_realtime_monitoring": 0,
+      "service_running": true
+    },
+    "firewall": {
+      "domain_enabled": 1,
+      "private_enabled": 1,
+      "public_enabled": 1
+    },
+    "bitlocker": {
+      "volume": "C:",
+      "protection_status": "on",
+      "encryption_method": "XtsAes256"
+    },
+    "smbv1": {
+      "lanman_server_smb1": 0,
+      "mrxsmb10_start": 4,
+      "feature_enabled": false
+    },
+    "password_policy": {
+      "loaded": true,
+      "min_password_length": 14,
+      "max_password_age_days": 90,
+      "password_history_length": 24,
+      "lockout_threshold": 5,
+      "complexity_enabled": true
+    },
+    "uac": {
+      "enable_lua": 1,
+      "consent_prompt_behavior_admin": 2,
+      "prompt_on_secure_desktop": 1
+    }
+  },
+  "wua_missing": [
+    {
+      "Title": "2026-12 Cumulative Update for Windows 11 Version 23H2 for x64-based Systems (KB5045594)",
+      "KBArticleIDs": ["5045594"],
+      "MsrcSeverity": "Critical",
+      "UpdateID": "11111111-2222-3333-4444-555555555555"
+    }
+  ]
+}
