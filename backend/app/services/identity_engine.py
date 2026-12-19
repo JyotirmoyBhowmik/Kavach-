@@ -22,9 +22,11 @@ DEFAULT_SOURCE_PRIORITY: tuple[str, ...] = (
     "microsoft_defender",
     "tenable",
     "collector",
+    "kavach_matcher",
     "trivy",
     "nessus",
     "nuclei",
+    "nmap",
     "sarif",
     "generic",
     "csv",
@@ -37,9 +39,11 @@ SOURCE_DISPLAY_NAMES: dict[str, str] = {
     "crowdstrike": "CrowdStrike",
     "generic": "Generic Connector",
     "collector": "Kavach Collector",
+    "kavach_matcher": "Kavach Matching Engine",
     "nessus": "Nessus Upload",
     "trivy": "Trivy",
     "nuclei": "Nuclei",
+    "nmap": "Nmap Discovery",
     "sarif": "SARIF",
     "csv": "CSV Upload",
     "fake": "Simulated Connector",
@@ -658,7 +662,10 @@ def reconcile_finding_sources(
 
     if active_open and not verified_fixed:
         any_reopened = any(obs.state == FindingSourceState.REOPENED.value for obs in active_open)
-        if any_reopened or previous_status == FindingStatus.FIXED.value:
+        if any_reopened or previous_status in (
+            FindingStatus.FIXED.value,
+            FindingStatus.VERIFIED.value,
+        ):
             resolved_status = FindingStatus.REOPENED.value
             if previous_status != FindingStatus.REOPENED.value:
                 reopened_increment = 1
@@ -690,7 +697,10 @@ def reconcile_finding_sources(
             any_reopened = any(
                 obs.state == FindingSourceState.REOPENED.value for obs in active_open
             )
-            if any_reopened or previous_status == FindingStatus.FIXED.value:
+            if any_reopened or previous_status in (
+                FindingStatus.FIXED.value,
+                FindingStatus.VERIFIED.value,
+            ):
                 resolved_status = FindingStatus.REOPENED.value
                 if previous_status != FindingStatus.REOPENED.value:
                     reopened_increment = 1

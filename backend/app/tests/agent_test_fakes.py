@@ -71,10 +71,35 @@ class FakeAgentRecord:
     last_snapshot_id: UUID | None = None
     last_inventory_sequence: int = 0
     last_state_digest_sha256: str | None = None
+    update_status: dict[str, Any] = field(default_factory=dict)
+    update_reported_at: datetime | None = None
     offline_alerted_at: datetime | None = None
     revoked_at: datetime | None = None
     revoked_by_user_id: UUID | None = None
     revoked_reason: str | None = None
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+@dataclass
+class FakeAgentReleaseRecord:
+    id: UUID
+    tenant_id: UUID
+    version: str
+    channel: str
+    rollout_percent: int
+    target_group_ids: list[str]
+    min_supported_version: str | None
+    artifacts: list[dict[str, Any]]
+    key_id: str
+    signature: str
+    release_notes: str | None
+    issued_at: datetime
+    expires_at: datetime
+    is_active: bool = True
+    halted_at: datetime | None = None
+    halted_reason: str | None = None
+    created_by_user_id: UUID | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -172,6 +197,7 @@ class AgentMemorySpace:
         self.packages: dict[UUID, FakeAssetPackageRecord] = {}
         self.ports: dict[UUID, FakeAssetPortRecord] = {}
         self.checks: dict[UUID, FakeAssetConfigRecord] = {}
+        self.releases: dict[UUID, FakeAgentReleaseRecord] = {}
 
 
 class FakeAgentRepository:
@@ -286,6 +312,74 @@ class FakeAgentRepository:
         rec = FakeIngestRecord(id=uuid4(), expires_at=datetime.now(UTC) + timedelta(hours=ttl), **kwargs)
         self._m.ingests[(rec.tenant_id, rec.agent_id, rec.idempotency_key)] = rec
         return rec
+
+
+class FakeAgentReleaseRepository:
+    def __init__(self, mem: AgentMemorySpace) -> None:
+        self._m = mem
+
+    async def create_release(self, release: Any) -> FakeAgentReleaseRecord:
+        rec = FakeAgentReleaseRecord(
+            id=getattr(release, "id", None) or uuid4(),
+            tenant_id=release.tenant_id,
+            version=release.version,
+            channel=release.channel,
+            rollout_percent=release.rollout_percent,
+            target_group_ids=list(release.target_group_ids or []),
+            min_supported_version=release.min_supported_version,
+            artifacts=list(release.artifacts or []),
+            key_id=release.key_id,
+            signature=release.signature,
+            release_notes=release.release_notes,
+            issued_at=release.issued_at,
+            expires_at=release.expires_at,
+            is_active=release.is_active,
+            halted_at=release.halted_at,
+            halted_reason=release.halted_reason,
+            created_by_user_id=release.created_by_user_id,
+        )
+        self._m.releases[rec.id] = rec
+        return rec
+
+    async def list_releases(self, *, tenant_id: UUID) -> list[FakeAgentReleaseRecord]:
+        rows = [r for r in self._m.releases.values() if r.tenant_id == tenant_id]
+        rows.sort(key=lambda r: (r.created_at, r.id), reverse=True)
+        return rows
+
+    async def list_active_releases(
+        self, *, tenant_id: UUID, now: datetime | None = None
+    ) -> list[FakeAgentReleaseRecord]:
+        current = now or datetime.now(UTC)
+        rows = [
+            r
+            for r in self._m.releases.values()
+            if r.tenant_id == tenant_id
+            and r.is_active
+            and r.halted_at is None
+            and r.expires_at > current
+        ]
+        rows.sort(key=lambda r: (r.issued_at, r.id), reverse=True)
+        return rows
+
+    async def get_release_by_id(
+        self, *, tenant_id: UUID, release_id: UUID
+    ) -> FakeAgentReleaseRecord | None:
+        row = self._m.releases.get(release_id)
+        return row if row and row.tenant_id == tenant_id else None
+
+    async def get_release_by_version(
+        self, *, tenant_id: UUID, version: str
+    ) -> FakeAgentReleaseRecord | None:
+        cleaned = version.strip()
+        return next(
+            (r for r in self._m.releases.values() if r.tenant_id == tenant_id and r.version == cleaned),
+            None,
+        )
+
+    async def save_release(self, release: FakeAgentReleaseRecord) -> FakeAgentReleaseRecord:
+        release.updated_at = datetime.now(UTC)
+        self._m.releases[release.id] = release
+        return release
 
 
 class FakeAgentInventoryAndSnapshotRepo:

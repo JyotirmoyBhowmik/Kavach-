@@ -79,6 +79,8 @@ jobs:
           alembic upgrade head
           alembic downgrade base
           alembic upgrade head
+      - name: Run known-answer vulnerability matching suite (>=50 fixtures)
+        run: pytest -v app/tests/test_vulnerability_matching_comparators.py app/tests/test_known_answer_matching.py
       - name: Run Pytest suite against PostgreSQL service container
         run: pytest -q
 

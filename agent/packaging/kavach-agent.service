@@ -9,8 +9,9 @@ ConditionPathExists=/etc/kavach-agent/agent.conf
 Type=simple
 User=kavach-agent
 Group=kavach-agent
-ExecStart=/usr/local/bin/kavach-agent --config /etc/kavach-agent/agent.conf
+ExecStart=/usr/local/lib/kavach-agent/kavach-agent --config /etc/kavach-agent/agent.conf
 Restart=on-failure
+RestartForceExitStatus=42
 RestartSec=15s
 TimeoutStopSec=20s
 
@@ -66,6 +67,7 @@ MemoryDenyWriteExecute=true
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 ReadOnlyPaths=/etc /var/lib/dpkg /var/lib/rpm /lib/apk/db /proc /sys
+ReadWritePaths=/usr/local/lib/kavach-agent
 
 [Install]
 WantedBy=multi-user.target

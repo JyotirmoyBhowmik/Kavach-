@@ -34,6 +34,7 @@ class ScannerType(StrEnum):
     TRIVY = "trivy"
     NUCLEI = "nuclei"
     SARIF = "sarif"
+    NMAP = "nmap"
 
 
 class ScanType(StrEnum):
@@ -273,9 +274,19 @@ class Finding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             ["groups.tenant_id", "groups.id"],
             name="fk_findings_tenant_assignee_group",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "vex_suppression_id"],
+            ["vex_suppressions.tenant_id", "vex_suppressions.id"],
+            name="fk_findings_tenant_vex_suppression",
+            ondelete="SET NULL",
+        ),
         CheckConstraint(
             "status IN ('open', 'assigned', 'in_progress', 'fixed', 'verified', 'reopened', 'possibly_fixed', 'stale', 'risk_accepted', 'accepted_risk', 'false_positive')",
             name="ck_findings_status_valid",
+        ),
+        CheckConstraint(
+            "match_confidence IS NULL OR match_confidence IN ('high', 'medium', 'low')",
+            name="ck_findings_match_confidence_valid",
         ),
         CheckConstraint(
             "severity IN ('critical', 'high', 'medium', 'low', 'info')",
@@ -284,6 +295,10 @@ class Finding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint(
             "risk_score >= 0.0 AND risk_score <= 100.0",
             name="ck_findings_risk_score_range",
+        ),
+        CheckConstraint(
+            "verification_status IN ('none', 'scheduled', 'verifying', 'verified', 'regressed', 'not_verified')",
+            name="ck_findings_verification_status_valid",
         ),
         Index("ix_findings_tenant_id", "tenant_id"),
         Index("ix_findings_tenant_status_sev", "tenant_id", "status", "severity"),
@@ -366,6 +381,24 @@ class Finding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     sla_breached_notified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    match_confidence: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    match_explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    match_evidence: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    vex_suppression_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    verification_status: Mapped[str] = mapped_column(String(24), nullable=False, default="none")
+    verification_method: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    verification_scheduled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    verification_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    verification_scan_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    verification_evidence: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
     @property
     def organization_id(self) -> uuid.UUID:

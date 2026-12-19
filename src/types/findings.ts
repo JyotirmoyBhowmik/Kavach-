@@ -78,6 +78,158 @@ export interface FindingException {
   updated_at: string;
 }
 
+export type MatchConfidence = 'high' | 'medium' | 'low';
+
+export type VexState = 'not_affected' | 'fixed' | 'affected' | 'under_investigation';
+
+export type VexJustification =
+  | 'component_not_present'
+  | 'vulnerable_code_not_present'
+  | 'vulnerable_code_not_in_execute_path'
+  | 'vulnerable_code_cannot_be_controlled_by_adversary'
+  | 'inline_mitigations_already_exist'
+  | 'wont_fix';
+
+export type MatchJobStatusValue =
+  | 'idle'
+  | 'pending'
+  | 'running'
+  | 'partial'
+  | 'completed'
+  | 'failed';
+
+export type MatchTriggerType =
+  | 'kb_update'
+  | 'inventory_change'
+  | 'vex_change'
+  | 'manual'
+  | 'scheduler';
+
+export interface MatchAffectedPackageEvidence {
+  advisory_id: string;
+  advisory_source: string;
+  package_name: string;
+  ecosystem: string;
+  installed_version: string;
+  introduced_version: string | null;
+  fixed_version: string | null;
+  last_affected_version: string | null;
+  range_type: string;
+  status_from_source: string;
+  matched_on: string;
+  kb_article_ids: string[];
+  is_kernel_package: boolean;
+  is_running_kernel: boolean | null;
+}
+
+export interface MatchVexEvidence {
+  suppression_id: string;
+  state: VexState;
+  justification: string | null;
+  impact_statement: string | null;
+}
+
+export interface MatchEvidence {
+  canonical_id?: string | null;
+  advisory_id?: string | null;
+  cve_id?: string | null;
+  data_source?: string | null;
+  distro?: string | null;
+  installed_version?: string | null;
+  fixed_version?: string | null;
+  last_affected_version?: string | null;
+  package_name?: string | null;
+  source_package?: string | null;
+  ecosystem?: string | null;
+  range_type?: string | null;
+  matched_on?: string | null;
+  distro_authoritative?: boolean | null;
+  status_from_source?: string | null;
+  wont_fix?: boolean | null;
+  is_kernel_package?: boolean | null;
+  is_running_kernel?: boolean | null;
+  running_kernel?: string | null;
+  kb_article_ids?: string[];
+  installed_kbs?: string[];
+  missing_kbs?: string[];
+  affected_packages?: MatchAffectedPackageEvidence[];
+  vex?: MatchVexEvidence | null;
+}
+
+export interface MatchRunRequest {
+  asset_ids?: string[] | null;
+  full_rescan?: boolean;
+  max_assets?: number | null;
+  time_budget_seconds?: number | null;
+}
+
+export interface MatchRunSummary {
+  tenant_id: string;
+  status: MatchJobStatusValue;
+  trigger_type: MatchTriggerType;
+  assets_evaluated: number;
+  findings_created: number;
+  findings_updated: number;
+  findings_closed: number;
+  findings_suppressed: number;
+  has_more_work: boolean;
+  elapsed_seconds: number;
+}
+
+export interface MatchJobStatus {
+  tenant_id: string;
+  status: MatchJobStatusValue;
+  trigger_type: MatchTriggerType;
+  pending_rematch: boolean;
+  pending_assets_count: number;
+  cursor_asset_id: string | null;
+  last_kb_watermark_at: string | null;
+  last_started_at: string | null;
+  last_completed_at: string | null;
+  last_duration_seconds: number | null;
+  assets_evaluated: number;
+  findings_created: number;
+  findings_updated: number;
+  findings_closed: number;
+  findings_suppressed: number;
+  last_error: string | null;
+  summary: Record<string, unknown>;
+}
+
+export interface VexSuppressionCreatePayload {
+  cve_or_advisory_id: string;
+  state: VexState;
+  justification?: VexJustification | null;
+  impact_statement?: string | null;
+  asset_id?: string | null;
+  package_name?: string | null;
+  ecosystem?: string | null;
+  expires_at?: string | null;
+}
+
+export interface VexSuppression {
+  id: string;
+  tenant_id: string;
+  cve_or_advisory_id: string;
+  state: VexState;
+  justification: string | null;
+  impact_statement: string | null;
+  asset_id: string | null;
+  package_name: string | null;
+  ecosystem: string | null;
+  active: boolean;
+  expires_at: string | null;
+  created_by_user_id: string | null;
+  created_by_email: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VexSuppressionListResponse {
+  items: VexSuppression[];
+  total: number;
+}
+
 export interface FindingListItem {
   id: string;
   tenant_id: string;
@@ -120,6 +272,8 @@ export interface FindingListItem {
   is_kev: boolean;
   epss_score: number | null;
   cvss_score: number | null;
+  match_confidence: MatchConfidence | null;
+  vex_suppression_id: string | null;
   comments_count: number;
   attachments_count: number;
   pending_exceptions_count: number;
@@ -143,6 +297,8 @@ export interface FindingDetail extends FindingListItem {
   references: string[];
   kev_due_date: string | null;
   evidence: string | null;
+  match_explanation: string | null;
+  match_evidence: MatchEvidence | null;
   risk_breakdown: RiskScoreBreakdown | null;
   sources: FindingSourceEvidence[];
   comments: FindingComment[];

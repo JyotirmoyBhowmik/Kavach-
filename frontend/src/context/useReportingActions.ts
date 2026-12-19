@@ -7,6 +7,7 @@ import {
   computeDashboardMetricsClient,
 } from '../lib/reportingDomain';
 import type {
+  AgentSummary,
   AssetRecord,
   AuditLogEntry,
   CollectorRecord,
@@ -31,6 +32,7 @@ export interface ReportingHookArgs {
   connectors: ConnectorRecord[];
   connectorAlerts: ConnectorAlertRecord[];
   collectors: CollectorRecord[];
+  agents: AgentSummary[];
   liveDashboardMetrics: DashboardMetricsResponse | null;
   liveReportExports: ReportExportRecord[];
   demoReportExports: ReportExportRecord[];
@@ -65,6 +67,7 @@ export function useReportingActions(args: ReportingHookArgs) {
     connectors,
     connectorAlerts,
     collectors,
+    agents,
     liveDashboardMetrics,
     liveReportExports,
     demoReportExports,
@@ -100,8 +103,11 @@ export function useReportingActions(args: ReportingHookArgs) {
       collectors: tenantWide
         ? collectors
         : collectors.filter((c) => allowedTeamSet.has(c.owner_group_id)),
+      agents: tenantWide
+        ? agents
+        : agents.filter((a) => allowedTeamSet.has(a.owner_group_id)),
     });
-  }, [assets, collectors, connectorAlerts, connectors, findingsList, isDemoMode, teams, user]);
+  }, [agents, assets, collectors, connectorAlerts, connectors, findingsList, isDemoMode, teams, user]);
 
   const dashboardMetrics = isDemoMode ? demoDashboardMetrics : liveDashboardMetrics;
 

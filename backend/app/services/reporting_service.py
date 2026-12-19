@@ -15,12 +15,14 @@ from app.models.reporting import ReportExport, ReportFormat, ReportType
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.reporting_repository import ReportingRepository
 from app.schemas.reporting import (
+    AgentCoverageResponse,
     ConnectorHealthResponse,
     DashboardMetricsResponse,
     FindingsByGroupResponse,
     MttrBySeverityResponse,
     OpenFindingsBySeverityResponse,
     OpenKevResponse,
+    ReopenRateResponse,
     ReportExportCreateRequest,
     ReportExportListResponse,
     ReportExportSummary,
@@ -231,6 +233,18 @@ class ReportingService:
     ) -> ConnectorHealthResponse:
         metrics = await self.get_dashboard_metrics(principal=principal, refresh=refresh)
         return metrics.connector_health.model_copy(update={"cache_hit": metrics.cache_hit})
+
+    async def get_reopen_rate(
+        self, *, principal: Principal, refresh: bool = False
+    ) -> ReopenRateResponse:
+        metrics = await self.get_dashboard_metrics(principal=principal, refresh=refresh)
+        return metrics.reopen_metrics.model_copy(update={"cache_hit": metrics.cache_hit})
+
+    async def get_agent_coverage(
+        self, *, principal: Principal, refresh: bool = False
+    ) -> AgentCoverageResponse:
+        metrics = await self.get_dashboard_metrics(principal=principal, refresh=refresh)
+        return metrics.agent_coverage.model_copy(update={"cache_hit": metrics.cache_hit})
 
     def _to_export_summary(self, record: ReportExport) -> ReportExportSummary:
         prefix = self._settings.api_v1_prefix.rstrip("/")

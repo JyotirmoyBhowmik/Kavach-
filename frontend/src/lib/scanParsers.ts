@@ -383,3 +383,125 @@ export function parseTrivyJsonScan(content: string): ParsedScanOutput {
 
   return { fatalError: null, scannedAssets: [asset], findings, errors };
 }
+
+export function parseNmapXmlScan(content: string): ParsedScanOutput {
+  if (/<!\s*(DOCTYPE|ENTITY)\b/i.test(content)) {
+    return {
+      fatalError: 'XML DTD and ENTITY declarations are strictly forbidden.',
+      scannedAssets: [],
+      findings: [],
+      errors: [],
+    };
+  }
+  if (!/<nmaprun\b/i.test(content)) {
+    return {
+      fatalError: 'Nmap XML root element must be <nmaprun>.',
+      scannedAssets: [],
+      findings: [],
+      errors: [],
+    };
+  }
+
+  const hostRe = /<host\b[^>]*>([\s\S]*?)<\/host>/gi;
+  const scannedAssets: ParsedScanAsset[] = [];
+  const findings: ParsedScanFinding[] = [];
+  const errors: ScanErrorEntry[] = [];
+  let recordIdx = 0;
+
+  let hostMatch: RegExpExecArray | null = hostRe.exec(content);
+  while (hostMatch !== null) {
+    const hostBody = hostMatch[1] ?? '';
+    const stateMatch = /<status\b[^>]*state="([^"]*)"/i.exec(hostBody);
+    const state = (stateMatch?.[1] ?? 'up').trim().toLowerCase();
+    if (state !== 'up') {
+      hostMatch = hostRe.exec(content);
+      continue;
+    }
+
+    const ipv4Match = /<address\b[^>]*addr="([^"]+)"[^>]*addrtype="(?:ipv4|ipv6)"/i.exec(hostBody);
+    const ipRaw = ipv4Match?.[1]?.trim() ?? '';
+    const ip = ipRaw && isValidIpAddress(ipRaw) ? ipRaw : null;
+
+    const hnMatch = /<hostname\b[^>]*name="([^"]+)"/i.exec(hostBody);
+    const hnRaw = hnMatch?.[1]?.trim() ?? '';
+    const hostname = hnRaw && isValidHostname(hnRaw) ? hnRaw.toLowerCase() : null;
+    const assetName = (hostname || ip || '').trim();
+    if (!assetName) {
+      hostMatch = hostRe.exec(content);
+      continue;
+    }
+
+    const asset: ParsedScanAsset = {
+      name: assetName.slice(0, 160),
+      assetType: 'host',
+      hostname,
+      ip,
+      environment: null,
+      tags: { source_scanner: 'nmap' },
+    };
+    scannedAssets.push(asset);
+
+    const portRe = /<port\b([^>]*)(?:\/>|>([\s\S]*?)<\/port>)/gi;
+    let portMatch: RegExpExecArray | null = portRe.exec(hostBody);
+    while (portMatch !== null) {
+      const portAttrs = portMatch[1] ?? '';
+      const portBody = portMatch[2] ?? '';
+      const pStateMatch = /<state\b[^>]*state="([^"]+)"/i.exec(portBody);
+      if ((pStateMatch?.[1] ?? '').trim().toLowerCase() !== 'open') {
+        portMatch = portRe.exec(hostBody);
+        continue;
+      }
+
+      recordIdx += 1;
+      const port = parsePort(extractXmlAttr(portAttrs, 'portid'));
+      const protocol = extractXmlAttr(portAttrs, 'protocol')?.toLowerCase() ?? 'tcp';
+      const svcMatch = /<service\b([^>]*)/i.exec(portBody);
+      const svcAttrs = svcMatch?.[1] ?? '';
+      const svcName = extractXmlAttr(svcAttrs, 'name') ?? 'unknown';
+      const product = extractXmlAttr(svcAttrs, 'product');
+      const version = extractXmlAttr(svcAttrs, 'version');
+      const banner = [product, version].filter(Boolean).join(' ');
+
+      const cveRe = /\b(CVE-\d{4}-\d{4,8})\b/gi;
+      const foundCves = new Set<string>();
+      let cveExec = cveRe.exec(portBody);
+      while (cveExec !== null) {
+        if (cveExec[1]) foundCves.add(cveExec[1].toUpperCase());
+        cveExec = cveRe.exec(portBody);
+      }
+
+      if (foundCves.size > 0) {
+        for (const cve of foundCves) {
+          findings.push({
+            recordIndex: recordIdx,
+            asset,
+            vulnerabilityExternalId: cve,
+            title: `${cve} detected on ${svcName} (${String(port ?? 0)}/${protocol})`,
+            severity: 'high',
+            port,
+            protocol,
+            location: port ? `${svcName}:${String(port)}/${protocol}` : svcName,
+            evidence: banner || svcName,
+          });
+        }
+      } else {
+        findings.push({
+          recordIndex: recordIdx,
+          asset,
+          vulnerabilityExternalId: `NMAP-OPEN-PORT-${String(port ?? 0)}-${protocol.toUpperCase()}`,
+          title: `Exposed ${svcName} service on port ${String(port ?? 0)}/${protocol}`,
+          severity: ['telnet', 'ftp', 'rlogin', 'vnc'].includes(svcName.toLowerCase()) ? 'medium' : 'info',
+          port,
+          protocol,
+          location: port ? `${svcName}:${String(port)}/${protocol}` : svcName,
+          evidence: banner || svcName,
+        });
+      }
+      portMatch = portRe.exec(hostBody);
+    }
+
+    hostMatch = hostRe.exec(content);
+  }
+
+  return { fatalError: null, scannedAssets, findings, errors };
+}

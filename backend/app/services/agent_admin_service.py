@@ -16,6 +16,7 @@ from app.repositories.agent_repository import AgentRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.iam_repository import IamRepository
 from app.schemas.agent import (
+    AgentHeartbeatUpdateStatus,
     AgentListResponse,
     AgentOfflineAlert,
     AgentOfflineAlertListResponse,
@@ -359,6 +360,12 @@ class AgentAdminService:
             config_version=row.config_version, config=AgentPolicyConfig.model_validate(row.config or {}),
             last_inventory_sequence=row.last_inventory_sequence,
             last_state_digest_sha256=row.last_state_digest_sha256,
+            update_status=(
+                AgentHeartbeatUpdateStatus.model_validate(row.update_status)
+                if getattr(row, "update_status", None)
+                else None
+            ),
+            update_reported_at=getattr(row, "update_reported_at", None),
             offline_alerted_at=row.offline_alerted_at, revoked_at=row.revoked_at,
             created_at=row.created_at, updated_at=row.updated_at,
         )

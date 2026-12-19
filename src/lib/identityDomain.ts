@@ -14,6 +14,7 @@ export const DEFAULT_SOURCE_PRIORITY: readonly string[] = [
   'trivy',
   'nessus',
   'nuclei',
+  'nmap',
   'sarif',
   'generic',
   'csv',
@@ -29,6 +30,7 @@ export const SOURCE_DISPLAY_NAMES: Record<string, string> = {
   nessus: 'Nessus Upload',
   trivy: 'Trivy',
   nuclei: 'Nuclei',
+  nmap: 'Nmap',
   sarif: 'SARIF',
   csv: 'CSV Upload',
 };

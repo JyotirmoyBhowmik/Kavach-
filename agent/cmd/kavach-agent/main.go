@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -181,6 +182,9 @@ func main() {
 	})
 	if handled {
 		if svcErr != nil {
+			if errors.Is(svcErr, daemon.ErrUpdateRestart) {
+				os.Exit(42)
+			}
 			os.Exit(1)
 		}
 		return
@@ -192,6 +196,10 @@ func main() {
 	ag := daemon.New(cfg, env, cl, sp, log, enrollTokenFile)
 	log.Info("starting kavach-agent daemon", "version", protocol.AgentVersion, "os", runtime.GOOS, "server_url", cfg.ServerURL, "max_memory_mb", cfg.MaxMemoryMB, "max_cpu_percent", cfg.MaxCPUPercent)
 	if err := ag.Run(ctx); err != nil {
+		if errors.Is(err, daemon.ErrUpdateRestart) {
+			log.Info("exiting with code 42 for service restart into updated binary")
+			os.Exit(42)
+		}
 		log.Error("kavach-agent stopped with error", "err", err.Error())
 		os.Exit(1)
 	}

@@ -14,6 +14,7 @@ ALLOWED_EXTENSIONS: dict[ScannerType, frozenset[str]] = {
     ScannerType.TRIVY: frozenset({".json"}),
     ScannerType.NUCLEI: frozenset({".json", ".jsonl", ".ndjson"}),
     ScannerType.SARIF: frozenset({".sarif", ".json"}),
+    ScannerType.NMAP: frozenset({".xml"}),
 }
 
 _BINARY_MAGIC_PREFIXES: tuple[bytes, ...] = (
@@ -130,11 +131,11 @@ def validate_scan_upload(
             status_code=400,
         )
 
-    if scanner == ScannerType.NESSUS:
+    if scanner in (ScannerType.NESSUS, ScannerType.NMAP):
         if not stripped.startswith("<"):
             raise KavachError(
                 code="INVALID_SCAN_CONTENT",
-                message="Nessus scan files must contain XML starting with '<'.",
+                message=f"{scanner.value.title()} scan files must contain XML starting with '<'.",
                 status_code=422,
             )
         if _XML_FORBIDDEN_RE.search(raw_bytes):

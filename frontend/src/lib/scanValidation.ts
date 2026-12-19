@@ -56,6 +56,13 @@ export const SCANNER_OPTIONS: readonly ScannerOptionSpec[] = [
     accept: '.sarif,.json,application/sarif+json,application/json',
     description: 'Static analysis reports from Semgrep, CodeQL, Bandit, or Gitleaks.',
   },
+  {
+    value: 'nmap',
+    label: 'Nmap XML (-oX)',
+    extensions: ['.xml'],
+    accept: '.xml,text/xml,application/xml',
+    description: 'Nmap service/version discovery XML parsed safely with DTD and entity blocking.',
+  },
 ];
 
 export const SCAN_STATUS_LABELS: Record<ScanStatus, string> = {
@@ -188,9 +195,9 @@ export function validateScanFileInput(params: {
   }
 
   const trimmed = params.content.trimStart();
-  if (params.scanner === 'nessus') {
+  if (params.scanner === 'nessus' || params.scanner === 'nmap') {
     if (!trimmed.startsWith('<')) {
-      return 'Nessus scan files must contain XML starting with "<".';
+      return `${params.scanner === 'nmap' ? 'Nmap' : 'Nessus'} scan files must contain XML starting with "<".`;
     }
     if (/<!\s*(DOCTYPE|ENTITY)\b/i.test(params.content)) {
       return 'XML DTD and ENTITY declarations are strictly prohibited (XXE protection).';

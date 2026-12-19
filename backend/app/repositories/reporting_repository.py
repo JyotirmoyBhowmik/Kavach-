@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.agent import Agent, AgentStatus
 from app.models.asset import Asset
 from app.models.collector import Collector
 from app.models.connector import (
@@ -22,6 +23,7 @@ from app.models.scan import Finding, Vulnerability
 from app.repositories.base import TenantScopedRepository
 from app.services.dashboard_metrics import (
     DashboardMetricSnapshotInput,
+    MetricAgentRecord,
     MetricAssetRecord,
     MetricCollectorRecord,
     MetricConnectorRecord,
@@ -118,6 +120,7 @@ class ReportingRepository(TenantScopedRepository):
                     Finding.scanner,
                     Finding.seen_sources,
                     Finding.assigned_to_group_id,
+                    Finding.reopened_count,
                     Vulnerability.cve_id,
                     Vulnerability.title,
                     Vulnerability.is_kev,
@@ -166,6 +169,7 @@ class ReportingRepository(TenantScopedRepository):
                         scanner=row.scanner,
                         seen_sources=tuple(row.seen_sources or ()),
                         assigned_to_group_id=row.assigned_to_group_id,
+                        reopened_count=int(row.reopened_count or 0),
                     )
                 )
 
@@ -250,6 +254,18 @@ class ReportingRepository(TenantScopedRepository):
             for c in (await self._session.execute(coll_stmt)).scalars().all()
         ]
 
+        agents: list[MetricAgentRecord] = []
+        if asset_ids:
+            agent_stmt = select(Agent.id, Agent.asset_id, Agent.status).where(
+                Agent.tenant_id == tid,
+                Agent.asset_id.in_(asset_ids),
+                Agent.status.in_([AgentStatus.ACTIVE.value, AgentStatus.OFFLINE.value]),
+            )
+            agents = [
+                MetricAgentRecord(id=ag_id, asset_id=ag_asset_id, status=ag_status)
+                for ag_id, ag_asset_id, ag_status in (await self._session.execute(agent_stmt)).all()
+            ]
+
         return DashboardMetricSnapshotInput(
             tenant_id=tid,
             scope_key=scope_key,
@@ -259,6 +275,7 @@ class ReportingRepository(TenantScopedRepository):
             source_links=source_links,
             connectors=connectors,
             collectors=collectors,
+            agents=agents,
         )
 
     async def create_report_export(self, record: ReportExport) -> ReportExport:

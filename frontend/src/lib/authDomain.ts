@@ -43,6 +43,11 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     allowedRoles: ['admin', 'analyst', 'remediator', 'auditor'],
   },
   {
+    id: 'assessments',
+    label: 'Assessments & Reports',
+    allowedRoles: ['admin', 'analyst', 'remediator', 'auditor', 'executive'],
+  },
+  {
     id: 'connectors',
     label: 'Connectors',
     allowedRoles: ['admin', 'auditor'],
@@ -51,6 +56,11 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     id: 'collectors',
     label: 'Collectors',
     allowedRoles: ['admin', 'auditor'],
+  },
+  {
+    id: 'agentless',
+    label: 'Agentless Scanning',
+    allowedRoles: ['admin', 'analyst', 'auditor'],
   },
   {
     id: 'agents',

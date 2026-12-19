@@ -10,39 +10,56 @@ import (
 	"strings"
 )
 
+// ReleasePublicKeyConfig defines a pinned Ed25519 public key for verifying update manifests.
+type ReleasePublicKeyConfig struct {
+	KeyID           string `json:"key_id"`
+	PublicKeyBase64 string `json:"public_key_base64"`
+}
+
 // Config holds strictly validated local startup settings for the Kavach endpoint agent.
 type Config struct {
-	ServerURL               string   `json:"server_url"`
-	EnrollmentTokenFile     string   `json:"enrollment_token_file,omitempty"`
-	StateDir                string   `json:"state_dir"`
-	SpoolDir                string   `json:"spool_dir"`
-	ProxyURL                string   `json:"proxy_url,omitempty"`
-	CABundlePath            string   `json:"ca_bundle_path,omitempty"`
-	ServerSPKIPins          []string `json:"server_spki_pins,omitempty"`
-	AllowJWTPoPFallback     bool     `json:"allow_jwt_pop_fallback"`
-	AllowInsecureHTTPForDev bool     `json:"allow_insecure_http_for_dev,omitempty"`
-	LogLevel                string   `json:"log_level"`
-	MaxMemoryMB             int      `json:"max_memory_mb"`
-	MaxCPUPercent           int      `json:"max_cpu_percent"`
-	MaxSpoolMB              int      `json:"max_spool_mb"`
-	EnableSnap              bool     `json:"enable_snap"`
-	EnableFlatpak           bool     `json:"enable_flatpak"`
-	EnableWUA               bool     `json:"enable_wua"`
+	ServerURL                  string                   `json:"server_url"`
+	EnrollmentTokenFile        string                   `json:"enrollment_token_file,omitempty"`
+	StateDir                   string                   `json:"state_dir"`
+	SpoolDir                   string                   `json:"spool_dir"`
+	ProxyURL                   string                   `json:"proxy_url,omitempty"`
+	CABundlePath               string                   `json:"ca_bundle_path,omitempty"`
+	ServerSPKIPins             []string                 `json:"server_spki_pins,omitempty"`
+	AllowJWTPoPFallback        bool                     `json:"allow_jwt_pop_fallback"`
+	AllowInsecureHTTPForDev    bool                     `json:"allow_insecure_http_for_dev,omitempty"`
+	LogLevel                   string                   `json:"log_level"`
+	MaxMemoryMB                int                      `json:"max_memory_mb"`
+	MaxCPUPercent              int                      `json:"max_cpu_percent"`
+	MaxSpoolMB                 int                      `json:"max_spool_mb"`
+	EnableSnap                 bool                     `json:"enable_snap"`
+	EnableFlatpak              bool                     `json:"enable_flatpak"`
+	EnableWUA                  bool                     `json:"enable_wua"`
+	ReleasePublicKeys          []ReleasePublicKeyConfig `json:"release_public_keys,omitempty"`
+	AllowedDownloadHosts       []string                 `json:"allowed_download_hosts,omitempty"`
+	UpdateCheckIntervalMinutes int                      `json:"update_check_interval_minutes,omitempty"`
+	HealthCheckTimeoutSeconds  int                      `json:"health_check_timeout_seconds,omitempty"`
 }
 
 // DefaultConfig returns bounded, safe defaults matching docs/agent-protocol.md.
 func DefaultConfig() Config {
 	return Config{
-		StateDir:            DefaultStateDir,
-		SpoolDir:            DefaultSpoolDir,
-		AllowJWTPoPFallback: true,
-		LogLevel:            "INFO",
-		MaxMemoryMB:         128,
-		MaxCPUPercent:       5,
-		MaxSpoolMB:          100,
-		EnableSnap:          true,
-		EnableFlatpak:       true,
-		EnableWUA:           false,
+		StateDir:                   DefaultStateDir,
+		SpoolDir:                   DefaultSpoolDir,
+		AllowJWTPoPFallback:        true,
+		LogLevel:                   "INFO",
+		MaxMemoryMB:                128,
+		MaxCPUPercent:              5,
+		MaxSpoolMB:                 100,
+		EnableSnap:                 true,
+		EnableFlatpak:              true,
+		EnableWUA:                  false,
+		UpdateCheckIntervalMinutes: 60,
+		HealthCheckTimeoutSeconds:  120,
+		AllowedDownloadHosts: []string{
+			"github.com",
+			"objects.githubusercontent.com",
+			"releases.kavach.jyotirmoyb.com",
+		},
 	}
 }
 

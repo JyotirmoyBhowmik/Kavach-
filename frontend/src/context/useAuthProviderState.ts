@@ -6,6 +6,7 @@ import { createDefaultTenantSlaPolicy } from '../lib/findingDomain';
 import { DEFAULT_SOURCE_PRIORITY } from '../lib/identityDomain';
 import { createDefaultScoringConfig } from '../lib/riskScoringDomain';
 import type {
+  AgentSummary,
   ApiKeyRecord,
   AssetIdentifierItem,
   AssetMatchCandidateRecord,
@@ -32,6 +33,7 @@ import type {
   FindingListItem,
   FindingSavedFilter,
   FindingTicket,
+  FindingVerification,
   GenericMappingPreviewResponse,
   GroupRecord,
   InAppNotification,
@@ -100,6 +102,7 @@ export function useAuthProviderState() {
   const [mappingTemplates, setMappingTemplates] = useState<MappingTemplateRecord[]>([]);
   const [syncRuns, setSyncRuns] = useState<SyncRunRecord[]>([]);
   const [collectors, setCollectors] = useState<CollectorRecord[]>([]);
+  const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [collectorAlerts, setCollectorAlerts] = useState<CollectorOfflineAlert[]>([]);
   const [assetIdentifiers, setAssetIdentifiers] = useState<AssetIdentifierItem[]>([]);
   const [matchCandidates, setMatchCandidates] = useState<AssetMatchCandidateRecord[]>([]);
@@ -134,6 +137,7 @@ export function useAuthProviderState() {
   const [demoFindingAttachments, setDemoFindingAttachments] = useState<FindingAttachment[]>([]);
   const [demoFindingExceptions, setDemoFindingExceptions] = useState<FindingException[]>([]);
   const [demoFindingActivities, setDemoFindingActivities] = useState<FindingActivity[]>([]);
+  const [demoFindingVerifications, setDemoFindingVerifications] = useState<FindingVerification[]>([]);
   const [savedFilters, setSavedFilters] = useState<FindingSavedFilter[]>([]);
   const [inAppNotifications, setInAppNotifications] = useState<InAppNotification[]>([]);
   const [notificationChannel, setNotificationChannel] = useState<TenantNotificationChannel>(
@@ -237,6 +241,7 @@ export function useAuthProviderState() {
         setMappingTemplates,
         setSyncRuns,
         setCollectors,
+        setAgents,
         setCollectorAlerts,
         setAssetIdentifiers,
         setMatchCandidates,
@@ -252,6 +257,7 @@ export function useAuthProviderState() {
         setDemoFindingAttachments,
         setDemoFindingExceptions,
         setDemoFindingActivities,
+        setDemoFindingVerifications,
         setSavedFilters,
         setInAppNotifications,
         setNotificationChannel,
@@ -313,6 +319,8 @@ export function useAuthProviderState() {
     setSyncRuns,
     collectors,
     setCollectors,
+    agents,
+    setAgents,
     collectorAlerts,
     setCollectorAlerts,
     assetIdentifiers,
@@ -349,6 +357,8 @@ export function useAuthProviderState() {
     setDemoFindingExceptions,
     demoFindingActivities,
     setDemoFindingActivities,
+    demoFindingVerifications,
+    setDemoFindingVerifications,
     savedFilters,
     setSavedFilters,
     inAppNotifications,

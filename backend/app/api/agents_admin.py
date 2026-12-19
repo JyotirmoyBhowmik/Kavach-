@@ -12,12 +12,18 @@ from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import rate_limit_tenant
 from app.core.security import Principal, Role, require_roles
 from app.models.agent import AgentStatus
+from app.repositories.agent_release_repository import AgentReleaseRepository
 from app.repositories.agent_repository import AgentRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.iam_repository import IamRepository
 from app.schemas.agent import (
     AgentListResponse,
     AgentOfflineAlertListResponse,
+    AgentReleaseCreateRequest,
+    AgentReleaseHaltRequest,
+    AgentReleaseListResponse,
+    AgentReleaseResponse,
+    AgentReleaseUpdateRequest,
     AgentRevokeRequest,
     AgentSummaryResponse,
     AgentUpdateRequest,
@@ -27,6 +33,7 @@ from app.schemas.agent import (
     EnrollmentTokenResponse,
 )
 from app.services.agent_admin_service import AgentAdminService
+from app.services.agent_release_service import AgentReleaseService
 
 agents_admin_v1_router = APIRouter(prefix="/agents", tags=["agents"])
 
@@ -37,6 +44,18 @@ def get_agent_admin_service(
 ) -> AgentAdminService:
     return AgentAdminService(
         agent_repo=AgentRepository(session),
+        iam_repo=IamRepository(session),
+        audit_repo=AuditRepository(session),
+        settings=settings,
+    )
+
+
+def get_agent_release_admin_service(
+    session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
+) -> AgentReleaseService:
+    return AgentReleaseService(
+        release_repo=AgentReleaseRepository(session),
         iam_repo=IamRepository(session),
         audit_repo=AuditRepository(session),
         settings=settings,
@@ -147,6 +166,100 @@ async def list_agents(
     await session.commit()
     maybe_304 = apply_etag_or_304(request, response, result.model_dump(mode="json"))
     return maybe_304 if maybe_304 is not None else result
+
+
+@agents_admin_v1_router.post(
+    "/releases",
+    response_model=AgentReleaseResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_tenant("agent_releases_create"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
+    summary="Publish a signed endpoint agent release and staged rollout policy (admin only)",
+)
+async def create_agent_release(
+    payload: AgentReleaseCreateRequest,
+    request: Request,
+    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: AgentReleaseService = Depends(get_agent_release_admin_service),
+) -> AgentReleaseResponse:
+    result = await service.create_release(
+        payload=payload,
+        principal=principal,
+        ip_address=request.client.host if request.client else None,
+    )
+    await session.commit()
+    return result
+
+
+@agents_admin_v1_router.get(
+    "/releases",
+    response_model=AgentReleaseListResponse,
+    dependencies=[Depends(rate_limit_tenant("agent_releases_list"))],
+    responses={304: {"description": "Not Modified (ETag matched If-None-Match)"}, 401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
+    summary="List endpoint agent releases and rollout percentages",
+)
+async def list_agent_releases(
+    request: Request,
+    response: Response,
+    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: AgentReleaseService = Depends(get_agent_release_admin_service),
+) -> AgentReleaseListResponse | Response:
+    result = await service.list_releases(principal=principal)
+    await session.commit()
+    maybe_304 = apply_etag_or_304(request, response, result.model_dump(mode="json"))
+    return maybe_304 if maybe_304 is not None else result
+
+
+@agents_admin_v1_router.patch(
+    "/releases/{release_id}",
+    response_model=AgentReleaseResponse,
+    dependencies=[Depends(rate_limit_tenant("agent_releases_update"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
+    summary="Adjust staged rollout percentage, group scope, or min supported version (admin only)",
+)
+async def update_agent_release(
+    release_id: UUID,
+    payload: AgentReleaseUpdateRequest,
+    request: Request,
+    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: AgentReleaseService = Depends(get_agent_release_admin_service),
+) -> AgentReleaseResponse:
+    result = await service.update_release(
+        release_id=release_id,
+        payload=payload,
+        principal=principal,
+        ip_address=request.client.host if request.client else None,
+    )
+    await session.commit()
+    return result
+
+
+@agents_admin_v1_router.post(
+    "/releases/{release_id}/halt",
+    response_model=AgentReleaseResponse,
+    dependencies=[Depends(rate_limit_tenant("agent_releases_halt"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    summary="Immediately halt an active agent release rollout (admin only)",
+)
+async def halt_agent_release(
+    release_id: UUID,
+    payload: AgentReleaseHaltRequest,
+    request: Request,
+    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: AgentReleaseService = Depends(get_agent_release_admin_service),
+) -> AgentReleaseResponse:
+    result = await service.halt_release(
+        release_id=release_id,
+        reason=payload.reason,
+        principal=principal,
+        ip_address=request.client.host if request.client else None,
+    )
+    await session.commit()
+    return result
 
 
 @agents_admin_v1_router.get(

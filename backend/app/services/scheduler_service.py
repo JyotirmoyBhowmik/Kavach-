@@ -38,11 +38,15 @@ from app.repositories.enrichment_repository import EnrichmentRepository
 from app.repositories.finding_repository import FindingRepository
 from app.repositories.iam_repository import IamRepository
 from app.repositories.integration_repository import IntegrationRepository
+from app.repositories.kb_repository import KbRepository
+from app.repositories.matching_repository import MatchingRepository
 from app.repositories.scheduler_repository import SchedulerRepository
 from app.schemas.connector import SyncRunTriggerRequest
 from app.schemas.enrichment import EnrichmentSyncStepResult
 from app.schemas.finding import RemediationSweepSummaryResponse
 from app.schemas.integration import OutboundWebhookRetrySummaryResponse
+from app.schemas.knowledge_base import KbSyncStepResult
+from app.schemas.matching import MatchRunRequest, MatchRunSummaryResponse
 from app.schemas.scheduler import (
     ConnectorAlertListResponse,
     ConnectorAlertResponse,
@@ -54,6 +58,8 @@ from app.schemas.scheduler import (
 from app.services.connector_service import ConnectorService
 from app.services.enrichment_service import EnrichmentSyncService
 from app.services.finding_service import FindingService
+from app.services.kb_sync_service import KbFeedSyncService
+from app.services.matching_service import MatchingService
 from app.services.outbound_webhook_service import OutboundWebhookService
 from app.services.remediation_notifications import NotificationDispatcher
 
@@ -162,6 +168,8 @@ class SchedulerSystemSession:
     enrichment_repo: Any = None
     finding_repo: Any = None
     integration_repo: Any = None
+    kb_repo: Any = None
+    matching_repo: Any = None
 
 
 @dataclass
@@ -176,6 +184,7 @@ class SchedulerTenantSession:
     rollback: Callable[[], Any]
     finding_service: FindingService | None = None
     outbound_webhook_service: OutboundWebhookService | None = None
+    matching_service: MatchingService | None = None
 
 
 class SchedulerSessionProvider(Protocol):
@@ -202,6 +211,8 @@ class PostgresSchedulerSessionProvider:
                 enrichment_repo=EnrichmentRepository(session),
                 finding_repo=FindingRepository(session),
                 integration_repo=IntegrationRepository(session),
+                kb_repo=KbRepository(session),
+                matching_repo=MatchingRepository(session),
                 commit=session.commit,
                 rollback=session.rollback,
             )
@@ -236,6 +247,11 @@ class PostgresSchedulerSessionProvider:
                 dispatcher=NotificationDispatcher(settings=self._settings),
                 outbound_webhook_service=webhook_service,
             )
+            matching_service = MatchingService(
+                matching_repo=MatchingRepository(session),
+                audit_repo=audit_repo,
+                settings=self._settings,
+            )
             yield SchedulerTenantSession(
                 scheduler_repo=SchedulerRepository(session),
                 connector_repo=connector_repo,
@@ -245,6 +261,7 @@ class PostgresSchedulerSessionProvider:
                 rollback=session.rollback,
                 finding_service=finding_service,
                 outbound_webhook_service=webhook_service,
+                matching_service=matching_service,
             )
 
 
@@ -267,6 +284,7 @@ class SchedulerService:
         nvd_client: Any = None,
         kev_client: Any = None,
         epss_client: Any = None,
+        kb_http_client: Any = None,
     ) -> None:
         self._settings = settings
         self._sessions: SchedulerSessionProvider = (
@@ -275,6 +293,7 @@ class SchedulerService:
         self._nvd_client = nvd_client
         self._kev_client = kev_client
         self._epss_client = epss_client
+        self._kb_http_client = kb_http_client
 
     async def verify_internal_request(
         self,
@@ -493,6 +512,52 @@ class SchedulerService:
                     await sys_ctx.commit()
                     enrichment_results.append(step)
 
+        # Phase 4b: Scoped Vulnerability Knowledge Base sync (OSV, NVD, KEV, EPSS, Distros, MSRC)
+        kb_sync_results: list[KbSyncStepResult] = []
+        if payload.include_kb_sync and not payload.dry_run and (deadline - time.monotonic()) > 0.25:
+            async with self._sessions.open_system_session() as sys_ctx:
+                if sys_ctx.kb_repo is not None:
+                    kb_svc = KbFeedSyncService(
+                        kb_repo=sys_ctx.kb_repo,
+                        settings=self._settings,
+                        http_client=self._kb_http_client,
+                        matching_repo=sys_ctx.matching_repo,
+                    )
+                    kb_sync_results = await kb_svc.sync_all_due(
+                        sources=payload.kb_sources,
+                        now=invoked_at,
+                    )
+                    alerts_raised += sum(1 for item in kb_sync_results if item.alert_raised)
+                    await sys_ctx.commit()
+
+        # Phase 4c: Incremental resumable vulnerability matching for tenants with KB/inventory/VEX updates
+        matching_results: list[MatchRunSummaryResponse] = []
+        if payload.include_matching and not payload.dry_run and (deadline - time.monotonic()) > 0.35:
+            match_tenants: list[UUID] = []
+            async with self._sessions.open_system_session() as sys_ctx:
+                if sys_ctx.matching_repo is not None:
+                    match_tenants = await sys_ctx.matching_repo.list_tenants_needing_matching(limit=25)
+            for tid in match_tenants:
+                remaining_match = deadline - time.monotonic()
+                if remaining_match <= 0.3:
+                    break
+                slice_budget = min(
+                    float(self._settings.matching_invocation_budget_seconds),
+                    max(0.25, remaining_match - 0.15),
+                )
+                async with self._sessions.open_tenant_session(tid) as ctx:
+                    if ctx.matching_service is None:
+                        await ctx.rollback()
+                        continue
+                    m_res = await ctx.matching_service.run_incremental_matching(
+                        tenant_id=tid,
+                        trigger_type="scheduler",
+                        request=MatchRunRequest(time_budget_seconds=slice_budget),
+                        now=invoked_at,
+                    )
+                    await ctx.commit()
+                    matching_results.append(m_res)
+
         # Phase 5: Remediation SLA approaching/breached & expired-exception auto-reopen sweep
         remediation_sweep: RemediationSweepSummaryResponse | None = None
         if payload.include_remediation_sweep and not payload.dry_run and (deadline - time.monotonic()) > 0.2:
@@ -572,6 +637,8 @@ class SchedulerService:
             remaining_due=remaining_due,
             alerts_raised=alerts_raised,
             enrichment=enrichment_results,
+            kb_sync=kb_sync_results,
+            matching=matching_results,
             remediation_sweep=remediation_sweep,
             webhook_retries=webhook_retries,
         )

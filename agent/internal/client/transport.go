@@ -45,7 +45,7 @@ type Client struct {
 	caBundlePath string
 	spkiPins     map[string]struct{}
 	auth         *AuthMaterial
-	lastETag     string
+	etags        map[string]string
 }
 
 // NewClient constructs a hardened outbound-only HTTP client enforcing TLS 1.3.
@@ -55,6 +55,7 @@ func NewClient(baseURL, proxyURL, caBundlePath string, spkiPins []string) (*Clie
 		proxyURL:     proxyURL,
 		caBundlePath: caBundlePath,
 		spkiPins:     make(map[string]struct{}),
+		etags:        make(map[string]string),
 	}
 	for _, p := range spkiPins {
 		cleaned := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(p)), "sha256:")
@@ -168,10 +169,15 @@ func (c *Client) doJSON(
 	useETag bool,
 	requireAuth bool,
 ) ([]byte, int, error) {
+	etagKey := path
+	if idx := strings.Index(etagKey, "?"); idx != -1 {
+		etagKey = etagKey[:idx]
+	}
+
 	c.mu.RLock()
 	hc := c.httpClient
 	auth := c.auth
-	etag := c.lastETag
+	etag := c.etags[etagKey]
 	c.mu.RUnlock()
 
 	var wireBody io.Reader
@@ -221,7 +227,7 @@ func (c *Client) doJSON(
 				auth.AgentID,
 				auth.TenantID,
 				method,
-				path,
+				etagKey,
 				rawBody,
 				time.Now().UTC(),
 			)
@@ -246,7 +252,10 @@ func (c *Client) doJSON(
 	if useETag && resp.StatusCode == http.StatusOK {
 		if newETag := resp.Header.Get("ETag"); newETag != "" {
 			c.mu.Lock()
-			c.lastETag = newETag
+			if c.etags == nil {
+				c.etags = make(map[string]string)
+			}
+			c.etags[etagKey] = newETag
 			c.mu.Unlock()
 		}
 	}
@@ -273,4 +282,68 @@ func (c *Client) doJSON(
 		}
 	}
 	return respBytes, resp.StatusCode, nil
+}
+
+// DownloadArtifact streams an external release artifact over TLS 1.3 (or test HTTP) with size limit enforcement.
+func (c *Client) DownloadArtifact(ctx context.Context, downloadURL string, allowInsecureDev bool, maxBytes int64, dst io.Writer) (int64, string, error) {
+	parsed, err := url.Parse(downloadURL)
+	if err != nil || parsed.Host == "" {
+		return 0, "", fmt.Errorf("invalid download URL %q", downloadURL)
+	}
+	if strings.ToLower(parsed.Scheme) != "https" && !allowInsecureDev {
+		return 0, "", fmt.Errorf("release download URL must use https://")
+	}
+
+	// Build a dedicated downloader client that does NOT attach agent PoP/mTLS secrets to external CDN hosts
+	// and blocks downgrades to non-HTTPS during HTTP redirects.
+	tr := &http.Transport{
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13},
+		Proxy:           http.ProxyFromEnvironment,
+		TLSHandshakeTimeout: 15 * time.Second,
+	}
+	if c.proxyURL != "" {
+		if pu, perr := url.Parse(c.proxyURL); perr == nil {
+			tr.Proxy = http.ProxyURL(pu)
+		}
+	}
+	dlClient := &http.Client{
+		Transport: tr,
+		Timeout:   5 * time.Minute,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("too many redirects downloading release artifact")
+			}
+			if strings.ToLower(req.URL.Scheme) != "https" && !allowInsecureDev {
+				return fmt.Errorf("redirect to non-https scheme %q blocked", req.URL.Scheme)
+			}
+			return nil
+		},
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
+	if err != nil {
+		return 0, "", err
+	}
+	req.Header.Set("User-Agent", "kavach-agent-updater/"+protocol.AgentVersion)
+
+	resp, err := dlClient.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return 0, "", fmt.Errorf("download failed with HTTP %d", resp.StatusCode)
+	}
+
+	h := sha256.New()
+	mw := io.MultiWriter(dst, h)
+	n, err := io.Copy(mw, io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return n, "", err
+	}
+	if n > maxBytes {
+		return n, "", fmt.Errorf("downloaded artifact exceeds allowed size ceiling %d bytes", maxBytes)
+	}
+	return n, hex.EncodeToString(h.Sum(nil)), nil
 }

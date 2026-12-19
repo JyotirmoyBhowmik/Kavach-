@@ -9,10 +9,13 @@ import {
   canDecideException,
   canRequestException,
   canRolePerformTransition,
+  computeAgentCoverageClient,
+  computeReopenMetricsClient,
   computeSeveritySlaDueClient,
   evaluateSlaStateClient,
   filterFindingsClient,
   isValidTransition,
+  selectVerificationPlanClient,
   validateSlackWebhookClient,
   validateSlaPolicyUpdateClient,
 } from '../src/lib/findingDomain';
@@ -61,6 +64,8 @@ function makeSampleFinding(overrides: Partial<FindingListItem> = {}): FindingLis
     is_kev: true,
     epss_score: 0.91,
     cvss_score: 9.8,
+    match_confidence: null,
+    vex_suppression_id: null,
     comments_count: 0,
     attachments_count: 0,
     pending_exceptions_count: 0,
@@ -205,3 +210,69 @@ test('filterFindingsClient, Slack webhook SSRF validation, and SLA policy valida
     }),
   );
 });
+
+test('closed-loop verification planning, fixed->reopened, reopen rate, and agent coverage', () => {
+  assert.equal(isValidTransition('fixed', 'reopened'), true);
+  assert.equal(canRolePerformTransition('analyst', 'fixed', 'reopened').allowed, true);
+  assert.equal(canRolePerformTransition('remediator', 'fixed', 'reopened').allowed, false);
+
+  const agentPlan = selectVerificationPlanClient({
+    asset_id: 'a-1',
+    asset_name: 'edge-api-01',
+    agents: [
+      { id: 'ag-off', asset_id: 'a-1', status: 'offline', hostname: 'edge-old' },
+      { id: 'ag-on', asset_id: 'a-1', status: 'active', hostname: 'edge-api-01' },
+    ],
+  });
+  assert.equal(agentPlan.method, 'agent_inventory');
+  assert.equal(agentPlan.agent_id, 'ag-on');
+
+  const rescanPlan = selectVerificationPlanClient({
+    asset_id: 'a-2',
+    asset_ip: '10.0.1.25',
+    agents: [],
+    has_approved_collector_scope: true,
+  });
+  assert.equal(rescanPlan.method, 'agentless_rescan');
+  assert.equal(rescanPlan.requires_collector_job, true);
+
+  const nextScanPlan = selectVerificationPlanClient({
+    asset_id: 'a-3',
+    asset_hostname: 'db-01.internal',
+    agents: [],
+    has_approved_collector_scope: false,
+  });
+  assert.equal(nextScanPlan.method, 'next_scan');
+
+  const reopen = computeReopenMetricsClient([
+    { status: 'open', reopened_count: 0 },
+    { status: 'fixed', reopened_count: 0 },
+    { status: 'reopened', reopened_count: 1 },
+    { status: 'verified', reopened_count: 2 },
+  ]);
+  assert.equal(reopen.ever_resolved_count, 3);
+  assert.equal(reopen.reopened_findings_count, 2);
+  assert.equal(reopen.total_reopened_events, 3);
+  assert.equal(reopen.reopen_rate_pct, 66.67);
+
+  const cov = computeAgentCoverageClient({
+    assets: [
+      { id: 'a-1', deleted_at: null },
+      { id: 'a-2', deleted_at: null },
+      { id: 'a-3', deleted_at: null },
+      { id: 'a-del', deleted_at: '2026-12-01T00:00:00Z' },
+    ],
+    agents: [
+      { id: 'ag-1', asset_id: 'a-1', status: 'active' },
+      { id: 'ag-2', asset_id: 'a-2', status: 'offline' },
+      { id: 'ag-3', asset_id: 'a-3', status: 'revoked' },
+    ],
+  });
+  assert.equal(cov.total_assets, 3);
+  assert.equal(cov.assets_with_agent, 2);
+  assert.equal(cov.assets_without_agent, 1);
+  assert.equal(cov.active_agents, 1);
+  assert.equal(cov.offline_agents, 1);
+  assert.equal(cov.coverage_pct, 66.67);
+});
+

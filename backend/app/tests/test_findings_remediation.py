@@ -949,3 +949,102 @@ async def test_sla_policy_update_sla_notifications_dedup_slack_ssrf_saved_filter
     assert bulk_data["failed_count"] == 1
     assert store.findings[breached_finding.id].status == "fixed"
     assert store.findings[approaching_finding.id].status == "open"
+
+
+@pytest.mark.asyncio
+async def test_fixed_schedules_targeted_verification_auto_verifies_and_reopens_on_regression(
+    client: AsyncClient,
+    store: InMemoryStore,
+    org_id: UUID,
+    test_settings: Settings,
+) -> None:
+    from types import SimpleNamespace
+    from app.tests.conftest import FakeFindingRepository
+
+    grp = seed_group(store, tenant_id=org_id, name="SecOps", slug="secops")
+    admin = seed_user(store, tenant_id=org_id, role=Role.TENANT_ADMIN, email="admin@loop.test", group_ids=(grp.id,))
+    rem = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem@loop.test", group_ids=(grp.id,))
+
+    asset_agent = seed_asset(
+        store,
+        tenant_id=org_id,
+        owner_group_id=grp.id,
+        name="web-agent-01",
+        hostname="web-agent-01.internal",
+        ip="10.40.1.10",
+    )
+    agent_id = uuid4()
+    store.agents[agent_id] = SimpleNamespace(
+        id=agent_id,
+        tenant_id=org_id,
+        asset_id=asset_agent.id,
+        status="active",
+        hostname="web-agent-01.internal",
+        version="1.2.0",
+        last_seen=datetime.now(UTC),
+    )
+
+    _, f_agent = _seed_finding_fixture(
+        store,
+        tenant_id=org_id,
+        asset=asset_agent,
+        cve_id="CVE-2024-5001",
+        status="in_progress",
+        scanner="trivy",
+    )
+
+    # Remediator marks finding fixed -> auto-schedules agent_inventory verification
+    r_fix = await client.post(
+        f"/api/v1/findings/{f_agent.id}/transition",
+        json={"status": "fixed", "note": "Upgraded package"},
+        headers=auth_headers_for(rem, test_settings, store=store),
+    )
+    assert r_fix.status_code == 200
+    body_fixed = r_fix.json()
+    assert body_fixed["status"] == "fixed"
+    assert body_fixed["verification_status"] == "scheduled"
+    assert body_fixed["verification_method"] == "agent_inventory"
+    assert len(body_fixed["verifications"]) == 1
+    assert any(act["event_type"] == "verification_scheduled" and act["details"] for act in body_fixed["activities"])
+
+    # Manual verify-check endpoint re-schedules / refreshes targeted check
+    r_recheck = await client.post(
+        f"/api/v1/findings/{f_agent.id}/verify-check",
+        headers=auth_headers_for(admin, test_settings, store=store),
+    )
+    assert r_recheck.status_code == 200
+    assert r_recheck.json()["verification_status"] == "scheduled"
+
+    # When clean inventory/scan shows finding gone -> auto-verified with evidence
+    repo = FakeFindingRepository(store)
+    verified_cnt = await repo.reconcile_fixed_findings_after_scan(
+        tenant_id=org_id,
+        asset_ids={asset_agent.id},
+        scanner="trivy",
+        seen_finding_ids=set(),
+        scan_id=uuid4(),
+    )
+    assert verified_cnt == 1
+    assert store.findings[f_agent.id].status == "verified"
+    assert store.findings[f_agent.id].verification_status == "verified"
+    assert store.findings[f_agent.id].sla_due is None
+
+    # Regression observed on later scan -> auto-reopens, increments reopened_count, restores sla_due
+    await repo.upsert_upload_finding_source_and_reconcile(
+        tenant_id=org_id,
+        finding=store.findings[f_agent.id],
+        source="trivy",
+        source_finding_id=f"trivy-{f_agent.id.hex[:8]}",
+        severity="critical",
+        seen_at=datetime.now(UTC),
+        state="open",
+    )
+    assert store.findings[f_agent.id].status == "reopened"
+    assert store.findings[f_agent.id].reopened_count == 1
+    assert store.findings[f_agent.id].verification_status == "regressed"
+    assert store.findings[f_agent.id].sla_due is not None
+    assert any(
+        act.finding_id == f_agent.id and act.event_type == "regression_reopened" and act.details.get("regression_detected")
+        for act in store.finding_activities.values()
+    )
+

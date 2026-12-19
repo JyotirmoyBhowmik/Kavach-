@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.agent import AgentStatus, PackageEcosystem
+from app.models.agent import AgentReleaseChannel, AgentStatus, PackageEcosystem
 from app.schemas.agent_inventory import (
     HEX64_PATTERN,
     SCHEMA_V1_PATTERN,
@@ -51,6 +51,12 @@ __all__ = [
     "AgentOfflineAlertListResponse",
     "AgentPackageItem",
     "AgentPolicyConfig",
+    "AgentReleaseArtifact",
+    "AgentReleaseCreateRequest",
+    "AgentReleaseHaltRequest",
+    "AgentReleaseListResponse",
+    "AgentReleaseResponse",
+    "AgentReleaseUpdateRequest",
     "AgentResourceLimitsConfig",
     "AgentRevokeRequest",
     "AgentRotateRequest",
@@ -58,6 +64,7 @@ __all__ = [
     "AgentScheduleConfig",
     "AgentServiceItem",
     "AgentSummaryResponse",
+    "AgentUpdateManifestPollResponse",
     "AgentUpdatePolicyConfig",
     "AgentUpdateRequest",
     "AssetAgentInventoryResponse",
@@ -79,6 +86,7 @@ __all__ = [
     "PortSectionDiff",
     "ServiceSectionDiff",
     "SignedAgentConfigEnvelope",
+    "SignedAgentReleaseManifest",
 ]
 
 
@@ -319,6 +327,8 @@ class AgentSummaryResponse(BaseModel):
     config: AgentPolicyConfig
     last_inventory_sequence: int
     last_state_digest_sha256: str | None
+    update_status: AgentHeartbeatUpdateStatus | None = None
+    update_reported_at: datetime | None = None
     offline_alerted_at: datetime | None
     revoked_at: datetime | None
     created_at: datetime
@@ -362,3 +372,112 @@ class AgentUpdateRequest(BaseModel):
 
     config: AgentPolicyConfig | None = None
     status: Literal["active", "decommissioned"] | None = None
+
+
+_SEMVER_FIELD_PATTERN = r"^v?[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$"
+
+
+class AgentReleaseArtifact(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    os: Literal["linux", "windows"]
+    arch: Literal["amd64", "arm64"]
+    package_type: Literal["binary", "tar.gz", "zip", "deb", "rpm", "msi"] = "binary"
+    download_url: str = Field(min_length=12, max_length=1024)
+    sha256: str = Field(pattern=HEX64_PATTERN)
+    size_bytes: int = Field(ge=1024, le=256 * 1024 * 1024)
+    signature: str | None = Field(default=None, min_length=64, max_length=256)
+    cosign_bundle_url: str | None = Field(default=None, max_length=1024)
+
+
+class SignedAgentReleaseManifest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: str = Field(default="1.0", pattern=SCHEMA_V1_PATTERN)
+    version: str = Field(pattern=_SEMVER_FIELD_PATTERN, max_length=64)
+    channel: AgentReleaseChannel
+    min_supported_version: str | None = Field(
+        default=None, pattern=_SEMVER_FIELD_PATTERN, max_length=64
+    )
+    issued_at: datetime
+    expires_at: datetime
+    algorithm: Literal["ed25519"] = "ed25519"
+    key_id: str = Field(min_length=4, max_length=64)
+    signature: str = Field(min_length=64, max_length=256)
+    artifacts: list[AgentReleaseArtifact] = Field(min_length=1, max_length=16)
+
+
+class AgentUpdateManifestPollResponse(BaseModel):
+    schema_version: str = Field(default="1.0", pattern=SCHEMA_V1_PATTERN)
+    agent_id: UUID
+    current_version: str
+    update_available: bool
+    update_required: bool
+    min_supported_version: str | None = None
+    channel: Literal["canary", "early", "stable", "pinned"]
+    rollout_cohort_bucket: int = Field(ge=0, le=99)
+    manifest: SignedAgentReleaseManifest | None = None
+
+
+class AgentReleaseCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: str = Field(pattern=_SEMVER_FIELD_PATTERN, max_length=64)
+    channel: AgentReleaseChannel = AgentReleaseChannel.STABLE
+    rollout_percent: int = Field(default=10, ge=0, le=100)
+    target_group_ids: list[UUID] = Field(default_factory=list, max_length=64)
+    min_supported_version: str | None = Field(
+        default=None, pattern=_SEMVER_FIELD_PATTERN, max_length=64
+    )
+    artifacts: list[AgentReleaseArtifact] = Field(min_length=1, max_length=16)
+    release_notes: str | None = Field(default=None, max_length=4000)
+    valid_days: int = Field(default=30, ge=1, le=365)
+    issued_at: datetime | None = None
+    expires_at: datetime | None = None
+    key_id: str | None = Field(default=None, min_length=4, max_length=64)
+    signature: str | None = Field(default=None, min_length=64, max_length=256)
+
+
+class AgentReleaseUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    channel: AgentReleaseChannel | None = None
+    rollout_percent: int | None = Field(default=None, ge=0, le=100)
+    target_group_ids: list[UUID] | None = Field(default=None, max_length=64)
+    min_supported_version: str | None = Field(
+        default=None, pattern=_SEMVER_FIELD_PATTERN, max_length=64
+    )
+    is_active: bool | None = None
+
+
+class AgentReleaseHaltRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=3, max_length=240)
+
+
+class AgentReleaseResponse(BaseModel):
+    id: UUID
+    tenant_id: UUID
+    version: str
+    channel: AgentReleaseChannel
+    rollout_percent: int
+    target_group_ids: list[UUID]
+    min_supported_version: str | None
+    artifacts: list[AgentReleaseArtifact]
+    key_id: str
+    signature: str
+    release_notes: str | None
+    issued_at: datetime
+    expires_at: datetime
+    is_active: bool
+    halted_at: datetime | None
+    halted_reason: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AgentReleaseListResponse(BaseModel):
+    items: list[AgentReleaseResponse]
+    total: int
+

@@ -4,6 +4,7 @@ import {
   Activity,
   BarChart3,
   ClipboardList,
+  FileCheck2,
   FileClock,
   HardDrive,
   KeyRound,
@@ -13,6 +14,7 @@ import {
   LogOut,
   Menu,
   Plug,
+  Radar,
   ScanSearch,
   Server,
   ShieldAlert,
@@ -23,9 +25,11 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { AccessControlSection } from './components/AccessControlSection';
+import { AgentlessSection } from './components/AgentlessSection';
 import { AgentsSection } from './components/AgentsSection';
 import { AnalystDashboardSection } from './components/AnalystDashboardSection';
 import { ArchitectureSection } from './components/ArchitectureSection';
+import { AssessmentsSection } from './components/AssessmentsSection';
 import { AssetsSection } from './components/AssetsSection';
 import { AuditLogsSection } from './components/AuditLogsSection';
 import { CollectorsSection } from './components/CollectorsSection';
@@ -59,8 +63,10 @@ const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
   scans: ScanSearch,
   findings: ClipboardList,
   vulnerabilities: ShieldAlert,
+  assessments: FileCheck2,
   connectors: Plug,
   collectors: HardDrive,
+  agentless: Radar,
   agents: Laptop,
   integrations: Webhook,
   'users-teams': Users,
@@ -339,8 +345,10 @@ export default function App() {
                 {resolvedSection === 'scans' && <ScansSection />}
                 {resolvedSection === 'findings' && <FindingsSection />}
                 {resolvedSection === 'vulnerabilities' && <VulnerabilitiesSection />}
+                {resolvedSection === 'assessments' && <AssessmentsSection />}
                 {resolvedSection === 'connectors' && <ConnectorsSection />}
                 {resolvedSection === 'collectors' && <CollectorsSection />}
+                {resolvedSection === 'agentless' && <AgentlessSection />}
                 {resolvedSection === 'agents' && <AgentsSection />}
                 {resolvedSection === 'integrations' && <IntegrationsSection />}
                 {resolvedSection === 'users-teams' && <UsersTeamsSection />}

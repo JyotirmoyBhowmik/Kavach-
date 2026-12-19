@@ -1,0 +1,123 @@
+version: 2
+
+project_name: kavach-agent
+
+before:
+  hooks:
+    - go test ./...
+    - go vet ./...
+    - sh -c "GOOS=windows GOARCH=amd64 go vet ./..."
+
+env:
+  - CGO_ENABLED=0
+  - GOFLAGS=-mod=readonly
+
+builds:
+  - id: kavach-agent
+    main: ./cmd/kavach-agent
+    binary: kavach-agent
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s -w -buildid=
+      - -X github.com/jyotirmoyb/kavach/agent/internal/protocol.AgentVersion={{ .Version }}
+      - -X main.buildCommit={{ .ShortCommit }}
+      - -X main.buildDate={{ .CommitDate }}
+      - -X github.com/jyotirmoyb/kavach/agent/internal/updater.EmbeddedReleaseKeyID={{ .Env.KAVACH_RELEASE_KEY_ID }}
+      - -X github.com/jyotirmoyb/kavach/agent/internal/updater.EmbeddedReleasePublicKeyB64={{ .Env.KAVACH_RELEASE_PUBLIC_KEY_B64 }}
+    goos:
+      - linux
+      - windows
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - id: kavach-agent-archive
+    ids:
+      - kavach-agent
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - src: README.md
+      - src: packaging/agent.conf.example
+        dst: packaging
+      - src: packaging/kavach-agent.service
+        dst: packaging
+    archive_meta:
+      mod_timestamp: "{{ .CommitTimestamp }}"
+
+nfpms:
+  - id: kavach-agent-linux-pkgs
+    package_name: kavach-agent
+    ids:
+      - kavach-agent
+    vendor: Kavach Security
+    homepage: https://github.com/jyotirmoyb/kavach
+    maintainer: Kavach Release Engineering <security@kavach.example.com>
+    description: Kavach strictly read-only endpoint security inventory & posture agent
+    license: Apache-2.0
+    formats:
+      - deb
+      - rpm
+    bindir: /usr/local/lib/kavach-agent
+    mtime: "{{ .CommitTimestamp }}"
+    file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    contents:
+      - src: packaging/kavach-agent.service
+        dst: /etc/systemd/system/kavach-agent.service
+        file_info:
+          mode: 0644
+      - src: packaging/agent.conf.example
+        dst: /etc/kavach-agent/agent.conf.example
+        file_info:
+          mode: 0644
+    scripts:
+      postinstall: packaging/scripts/postinstall.sh
+      preremove: packaging/scripts/preremove.sh
+
+checksum:
+  name_template: "checksums.txt"
+  algorithm: sha256
+
+sboms:
+  - id: archive-sbom
+    artifacts: archive
+    cmd: syft
+    args:
+      - "$artifact"
+      - "--output"
+      - "spdx-json=$document"
+    documents:
+      - "{{ .ArtifactName }}.sbom.spdx.json"
+
+signs:
+  - id: cosign-checksums
+    cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "--yes"
+      - "${artifact}"
+    artifacts: checksum
+  - id: cosign-archives
+    cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "--yes"
+      - "${artifact}"
+    artifacts: all
+
+release:
+  draft: false
+  prerelease: auto
+  name_template: "Kavach Agent v{{ .Version }}"

@@ -1,0 +1,55 @@
+{
+  "DocumentTracking": {
+    "Identification": {"ID": "2026-Apr"},
+    "InitialReleaseDate": "2026-04-14T07:00:00Z",
+    "CurrentReleaseDate": "2026-04-14T18:00:00Z"
+  },
+  "ProductTree": {
+    "Branch": [
+      {
+        "Type": 0,
+        "Name": "Windows",
+        "FullProductName": [
+          {"ProductID": "12242", "Value": "Windows 11 Version 23H2 for x64-based Systems"},
+          {"ProductID": "11926", "Value": "Windows Server 2022"},
+          {"ProductID": "10001", "Value": "Windows 10 Version 1809 for 32-bit Systems"}
+        ]
+      }
+    ]
+  },
+  "Vulnerability": [
+    {
+      "CVE": "CVE-2024-21413",
+      "Title": {"Value": "Microsoft Outlook Remote Code Execution Vulnerability"},
+      "Notes": [{"Type": 1, "Value": "An attacker could bypass Office Protected View and execute arbitrary code."}],
+      "CWE": [{"ID": "CWE-94"}],
+      "CVSSScoreSets": [
+        {
+          "BaseScore": 9.8,
+          "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "Threats": [
+        {"Type": 3, "Description": {"Value": "Critical"}}
+      ],
+      "Remediations": [
+        {
+          "Type": 2,
+          "Description": {"Value": "5036893"},
+          "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5036893",
+          "FixedBuild": "10.0.22631.3447",
+          "Supercedence": "5035853",
+          "ProductID": ["12242", "11926", "10001"]
+        }
+      ]
+    },
+    {
+      "CVE": "CVE-2024-21413",
+      "Title": {"Value": "Duplicate CVE"}
+    },
+    {
+      "CVE": "NOT-A-CVE",
+      "Title": {"Value": "Malformed CVE"}
+    }
+  ]
+}

@@ -1,4 +1,5 @@
-import { Bell, Columns3, ListFilter, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { Bell, Columns3, GitCompare, ListFilter, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import type { MatchJobStatus } from '../types/api';
 
 export type FindingsWorkspaceTab = 'list' | 'kanban' | 'inbox' | 'settings';
 
@@ -6,6 +7,9 @@ interface FindingSummaryHeaderProps {
   activeTab: FindingsWorkspaceTab;
   loadingList: boolean;
   isAdmin: boolean;
+  canRunMatching: boolean;
+  isRunningMatch: boolean;
+  matchStatus: MatchJobStatus | null;
   unreadNotificationsCount: number;
   findingsCount: number;
   overdueCount: number;
@@ -14,6 +18,7 @@ interface FindingSummaryHeaderProps {
   unassignedTotal: number;
   pendingExceptionsTotal: number;
   onRefresh: () => void;
+  onRunMatching: () => void;
   onChangeTab: (tab: FindingsWorkspaceTab) => void;
 }
 
@@ -21,6 +26,9 @@ export function FindingSummaryHeader({
   activeTab,
   loadingList,
   isAdmin,
+  canRunMatching,
+  isRunningMatch,
+  matchStatus,
   unreadNotificationsCount,
   findingsCount,
   overdueCount,
@@ -29,6 +37,7 @@ export function FindingSummaryHeader({
   unassignedTotal,
   pendingExceptionsTotal,
   onRefresh,
+  onRunMatching,
   onChangeTab,
 }: FindingSummaryHeaderProps) {
   const tabs = [
@@ -51,9 +60,36 @@ export function FindingSummaryHeader({
             Track triage state transitions, SLA deadlines, peer-approved exceptions, and remediation
             evidence.
           </p>
+          {matchStatus && (
+            <p className="mt-1 font-mono text-xs tabular-nums text-slate-500">
+              KB matcher: {matchStatus.status}
+              {matchStatus.pending_rematch ? ' · rematch pending' : ''}
+              {matchStatus.last_completed_at
+                ? ` · last run ${new Date(matchStatus.last_completed_at).toLocaleString()}`
+                : ''}
+              {matchStatus.findings_suppressed > 0
+                ? ` · ${String(matchStatus.findings_suppressed)} VEX suppressed`
+                : ''}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {canRunMatching && (
+            <button
+              type="button"
+              disabled={isRunningMatch}
+              onClick={onRunMatching}
+              className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <GitCompare
+                className={`h-3.5 w-3.5 ${isRunningMatch ? 'animate-pulse' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{isRunningMatch ? 'Matching…' : 'Run Matching'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={loadingList}

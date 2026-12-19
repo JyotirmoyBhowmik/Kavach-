@@ -95,6 +95,30 @@ def iter_dashboard_csv_chunks(
             "",
         ]
     )
+    yield _encode_csv_row(
+        [
+            "summary",
+            "reopen_rate",
+            "reopened_findings",
+            "pct",
+            metrics.reopen_metrics.reopen_rate_pct,
+            f"reopened={metrics.reopen_metrics.reopened_findings_count}",
+            f"ever_resolved={metrics.reopen_metrics.ever_resolved_count}",
+            f"events={metrics.reopen_metrics.total_reopened_events}",
+        ]
+    )
+    yield _encode_csv_row(
+        [
+            "summary",
+            "agent_coverage",
+            "assets_with_agent",
+            "pct",
+            metrics.agent_coverage.coverage_pct,
+            f"with_agent={metrics.agent_coverage.assets_with_agent}",
+            f"without_agent={metrics.agent_coverage.assets_without_agent}",
+            f"active={metrics.agent_coverage.active_agents}",
+        ]
+    )
 
     for item in metrics.open_findings_by_severity.items:
         yield _encode_csv_row(
@@ -262,6 +286,15 @@ def build_compact_security_pdf(
             f"90-Day Trend: +{metrics.trend_90d.total_new} new  /  -{metrics.trend_90d.total_closed} closed    "
             f"Connectors Healthy: {metrics.connector_health.healthy_count}/{metrics.connector_health.connectors_total}    "
             f"Collectors Online: {metrics.connector_health.collectors_online}/{metrics.connector_health.collectors_total}",
+        ),
+        (
+            "F1",
+            9,
+            f"Reopen Rate: {metrics.reopen_metrics.reopen_rate_pct:.1f}% "
+            f"({metrics.reopen_metrics.reopened_findings_count}/{metrics.reopen_metrics.ever_resolved_count}, "
+            f"{metrics.reopen_metrics.total_reopened_events} events)    "
+            f"Agent Coverage: {metrics.agent_coverage.coverage_pct:.1f}% "
+            f"({metrics.agent_coverage.assets_with_agent}/{metrics.agent_coverage.total_assets} assets)",
         ),
     ]
 

@@ -6,4 +6,7 @@ export * from './vulnerabilities';
 export * from './findings';
 export * from './integrations';
 export * from './reporting';
+export * from './assessments';
 export * from './agents';
+export * from './agentless';
+export * from './kb';

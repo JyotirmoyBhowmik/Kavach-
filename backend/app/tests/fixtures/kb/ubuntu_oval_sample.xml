@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<oval_definitions xmlns="http://oval.mitre.org/XMLSchema/oval-definitions-5"
+                  xmlns:linux-def="http://oval.mitre.org/XMLSchema/oval-definitions-5#linux">
+  <definitions>
+    <definition id="oval:com.ubuntu.jammy:def:6712100000" version="1" class="patch">
+      <metadata>
+        <title>USN-6712-1 -- OpenSSL vulnerability</title>
+        <description>OpenSSL could be made to crash if it received specially crafted PKCS12 data.</description>
+        <reference source="USN" ref_id="USN-6712-1" ref_url="https://ubuntu.com/security/notices/USN-6712-1"/>
+        <reference source="CVE" ref_id="CVE-2024-0727" ref_url="https://ubuntu.com/security/CVE-2024-0727"/>
+        <advisory>
+          <severity>Medium</severity>
+          <issued date="2024-03-26"/>
+          <cve>CVE-2024-0727</cve>
+          <ref>javascript:alert(1)</ref>
+        </advisory>
+      </metadata>
+      <criteria>
+        <criterion test_ref="oval:com.ubuntu.jammy:tst:1" comment="openssl is earlier than fixed"/>
+      </criteria>
+    </definition>
+    <definition id="oval:com.ubuntu.jammy:def:6712100001" version="1" class="patch">
+      <metadata>
+        <title>USN-6712-1 -- Duplicate advisory</title>
+        <reference source="USN" ref_id="USN-6712-1"/>
+      </metadata>
+    </definition>
+    <definition id="oval:com.ubuntu.jammy:def:999999" version="1" class="patch">
+      <!-- malformed: missing metadata element -->
+      <criteria/>
+    </definition>
+  </definitions>
+  <tests>
+    <linux-def:dpkginfo_test id="oval:com.ubuntu.jammy:tst:1" version="1" check="all">
+      <linux-def:object object_ref="oval:com.ubuntu.jammy:obj:1"/>
+      <linux-def:state state_ref="oval:com.ubuntu.jammy:ste:1"/>
+    </linux-def:dpkginfo_test>
+  </tests>
+  <objects>
+    <linux-def:dpkginfo_object id="oval:com.ubuntu.jammy:obj:1" version="1">
+      <linux-def:name>openssl</linux-def:name>
+    </linux-def:dpkginfo_object>
+  </objects>
+  <states>
+    <linux-def:dpkginfo_state id="oval:com.ubuntu.jammy:ste:1" version="1">
+      <linux-def:evr datatype="debian_evr_string" operation="less than">3.0.2-0ubuntu1.15</linux-def:evr>
+    </linux-def:dpkginfo_state>
+  </states>
+</oval_definitions>

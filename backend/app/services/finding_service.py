@@ -19,6 +19,7 @@ from app.models.remediation import (
     FindingComment,
     FindingException,
     FindingSavedFilter,
+    FindingVerification,
     NotificationEventType,
     TenantSlaPolicy,
 )
@@ -46,6 +47,7 @@ from app.schemas.finding import (
     FindingSavedFilterResponse,
     FindingSourceSummaryResponse,
     FindingTransitionRequest,
+    FindingVerificationResponse,
     RemediationSweepSummaryResponse,
     TenantSlaPolicyResponse,
     TenantSlaPolicyUpdateRequest,
@@ -65,6 +67,11 @@ from app.services.finding_workflow import (
     validate_transition_or_raise,
 )
 from app.services.identity_engine import format_seen_by_label
+from app.services.remediation_loop import (
+    VerificationMethod,
+    VerificationStatus,
+    select_verification_plan,
+)
 from app.services.remediation_notifications import NotificationDispatcher
 from app.services.risk_scoring import CLOSED_SLA_STATUSES, risk_tier_for_score
 
@@ -319,6 +326,16 @@ class FindingService:
                 principal=principal,
                 current_status=finding.status,
             ),
+            match_confidence=getattr(finding, "match_confidence", None),
+            vex_suppression_id=getattr(finding, "vex_suppression_id", None),
+            verification_status=str(getattr(finding, "verification_status", "none") or "none"),
+            verification_method=getattr(finding, "verification_method", None),
+            verification_scheduled_at=getattr(finding, "verification_scheduled_at", None),
+            verification_completed_at=getattr(finding, "verification_completed_at", None),
+            verification_scan_job_id=getattr(finding, "verification_scan_job_id", None),
+            verification_evidence=dict(finding.verification_evidence)
+            if getattr(finding, "verification_evidence", None)
+            else None,
             created_at=finding.created_at,
             updated_at=finding.updated_at,
         )
@@ -359,6 +376,7 @@ class FindingService:
         can_req_exc, _ = validate_exception_request_permission(principal)
         can_decide_exc = principal.role in ANALYST_AND_ADMIN_ROLES
 
+        verifications = bundle.get("verifications", [])
         return FindingDetailResponse(
             **base_item.model_dump(),
             vulnerability_description=vuln.description,
@@ -367,6 +385,8 @@ class FindingService:
             references=list(vuln.references or []),
             kev_due_date=vuln.kev_due_date,
             evidence=finding.evidence,
+            match_explanation=getattr(finding, "match_explanation", None),
+            match_evidence=dict(finding.match_evidence) if getattr(finding, "match_evidence", None) else None,
             risk_breakdown=_breakdown_dict_to_schema(finding.risk_breakdown),
             sources=[
                 FindingSourceSummaryResponse(
@@ -451,6 +471,27 @@ class FindingService:
                     created_at=act.created_at,
                 )
                 for act in activities
+            ],
+            verifications=[
+                FindingVerificationResponse(
+                    id=v.id,
+                    tenant_id=v.tenant_id,
+                    finding_id=v.finding_id,
+                    asset_id=v.asset_id,
+                    method=v.method,
+                    status=v.status,
+                    target_summary=v.target_summary,
+                    scan_job_id=v.scan_job_id,
+                    agent_id=v.agent_id,
+                    triggered_by_user_id=v.triggered_by_user_id,
+                    triggered_by_email=v.triggered_by_email,
+                    scheduled_at=v.scheduled_at,
+                    completed_at=v.completed_at,
+                    evidence=dict(v.evidence or {}),
+                    created_at=v.created_at,
+                    updated_at=v.updated_at,
+                )
+                for v in verifications
             ],
             can_comment=can_comment,
             can_assign=can_assign,
@@ -569,14 +610,34 @@ class FindingService:
         now = datetime.now(UTC)
         policy = _policy_from_row(await self._repo.get_sla_policy(tenant_id=principal.tenant_id))
         finding.status = to_status
+        asset = bundle["asset"]
 
         if to_status == FindingStatus.FIXED.value:
             finding.fixed_at = now
+            finding.verified_at = None
+            finding.verified_by_user_id = None
         elif to_status == FindingStatus.VERIFIED.value:
             if finding.fixed_at is None:
                 finding.fixed_at = now
             finding.verified_at = now
             finding.verified_by_user_id = principal.user_id
+            finding.verification_status = VerificationStatus.VERIFIED.value
+            if getattr(finding, "verification_method", None) is None:
+                finding.verification_method = VerificationMethod.MANUAL.value
+            finding.verification_completed_at = now
+            finding.verification_evidence = {
+                "verification_method": finding.verification_method,
+                "verified_by": principal.email,
+                "verified_at": now.isoformat(),
+            }
+            if hasattr(self._repo, "complete_open_verifications_for_finding"):
+                await self._repo.complete_open_verifications_for_finding(
+                    tenant_id=principal.tenant_id,
+                    finding_id=finding.id,
+                    status="verified",
+                    completed_at=now,
+                    evidence=finding.verification_evidence,
+                )
 
         if to_status in (FindingStatus.OPEN.value, FindingStatus.REOPENED.value, FindingStatus.ASSIGNED.value):
             if from_status in REOPEN_FROM_STATUSES:
@@ -585,6 +646,32 @@ class FindingService:
                 finding.verified_by_user_id = None
                 finding.sla_approaching_notified_at = None
                 finding.sla_breached_notified_at = None
+                if to_status == FindingStatus.REOPENED.value:
+                    finding.verification_status = VerificationStatus.REGRESSED.value
+                    finding.verification_completed_at = now
+                    finding.verification_evidence = {
+                        "previous_status": from_status,
+                        "reopened_by": principal.email,
+                        "observed_at": now.isoformat(),
+                    }
+                    if hasattr(self._repo, "complete_open_verifications_for_finding"):
+                        await self._repo.complete_open_verifications_for_finding(
+                            tenant_id=principal.tenant_id,
+                            finding_id=finding.id,
+                            status="regressed",
+                            completed_at=now,
+                            evidence=finding.verification_evidence,
+                        )
+                else:
+                    finding.verification_status = VerificationStatus.NONE.value
+                    if hasattr(self._repo, "complete_open_verifications_for_finding"):
+                        await self._repo.complete_open_verifications_for_finding(
+                            tenant_id=principal.tenant_id,
+                            finding_id=finding.id,
+                            status="cancelled",
+                            completed_at=now,
+                            evidence={"cancelled_reason": f"transitioned_to_{to_status}"},
+                        )
 
         finding.sla_due = compute_severity_sla_due(
             severity=finding.severity,
@@ -594,12 +681,33 @@ class FindingService:
             is_kev=bool(vuln.is_kev),
             kev_due_date=vuln.kev_due_date,
         )
+
+        verification_info: dict[str, Any] = {}
+        if to_status == FindingStatus.FIXED.value:
+            verification_info = await self._schedule_targeted_verification(
+                principal=principal,
+                finding=finding,
+                asset=asset,
+                vuln=vuln,
+                now=now,
+                ip_address=ip_address,
+            )
+
         await self._repo.save_finding(finding)
 
         note_text = (payload.note or "").strip()
         summary = f"Status changed from {from_status} to {to_status} by {principal.email}"
         if note_text:
             summary = f"{summary}: {note_text[:200]}"
+        transition_evidence: dict[str, Any] = {
+            "from_status": from_status,
+            "to_status": to_status,
+            "actor_email": principal.email,
+            "transitioned_at": now.isoformat(),
+            **verification_info,
+        }
+        if note_text:
+            transition_evidence["note"] = note_text
         await self._repo.create_activity(
             FindingActivity(
                 tenant_id=principal.tenant_id,
@@ -610,7 +718,7 @@ class FindingService:
                 from_status=from_status,
                 to_status=to_status,
                 summary=summary[:500],
-                details={"note": note_text} if note_text else {},
+                details=transition_evidence,
             )
         )
         await self._audit.create_event(
@@ -623,7 +731,7 @@ class FindingService:
             outcome="success",
             request_id=request_id_ctx.get(),
             ip_address=ip_address,
-            details={"from_status": from_status, "to_status": to_status, "note": note_text or None},
+            details=transition_evidence,
         )
         if not skip_ticket_push and self._ticketing is not None:
             await self._ticketing.sync_finding_status_to_tickets(
@@ -632,7 +740,6 @@ class FindingService:
                 new_kavach_status=to_status,
             )
         if self._webhooks is not None:
-            asset = bundle["asset"]
             await self._webhooks.enqueue_and_dispatch_event(
                 tenant_id=principal.tenant_id,
                 event_type="finding.status_changed",
@@ -646,9 +753,208 @@ class FindingService:
                     "asset_name": asset.name,
                     "cve_id": vuln.cve_id,
                     "actor_email": principal.email,
+                    **verification_info,
                 },
                 now=now,
             )
+        refreshed = await self._repo.get_finding_bundle(
+            tenant_id=principal.tenant_id,
+            finding_id=finding.id,
+        )
+        return self._to_detail_response(
+            bundle=refreshed or bundle,
+            principal=principal,
+            policy=policy,
+            now=now,
+        )
+
+    async def _schedule_targeted_verification(
+        self,
+        *,
+        principal: Principal,
+        finding: Finding,
+        asset: Any,
+        vuln: Any,
+        now: datetime,
+        ip_address: str | None = None,
+    ) -> dict[str, Any]:
+        agents = (
+            await self._repo.list_agent_candidates_for_asset(
+                tenant_id=principal.tenant_id,
+                asset_id=finding.asset_id,
+            )
+            if hasattr(self._repo, "list_agent_candidates_for_asset")
+            else []
+        )
+        scopes = (
+            await self._repo.list_approved_scope_candidates(tenant_id=principal.tenant_id)
+            if hasattr(self._repo, "list_approved_scope_candidates")
+            else []
+        )
+        plan = select_verification_plan(
+            asset_id=str(asset.id),
+            asset_name=asset.name,
+            asset_ip=getattr(asset, "ip", None),
+            asset_hostname=getattr(asset, "hostname", None),
+            finding_scanner=finding.scanner,
+            agents=agents,
+            scopes=scopes,
+        )
+
+        scan_job_id: UUID | None = None
+        effective_method = plan.method
+        effective_target = plan.target_summary
+        effective_reason = plan.reason
+
+        if plan.method == VerificationMethod.AGENT_INVENTORY:
+            if hasattr(self._repo, "mark_asset_pending_rematch"):
+                await self._repo.mark_asset_pending_rematch(
+                    tenant_id=principal.tenant_id,
+                    asset_id=finding.asset_id,
+                )
+        elif plan.method == VerificationMethod.AGENTLESS_RESCAN and plan.scope_id and plan.collector_id and plan.engine:
+            if hasattr(self._repo, "schedule_targeted_scan_job"):
+                try:
+                    raw_key = (
+                        self._settings.collector_config_signing_key
+                        if getattr(self._settings, "collector_config_signing_key", None) is not None
+                        else self._settings.secret_key
+                    )
+                    master_key = raw_key.get_secret_value() if hasattr(raw_key, "get_secret_value") else str(raw_key)
+                    scan_job_id = await self._repo.schedule_targeted_scan_job(
+                        tenant_id=principal.tenant_id,
+                        scope_id=UUID(plan.scope_id),
+                        collector_id=UUID(plan.collector_id),
+                        engine=plan.engine,
+                        targets=plan.targets,
+                        rate_limit_rps=plan.rate_limit_rps,
+                        concurrency=plan.concurrency,
+                        requested_by_user_id=principal.user_id,
+                        requested_by_email=principal.email,
+                        finding_id=finding.id,
+                        signing_master_key=master_key,
+                        now=now,
+                    )
+                except Exception:
+                    scan_job_id = None
+            if scan_job_id is None:
+                effective_method = VerificationMethod.NEXT_SCAN
+                effective_target = getattr(asset, "hostname", None) or getattr(asset, "ip", None) or asset.name
+                effective_reason = (
+                    "Targeted rescan deferred (kill switch/window/collector policy); "
+                    "awaiting verification on next scheduled scan or inventory."
+                )
+
+        if hasattr(self._repo, "complete_open_verifications_for_finding"):
+            await self._repo.complete_open_verifications_for_finding(
+                tenant_id=principal.tenant_id,
+                finding_id=finding.id,
+                status="cancelled",
+                completed_at=now,
+                evidence={"superseded_at": now.isoformat()},
+            )
+
+        evidence_payload: dict[str, Any] = {
+            "verification_method": effective_method.value,
+            "target_summary": effective_target,
+            "scheduled_at": now.isoformat(),
+            "cve_or_id": getattr(vuln, "cve_id", None) or getattr(vuln, "external_id", None),
+        }
+        if plan.agent_id:
+            evidence_payload["agent_id"] = plan.agent_id
+        if plan.scope_id and scan_job_id is not None:
+            evidence_payload["scope_id"] = plan.scope_id
+            evidence_payload["scan_job_id"] = str(scan_job_id)
+            if plan.engine:
+                evidence_payload["engine"] = plan.engine
+
+        finding.verification_status = VerificationStatus.SCHEDULED.value
+        finding.verification_method = effective_method.value
+        finding.verification_scheduled_at = now
+        finding.verification_completed_at = None
+        finding.verification_scan_job_id = scan_job_id
+        finding.verification_evidence = evidence_payload
+
+        if hasattr(self._repo, "create_verification"):
+            verification_row = FindingVerification(
+                tenant_id=principal.tenant_id,
+                finding_id=finding.id,
+                asset_id=finding.asset_id,
+                method=effective_method.value,
+                status=VerificationStatus.SCHEDULED.value,
+                target_summary=effective_target[:255],
+                scan_job_id=scan_job_id,
+                agent_id=UUID(plan.agent_id) if plan.agent_id else None,
+                triggered_by_user_id=principal.user_id,
+                triggered_by_email=principal.email,
+                scheduled_at=now,
+                evidence=evidence_payload,
+            )
+            await self._repo.create_verification(verification_row)
+
+        await self._repo.create_activity(
+            FindingActivity(
+                tenant_id=principal.tenant_id,
+                finding_id=finding.id,
+                actor_user_id=principal.user_id,
+                actor_email=principal.email,
+                event_type="verification_scheduled",
+                from_status=None,
+                to_status=None,
+                summary=effective_reason[:500],
+                details=evidence_payload,
+            )
+        )
+        await self._audit.create_event(
+            tenant_id=principal.tenant_id,
+            actor_user_id=principal.user_id,
+            actor_email=principal.email,
+            action="finding.verification_scheduled",
+            target_type="finding",
+            target_id=str(finding.id),
+            outcome="success",
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            details=evidence_payload,
+        )
+        return evidence_payload
+
+    async def trigger_verification_check(
+        self,
+        *,
+        finding_id: UUID,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> FindingDetailResponse:
+        bundle = await self._require_finding_access(
+            principal=principal,
+            finding_id=finding_id,
+            ip_address=ip_address,
+        )
+        if principal.role not in (*ANALYST_AND_ADMIN_ROLES, Role.REMEDIATOR):
+            await self._record_denial(
+                principal=principal,
+                finding_id=finding_id,
+                reason="verification_check_role_denied",
+                ip_address=ip_address,
+            )
+            raise AuthorizationError("Not permitted to schedule finding verification checks.")
+
+        finding: Finding = bundle["finding"]
+        if normalize_finding_status(finding.status) != FindingStatus.FIXED.value:
+            raise ConflictError("Verification checks can only be triggered while a finding is in 'fixed' status.")
+
+        now = datetime.now(UTC)
+        policy = _policy_from_row(await self._repo.get_sla_policy(tenant_id=principal.tenant_id))
+        await self._schedule_targeted_verification(
+            principal=principal,
+            finding=finding,
+            asset=bundle["asset"],
+            vuln=bundle["vulnerability"],
+            now=now,
+            ip_address=ip_address,
+        )
+        await self._repo.save_finding(finding)
         refreshed = await self._repo.get_finding_bundle(
             tenant_id=principal.tenant_id,
             finding_id=finding.id,
@@ -1613,6 +1919,15 @@ class FindingService:
             )
             await self._repo.save_finding(finding)
 
+            expiry_evidence = {
+                "exception_id": str(exc_row.id),
+                "exception_type": exc_row.exception_type,
+                "requested_by_email": exc_row.requested_by_email,
+                "approved_by_email": exc_row.approved_by_email,
+                "expires_at": exc_row.expires_at.isoformat(),
+                "from_status": prev_status,
+                "sla_due": finding.sla_due.isoformat() if finding.sla_due else None,
+            }
             await self._repo.create_activity(
                 FindingActivity(
                     tenant_id=tenant_id,
@@ -1626,7 +1941,7 @@ class FindingService:
                         f"Exception ({exc_row.exception_type}) expired at "
                         f"{exc_row.expires_at.date().isoformat()}; finding automatically reopened."
                     ),
-                    details={"exception_id": str(exc_row.id)},
+                    details=expiry_evidence,
                 )
             )
             await self._audit.create_event(
@@ -1638,7 +1953,7 @@ class FindingService:
                 target_id=str(finding.id),
                 outcome="success",
                 request_id=request_id_ctx.get(),
-                details={"exception_id": str(exc_row.id), "from_status": prev_status},
+                details=expiry_evidence,
             )
 
             target_uids = [*admin_uids, exc_row.requested_by_user_id]
@@ -1705,7 +2020,12 @@ class FindingService:
                         actor_email="scheduler@system.kavach",
                         event_type="sla_breached",
                         summary=f"Remediation SLA breached for {vuln_label} on {asset.name}",
-                        details={"sla_due": finding.sla_due.isoformat() if finding.sla_due else None},
+                        details={
+                            "sla_due": finding.sla_due.isoformat() if finding.sla_due else None,
+                            "severity": finding.severity,
+                            "asset_name": asset.name,
+                            "cve_or_id": vuln_label,
+                        },
                     )
                 )
                 target_uids, target_emails = await self._collect_finding_recipients(

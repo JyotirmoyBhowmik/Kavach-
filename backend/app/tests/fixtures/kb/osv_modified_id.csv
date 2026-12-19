@@ -1,0 +1,6 @@
+modified,id
+2024-05-19T00:00:00Z,PYSEC-2024-10.json
+2024-05-21T16:30:00Z,PYSEC-2024-48.json
+not-a-timestamp,PYSEC-BAD.json
+2024-05-22T00:00:00Z,../../etc/passwd
+only-one-column

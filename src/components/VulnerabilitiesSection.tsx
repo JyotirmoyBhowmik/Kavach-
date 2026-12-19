@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, CheckCircle2, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Database, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import {
@@ -15,6 +15,7 @@ import type {
   VulnerabilityCatalogItem,
   VulnerabilityDetail,
 } from '../types/api';
+import { KnowledgeBasePanel } from './KnowledgeBasePanel';
 import { RiskScoringConfigPanel } from './RiskScoringConfigPanel';
 import { VulnerabilityCatalogTable } from './VulnerabilityCatalogTable';
 import { VulnerabilityDetailView } from './VulnerabilityDetailView';
@@ -48,6 +49,7 @@ export function VulnerabilitiesSection() {
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(false);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [showWeightsPanel, setShowWeightsPanel] = useState(false);
+  const [showKbPanel, setShowKbPanel] = useState(false);
   const [weightDraft, setWeightDraft] = useState<TenantRiskScoringConfigUpdate>(() =>
     toRiskScoringUpdateDraft(riskScoringConfig),
   );
@@ -330,6 +332,16 @@ export function VulnerabilitiesSection() {
           <button
             type="button"
             onClick={() => {
+              setShowKbPanel((prev) => !prev);
+            }}
+            className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
+          >
+            <Database className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>KB Feeds &amp; Scope</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setShowWeightsPanel((prev) => !prev);
             }}
             className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
@@ -354,6 +366,14 @@ export function VulnerabilitiesSection() {
         </div>
       </div>
       {banners}
+      {showKbPanel && (
+        <KnowledgeBasePanel
+          isAdmin={isAdmin}
+          onClose={() => {
+            setShowKbPanel(false);
+          }}
+        />
+      )}
       {showWeightsPanel && (
         <RiskScoringConfigPanel
           isAdmin={isAdmin}

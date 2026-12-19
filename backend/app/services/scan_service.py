@@ -109,6 +109,8 @@ class ScanService:
         default_environment: Environment,
         principal: Principal,
         ip_address: str | None = None,
+        targeted_asset_ids: set[UUID] | None = None,
+        verification_job_id: UUID | None = None,
     ) -> ScanResponse:
         await self._verify_group_write_access(
             owner_group_id=owner_team_id,
@@ -139,7 +141,13 @@ class ScanService:
         )
 
         async def _tenant_bound_runner(sid: UUID, payload_bytes: bytes) -> Any:
-            return await self.process_scan(sid, payload_bytes, tenant_id=principal.tenant_id)
+            return await self.process_scan(
+                sid,
+                payload_bytes,
+                tenant_id=principal.tenant_id,
+                targeted_asset_ids=targeted_asset_ids,
+                verification_job_id=verification_job_id,
+            )
 
         dispatch = await self._dispatcher.dispatch_scan_ingestion(
             scan.id,
@@ -178,6 +186,8 @@ class ScanService:
         raw_bytes: bytes | None = None,
         *,
         tenant_id: UUID,
+        targeted_asset_ids: set[UUID] | None = None,
+        verification_job_id: UUID | None = None,
     ) -> ScanResponse:
         """Parse validated scan bytes in memory and persist normalized assets and findings inside tenant_id."""
         scan = await self._scan_repo.get_scan_by_id(tenant_id=tenant_id, scan_id=scan_id)
@@ -381,7 +391,7 @@ class ScanService:
                             seen_at=ingest_timestamp,
                         )
                         if (
-                            prev_status == FindingStatus.FIXED.value
+                            prev_status in (FindingStatus.FIXED.value, FindingStatus.VERIFIED.value)
                             and existing_finding.status == FindingStatus.REOPENED.value
                         ):
                             reopened_count += 1
@@ -389,9 +399,14 @@ class ScanService:
                             updated_count += 1
                     else:
                         existing_finding.severity = record.severity.value
-                        if existing_finding.status == FindingStatus.FIXED.value:
+                        if existing_finding.status in (
+                            FindingStatus.FIXED.value,
+                            FindingStatus.VERIFIED.value,
+                        ):
                             existing_finding.status = FindingStatus.REOPENED.value
                             existing_finding.reopened_count += 1
+                            existing_finding.verified_at = None
+                            existing_finding.verified_by_user_id = None
                             reopened_count += 1
                         else:
                             if existing_finding.status == FindingStatus.POSSIBLY_FIXED.value:
@@ -417,6 +432,19 @@ class ScanService:
                 seen_finding_ids=seen_finding_ids,
                 scan_id=scan.id,
             )
+
+        effective_targeted_ids = set(scanned_asset_ids) | set(targeted_asset_ids or ())
+        if (scan.scan_type == ScanType.FULL.value or targeted_asset_ids) and effective_targeted_ids:
+            if hasattr(self._scan_repo, "reconcile_fixed_findings_after_scan"):
+                await self._scan_repo.reconcile_fixed_findings_after_scan(
+                    tenant_id=scan.tenant_id,
+                    asset_ids=effective_targeted_ids,
+                    scanner=scan.scanner,
+                    seen_finding_ids=seen_finding_ids,
+                    scan_id=scan.id,
+                    verification_job_id=verification_job_id,
+                    now=ingest_timestamp,
+                )
 
         failed_count = len(error_log)
         total_records = len(parsed.findings) + len(parsed.errors)

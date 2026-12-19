@@ -149,6 +149,26 @@ export interface ConnectorHealthResponse {
   generated_at: string;
 }
 
+export interface ReopenRateResponse {
+  ever_resolved_count: number;
+  reopened_findings_count: number;
+  total_reopened_events: number;
+  reopen_rate_pct: number;
+  cache_hit: boolean;
+  generated_at: string;
+}
+
+export interface AgentCoverageResponse {
+  total_assets: number;
+  assets_with_agent: number;
+  assets_without_agent: number;
+  active_agents: number;
+  offline_agents: number;
+  coverage_pct: number;
+  cache_hit: boolean;
+  generated_at: string;
+}
+
 export interface DashboardMetricsResponse {
   tenant_id: string;
   scope_key: string;
@@ -163,6 +183,8 @@ export interface DashboardMetricsResponse {
   findings_by_group: GroupFindingsItem[];
   coverage_by_source: SourceCoverageResponse;
   connector_health: ConnectorHealthResponse;
+  reopen_metrics: ReopenRateResponse;
+  agent_coverage: AgentCoverageResponse;
 }
 
 export type ReportFormat = 'csv' | 'pdf';

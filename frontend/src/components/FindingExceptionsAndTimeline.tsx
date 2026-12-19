@@ -117,6 +117,11 @@ export function FindingExceptionsAndTimeline({
                     )}
                   </div>
                   <p className="text-sm text-slate-800">{ex.reason}</p>
+                  {ex.expired_reopened_at && (
+                    <p className="font-mono text-xs tabular-nums text-red-700">
+                      Expired &amp; auto-reopened {formatDateTime(ex.expired_reopened_at)}
+                    </p>
+                  )}
                   {ex.decision_note && (
                     <p className="text-xs text-slate-600">Decision note: {ex.decision_note}</p>
                   )}
@@ -245,31 +250,47 @@ export function FindingExceptionsAndTimeline({
           <p className="text-xs text-slate-500">No remediation events recorded yet.</p>
         ) : (
           <div className="divide-y divide-slate-200">
-            {detail.activities.map((act) => (
-              <div
-                key={act.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs"
-              >
-                <div className="space-y-0.5">
-                  <p className="text-sm text-slate-900">{act.summary}</p>
-                  <p className="text-slate-500">
-                    {act.actor_email ?? 'system'} ·{' '}
-                    <span className="font-mono">{act.event_type}</span>
-                    {act.from_status && act.to_status && act.from_status !== act.to_status && (
-                      <>
-                        {' · '}
-                        <span className="font-mono">
-                          {act.from_status} → {act.to_status}
-                        </span>
-                      </>
+            {detail.activities.map((act) => {
+              const rawEvidence =
+                act.details && typeof act.details.evidence === 'object' && act.details.evidence !== null
+                  ? (act.details.evidence as Record<string, unknown>)
+                  : act.details;
+              const evidenceEntries = Object.entries(rawEvidence ?? {}).filter(
+                ([, val]) => val !== null && val !== undefined && val !== '',
+              );
+              return (
+                <div
+                  key={act.id}
+                  className="flex flex-wrap items-start justify-between gap-2 py-3 text-xs"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-sm text-slate-900">{act.summary}</p>
+                    <p className="text-slate-500">
+                      {act.actor_email ?? 'system'} ·{' '}
+                      <span className="font-mono">{act.event_type}</span>
+                      {act.from_status && act.to_status && act.from_status !== act.to_status && (
+                        <>
+                          {' · '}
+                          <span className="font-mono">
+                            {act.from_status} → {act.to_status}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                    {evidenceEntries.length > 0 && (
+                      <div className="mt-1 rounded-xs border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-700">
+                        {evidenceEntries
+                          .map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`)
+                          .join(' · ')}
+                      </div>
                     )}
-                  </p>
+                  </div>
+                  <span className="shrink-0 font-mono tabular-nums text-slate-500">
+                    {formatDateTime(act.created_at)}
+                  </span>
                 </div>
-                <span className="font-mono tabular-nums text-slate-500">
-                  {formatDateTime(act.created_at)}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

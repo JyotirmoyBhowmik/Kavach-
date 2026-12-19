@@ -48,6 +48,7 @@ ALLOWED_STATUS_TRANSITIONS: dict[str, frozenset[str]] = {
     FindingStatus.FIXED.value: frozenset(
         {
             FindingStatus.VERIFIED.value,
+            FindingStatus.REOPENED.value,
             FindingStatus.IN_PROGRESS.value,
             FindingStatus.OPEN.value,
         }

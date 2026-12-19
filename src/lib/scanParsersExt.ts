@@ -9,7 +9,12 @@ import {
   type ParsedScanFinding,
   type ParsedScanOutput,
 } from './scanValidation';
-import { parseGenericCsvScan, parseNessusXmlScan, parseTrivyJsonScan } from './scanParsers';
+import {
+  parseGenericCsvScan,
+  parseNessusXmlScan,
+  parseNmapXmlScan,
+  parseTrivyJsonScan,
+} from './scanParsers';
 
 export function parseNucleiScan(content: string): ParsedScanOutput {
   const trimmed = content.trim();
@@ -303,6 +308,8 @@ export function parseScanContent(scanner: ScannerType, content: string): ParsedS
       return parseGenericCsvScan(content);
     case 'nessus':
       return parseNessusXmlScan(content);
+    case 'nmap':
+      return parseNmapXmlScan(content);
     case 'trivy':
       return parseTrivyJsonScan(content);
     case 'nuclei':

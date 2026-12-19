@@ -1,7 +1,13 @@
 import type { FormEvent } from 'react';
-import { AlertTriangle } from 'lucide-react';
-import { FINDING_STATUS_LABELS } from '../lib/findingDomain';
+import { AlertTriangle, CheckCircle2, RotateCcw, ShieldCheck } from 'lucide-react';
+import type { KavachApiClient } from '../api/client';
+import {
+  FINDING_STATUS_LABELS,
+  VERIFICATION_METHOD_LABELS,
+  VERIFICATION_STATUS_LABELS,
+} from '../lib/findingDomain';
 import { formatSourceDisplayName } from '../lib/identityDomain';
+import { formatConfidenceLabel } from '../lib/matchingDomain';
 import type {
   ExceptionType,
   FindingDetail,
@@ -14,6 +20,7 @@ import type {
   UserSummary,
 } from '../types/api';
 import { FindingCollaborationPanel } from './FindingCollaborationPanel';
+import { FindingMatchAndVexPanel } from './FindingMatchAndVexPanel';
 import { FindingStatusAndAssignCards } from './FindingStatusAndAssignCards';
 
 const SEVERITY_TEXT_STYLES: Record<Severity, string> = {
@@ -80,6 +87,9 @@ function formatSlaCountdown(
 
 interface FindingDetailViewProps {
   detail: FindingDetail;
+  apiClient: KavachApiClient;
+  isLiveBackend: boolean;
+  canManageVex: boolean;
   user: UserSummary | null;
   users: readonly UserSummary[];
   teams: readonly TeamRecord[];
@@ -91,6 +101,8 @@ interface FindingDetailViewProps {
   onChangeAssignUserId: (id: string) => void;
   onChangeAssignGroupId: (id: string) => void;
   onTransition: (nextStatus: FindingStatus, note: string | null) => Promise<void>;
+  onTriggerVerification: () => Promise<void>;
+  onSimulateVerificationOutcome: (outcome: 'verified' | 'regressed') => Promise<void>;
   onAssign: (event: FormEvent) => Promise<void>;
   onCreateTicket: (provider: TicketingProvider) => Promise<void>;
   onAddComment: (body: string) => Promise<void>;
@@ -102,10 +114,14 @@ interface FindingDetailViewProps {
     expires_at: string;
   }) => Promise<void>;
   onDecideException: (exceptionId: string, approve: boolean, note: string | null) => Promise<void>;
+  onVexChanged: () => Promise<void>;
 }
 
 export function FindingDetailView({
   detail,
+  apiClient,
+  isLiveBackend,
+  canManageVex,
   user,
   users,
   teams,
@@ -117,6 +133,8 @@ export function FindingDetailView({
   onChangeAssignUserId,
   onChangeAssignGroupId,
   onTransition,
+  onTriggerVerification,
+  onSimulateVerificationOutcome,
   onAssign,
   onCreateTicket,
   onAddComment,
@@ -124,6 +142,7 @@ export function FindingDetailView({
   onDownloadAttachment,
   onRequestException,
   onDecideException,
+  onVexChanged,
 }: FindingDetailViewProps) {
   const linkedTickets = findingTickets.filter((t) => t.finding_id === detail.id);
 
@@ -156,6 +175,26 @@ export function FindingDetailView({
                   <span className="font-mono tabular-nums text-amber-700">
                     Reopened {detail.reopened_count}×
                   </span>
+                </>
+              )}
+              {detail.match_confidence && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className={
+                      detail.match_confidence === 'low'
+                        ? 'font-medium text-red-700'
+                        : 'text-slate-700'
+                    }
+                  >
+                    {formatConfidenceLabel(detail.match_confidence)}
+                  </span>
+                </>
+              )}
+              {detail.vex_suppression_id && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-medium text-emerald-700">VEX suppressed</span>
                 </>
               )}
             </div>
@@ -229,6 +268,142 @@ export function FindingDetailView({
         onAssign={onAssign}
       />
 
+      <section
+        aria-labelledby="finding-verification-heading"
+        className="space-y-4 rounded-lg border border-slate-200 bg-white p-6"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-slate-700" aria-hidden="true" />
+              <h3 id="finding-verification-heading" className="text-sm font-semibold text-slate-900">
+                Targeted Verification &amp; Regression Loop
+              </h3>
+            </div>
+            <p className="text-xs text-slate-600">
+              Fixing schedules an automatic agent inventory check or scoped rescan. Disappearing
+              evidence marks the finding Verified; returning evidence auto-reopens it.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {detail.status === 'fixed' && (user?.role === 'admin' || user?.role === 'analyst') && (
+              <button
+                type="button"
+                disabled={isDetailBusy}
+                onClick={() => void onTriggerVerification()}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Trigger Verification Check</span>
+              </button>
+            )}
+            {!isLiveBackend && detail.status === 'fixed' && (
+              <button
+                type="button"
+                disabled={isDetailBusy}
+                onClick={() => void onSimulateVerificationOutcome('verified')}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Simulate Clean Check (Auto-Verify)</span>
+              </button>
+            )}
+            {!isLiveBackend && (detail.status === 'fixed' || detail.status === 'verified') && (
+              <button
+                type="button"
+                disabled={isDetailBusy}
+                onClick={() => void onSimulateVerificationOutcome('regressed')}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Simulate Regression (Auto-Reopen)</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 rounded-md border border-slate-200 bg-slate-50 p-4 text-xs sm:grid-cols-4">
+          <div>
+            <p className="text-slate-500">Verification State</p>
+            <p className="mt-1 font-mono font-semibold text-slate-900">
+              {VERIFICATION_STATUS_LABELS[detail.verification_status ?? 'none']}
+            </p>
+          </div>
+          <div>
+            <p className="text-slate-500">Method</p>
+            <p className="mt-1 font-mono text-slate-900">
+              {detail.verification_method
+                ? VERIFICATION_METHOD_LABELS[detail.verification_method]
+                : '—'}
+            </p>
+          </div>
+          <div>
+            <p className="text-slate-500">Scheduled</p>
+            <p className="mt-1 font-mono tabular-nums text-slate-900">
+              {formatDateTime(detail.verification_scheduled_at ?? null)}
+            </p>
+          </div>
+          <div>
+            <p className="text-slate-500">Completed</p>
+            <p className="mt-1 font-mono tabular-nums text-slate-900">
+              {formatDateTime(detail.verification_completed_at ?? null)}
+            </p>
+          </div>
+        </div>
+
+        {detail.verification_evidence && Object.keys(detail.verification_evidence).length > 0 && (
+          <div className="rounded-xs border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-700">
+            <span className="font-semibold text-slate-900">Latest verification evidence: </span>
+            {Object.entries(detail.verification_evidence)
+              .map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`)
+              .join(' · ')}
+          </div>
+        )}
+
+        {(detail.verifications ?? []).length > 0 && (
+          <div className="divide-y divide-slate-200 border-t border-slate-200">
+            {(detail.verifications ?? []).map((ver) => (
+              <div
+                key={ver.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-medium text-slate-900">
+                    <span className="font-mono">{VERIFICATION_METHOD_LABELS[ver.method]}</span>
+                    {' · '}
+                    <span
+                      className={`rounded-xs border px-1.5 py-0.5 font-mono text-[11px] ${
+                        ver.status === 'verified'
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                          : ver.status === 'regressed'
+                            ? 'border-red-300 bg-red-50 text-red-800'
+                            : 'border-sky-300 bg-sky-50 text-sky-900'
+                      }`}
+                    >
+                      {VERIFICATION_STATUS_LABELS[ver.status]}
+                    </span>
+                    {ver.target_summary && (
+                      <span className="ml-2 font-mono text-slate-600">{ver.target_summary}</span>
+                    )}
+                  </p>
+                  {Object.keys(ver.evidence ?? {}).length > 0 && (
+                    <p className="font-mono text-[11px] text-slate-500">
+                      {Object.entries(ver.evidence)
+                        .map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`)
+                        .join(' · ')}
+                    </p>
+                  )}
+                </div>
+                <span className="font-mono tabular-nums text-slate-500">
+                  {formatDateTime(ver.completed_at ?? ver.scheduled_at)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-6">
           <h3 className="text-sm font-semibold text-slate-900">Risk Score Factor Breakdown</h3>
@@ -291,6 +466,14 @@ export function FindingDetailView({
           )}
         </section>
       </div>
+
+      <FindingMatchAndVexPanel
+        detail={detail}
+        apiClient={apiClient}
+        canManageVex={canManageVex}
+        isLiveBackend={isLiveBackend}
+        onVexChanged={onVexChanged}
+      />
 
       <FindingCollaborationPanel
         detail={detail}

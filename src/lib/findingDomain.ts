@@ -1,16 +1,23 @@
 import type {
+  AgentCoverageResponse,
+  AgentSummary,
+  AssetRecord,
   FindingFilterCriteria,
   FindingListItem,
   FindingStatus,
+  ReopenRateResponse,
   Role,
   Severity,
   SlaStatus,
   TenantSlaPolicy,
   TenantSlaPolicyUpdate,
+  VerificationMethod,
+  VerificationStatus,
 } from '../types/api';
 
 export const WORKFLOW_KANBAN_STATUSES: readonly FindingStatus[] = [
   'open',
+  'reopened',
   'assigned',
   'in_progress',
   'fixed',
@@ -41,6 +48,22 @@ export const FINDING_STATUS_LABELS: Record<FindingStatus, string> = {
   false_positive: 'False Positive',
 };
 
+export const VERIFICATION_STATUS_LABELS: Record<VerificationStatus, string> = {
+  none: 'Unscheduled',
+  scheduled: 'Scheduled',
+  verifying: 'Verifying',
+  verified: 'Verified',
+  regressed: 'Regressed',
+  not_verified: 'Still Present',
+};
+
+export const VERIFICATION_METHOD_LABELS: Record<VerificationMethod, string> = {
+  agent_inventory: 'Agent Inventory',
+  agentless_rescan: 'Agentless Rescan',
+  next_scan: 'Next Scan',
+  manual: 'Manual Review',
+};
+
 export const CLOSED_REMEDIATION_STATUSES: ReadonlySet<FindingStatus> = new Set([
   'fixed',
   'verified',
@@ -53,7 +76,7 @@ export const ALLOWED_STATUS_TRANSITIONS: Record<FindingStatus, readonly FindingS
   open: ['assigned', 'in_progress', 'risk_accepted', 'false_positive'],
   assigned: ['open', 'in_progress', 'risk_accepted', 'false_positive'],
   in_progress: ['assigned', 'fixed', 'risk_accepted', 'false_positive'],
-  fixed: ['verified', 'in_progress', 'open'],
+  fixed: ['verified', 'reopened', 'in_progress', 'open'],
   verified: ['reopened', 'open'],
   reopened: ['assigned', 'in_progress', 'risk_accepted', 'false_positive'],
   possibly_fixed: [
@@ -316,6 +339,125 @@ export function validateSlackWebhookClient(rawUrl: string): string | null {
   }
   return null;
 }
+
+export interface ClientVerificationPlan {
+  method: VerificationMethod;
+  status: VerificationStatus;
+  agent_id: string | null;
+  target_summary: string;
+  requires_collector_job: boolean;
+}
+
+export function selectVerificationPlanClient(input: {
+  asset_id: string;
+  asset_name?: string;
+  asset_ip?: string | null;
+  asset_hostname?: string | null;
+  agents: readonly Pick<AgentSummary, 'id' | 'asset_id' | 'status' | 'hostname'>[];
+  has_approved_collector_scope?: boolean;
+}): ClientVerificationPlan {
+  const matchingAgents = input.agents.filter(
+    (a) => a.asset_id === input.asset_id && (a.status === 'active' || a.status === 'offline'),
+  );
+  const preferredAgent =
+    matchingAgents.find((a) => a.status === 'active') ?? matchingAgents[0] ?? null;
+  if (preferredAgent) {
+    return {
+      method: 'agent_inventory',
+      status: 'scheduled',
+      agent_id: preferredAgent.id,
+      target_summary: `agent:${preferredAgent.hostname}`,
+      requires_collector_job: false,
+    };
+  }
+  const target = input.asset_ip || input.asset_hostname || input.asset_name || input.asset_id;
+  if (input.has_approved_collector_scope) {
+    return {
+      method: 'agentless_rescan',
+      status: 'scheduled',
+      agent_id: null,
+      target_summary: target,
+      requires_collector_job: true,
+    };
+  }
+  return {
+    method: 'next_scan',
+    status: 'scheduled',
+    agent_id: null,
+    target_summary: target,
+    requires_collector_job: false,
+  };
+}
+
+export function computeReopenMetricsClient(
+  findings: readonly Pick<FindingListItem, 'status' | 'reopened_count'>[],
+  nowIso = new Date().toISOString(),
+): ReopenRateResponse {
+  let everResolvedCount = 0;
+  let reopenedFindingsCount = 0;
+  let totalReopenedEvents = 0;
+  for (const f of findings) {
+    const reopenedCount = f.reopened_count ?? 0;
+    const isResolvedNow = f.status === 'fixed' || f.status === 'verified';
+    if (isResolvedNow || reopenedCount > 0) {
+      everResolvedCount += 1;
+    }
+    if (reopenedCount > 0) {
+      reopenedFindingsCount += 1;
+      totalReopenedEvents += reopenedCount;
+    }
+  }
+  const reopenRatePct =
+    everResolvedCount > 0
+      ? Math.round((reopenedFindingsCount / everResolvedCount) * 10000) / 100
+      : 0;
+  return {
+    ever_resolved_count: everResolvedCount,
+    reopened_findings_count: reopenedFindingsCount,
+    total_reopened_events: totalReopenedEvents,
+    reopen_rate_pct: reopenRatePct,
+    cache_hit: false,
+    generated_at: nowIso,
+  };
+}
+
+export function computeAgentCoverageClient(input: {
+  assets: readonly Pick<AssetRecord, 'id' | 'deleted_at'>[];
+  agents: readonly Pick<AgentSummary, 'id' | 'asset_id' | 'status'>[];
+  nowIso?: string;
+}): AgentCoverageResponse {
+  const activeAssets = input.assets.filter((a) => !a.deleted_at);
+  const assetIds = new Set(activeAssets.map((a) => a.id));
+  const coveredAssetIds = new Set<string>();
+  let activeAgents = 0;
+  let offlineAgents = 0;
+  for (const agent of input.agents) {
+    if (!assetIds.has(agent.asset_id)) continue;
+    if (agent.status === 'active') {
+      activeAgents += 1;
+      coveredAssetIds.add(agent.asset_id);
+    } else if (agent.status === 'offline') {
+      offlineAgents += 1;
+      coveredAssetIds.add(agent.asset_id);
+    }
+  }
+  const totalAssets = activeAssets.length;
+  const assetsWithAgent = coveredAssetIds.size;
+  const assetsWithoutAgent = Math.max(0, totalAssets - assetsWithAgent);
+  const coveragePct =
+    totalAssets > 0 ? Math.round((assetsWithAgent / totalAssets) * 10000) / 100 : 0;
+  return {
+    total_assets: totalAssets,
+    assets_with_agent: assetsWithAgent,
+    assets_without_agent: assetsWithoutAgent,
+    active_agents: activeAgents,
+    offline_agents: offlineAgents,
+    coverage_pct: coveragePct,
+    cache_hit: false,
+    generated_at: input.nowIso ?? new Date().toISOString(),
+  };
+}
+
 
 export function validateSlaPolicyUpdateClient(policy: TenantSlaPolicyUpdate): string | null {
   const fields: Array<[string, number]> = [

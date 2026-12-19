@@ -51,6 +51,8 @@ class NotificationEventType(StrEnum):
     EXCEPTION_REQUESTED = "exception_requested"
     EXCEPTION_DECIDED = "exception_decided"
     EXCEPTION_EXPIRED = "exception_expired"
+    REGRESSION_REOPENED = "regression_reopened"
+    VERIFICATION_PASSED = "verification_passed"
 
 
 class FindingComment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -355,3 +357,65 @@ class NotificationDeliveryLog(UUIDPrimaryKeyMixin, Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class FindingVerification(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Tenant-scoped targeted verification schedule and outcome record for fixed findings."""
+
+    __tablename__ = "finding_verifications"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "finding_id"],
+            ["findings.tenant_id", "findings.id"],
+            name="fk_finding_verifications_tenant_finding",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "asset_id"],
+            ["assets.tenant_id", "assets.id"],
+            name="fk_finding_verifications_tenant_asset",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "method IN ('agent_inventory', 'agentless_rescan', 'next_scan', 'manual')",
+            name="ck_finding_verifications_method_valid",
+        ),
+        CheckConstraint(
+            "status IN ('scheduled', 'verifying', 'verified', 'regressed', 'not_verified', 'cancelled')",
+            name="ck_finding_verifications_status_valid",
+        ),
+        Index(
+            "ix_finding_verifications_tenant_finding",
+            "tenant_id",
+            "finding_id",
+            "scheduled_at",
+        ),
+        Index(
+            "ix_finding_verifications_tenant_asset_status",
+            "tenant_id",
+            "asset_id",
+            "status",
+        ),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    finding_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    asset_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    method: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="scheduled")
+    target_summary: Mapped[str] = mapped_column(String(255), nullable=False)
+    scan_job_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    triggered_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    triggered_by_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    scheduled_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)

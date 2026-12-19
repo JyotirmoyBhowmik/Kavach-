@@ -9,6 +9,7 @@ from app.core.config import Settings
 from app.core.security import Role
 from app.services.dashboard_metrics import (
     DashboardMetricSnapshotInput,
+    MetricAgentRecord,
     MetricAssetRecord,
     MetricCollectorRecord,
     MetricConnectorRecord,
@@ -457,6 +458,13 @@ def test_pure_dashboard_metrics_fixture_calculations() -> None:
                 queue_depth=0,
             ),
         ],
+        agents=[
+            MetricAgentRecord(
+                id=uuid4(),
+                asset_id=a1.id,
+                status="active",
+            ),
+        ],
     )
 
     metrics = compute_dashboard_metrics(snapshot, now=now)
@@ -518,6 +526,15 @@ def test_pure_dashboard_metrics_fixture_calculations() -> None:
     assert metrics.connector_health.open_alerts_count == 1
     assert metrics.connector_health.collectors_online == 1
 
+    # 10. Reopen rate & agent coverage
+    assert metrics.reopen_metrics.ever_resolved_count == 2
+    assert metrics.reopen_metrics.reopened_findings_count == 0
+    assert metrics.reopen_metrics.reopen_rate_pct == 0.0
+    assert metrics.agent_coverage.total_assets == 2
+    assert metrics.agent_coverage.assets_with_agent == 1
+    assert metrics.agent_coverage.assets_without_agent == 1
+    assert metrics.agent_coverage.coverage_pct == 50.0
+
     # Compact PDF + CSV output checks
     pdf_bytes = build_compact_security_pdf(metrics, report_type="executive")
     assert pdf_bytes.startswith(b"%PDF-1.4")
@@ -530,6 +547,8 @@ def test_pure_dashboard_metrics_fixture_calculations() -> None:
     csv_text = csv_bytes.decode("utf-8")
     assert "edge-gw-01" in csv_text
     assert "sla_compliance_pct=75.0" in csv_text
+    assert "reopen_rate" in csv_text
+    assert "agent_coverage" in csv_text
 
 
 async def test_dashboard_redis_cache_tenant_isolation_and_sub_endpoints(
@@ -589,6 +608,8 @@ async def test_dashboard_redis_cache_tenant_isolation_and_sub_endpoints(
         "/api/v1/dashboards/by-group",
         "/api/v1/dashboards/source-coverage",
         "/api/v1/dashboards/connector-health",
+        "/api/v1/dashboards/reopen-rate",
+        "/api/v1/dashboards/agent-coverage",
     ):
         sub_res = await client.get(path, headers=exec_headers)
         assert sub_res.status_code == 200, path

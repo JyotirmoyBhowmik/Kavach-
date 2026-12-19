@@ -20,12 +20,14 @@ from app.core.rate_limit import (
 )
 from app.core.security import Principal, Role, require_roles
 from app.models.collector import CollectorStatus
+from app.repositories.agentless_repository import AgentlessRepository
 from app.repositories.asset_repository import AssetRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.collector_repository import CollectorRepository
 from app.repositories.connector_repository import ConnectorRepository
 from app.repositories.iam_repository import IamRepository
 from app.repositories.scan_repository import ScanRepository
+from app.schemas.agentless import CollectorJobResultResponse, CollectorPollJobsResponse
 from app.schemas.collector import (
     CollectorAlertListResponse,
     CollectorBatchIngestResponse,
@@ -40,6 +42,7 @@ from app.schemas.collector import (
     CollectorScanIngestResponse,
     CollectorUpdateRequest,
 )
+from app.services.agentless_service import AgentlessService
 from app.services.collector_service import CollectorService
 from app.services.jobs import InlineScanTaskDispatcher
 from app.services.scan_service import ScanService
@@ -60,18 +63,30 @@ def _build_collector_service(
         asset_repo=AssetRepository(session),
         iam_repo=IamRepository(session),
         audit_repo=AuditRepository(session),
-        dispatcher=InlineScanTaskDispatcher(),
+        task_dispatcher=InlineScanTaskDispatcher(),
         max_upload_bytes=settings.scan_max_upload_bytes,
     )
+    collector_repo = CollectorRepository(session)
+    iam_repo = IamRepository(session)
+    audit_repo = AuditRepository(session)
+    agentless_service = AgentlessService(
+        agentless_repo=AgentlessRepository(session),
+        collector_repo=collector_repo,
+        iam_repo=iam_repo,
+        audit_repo=audit_repo,
+        settings=settings,
+        scan_service=scan_service,
+    )
     return CollectorService(
-        collector_repo=CollectorRepository(session),
+        collector_repo=collector_repo,
         connector_repo=ConnectorRepository(session),
-        iam_repo=IamRepository(session),
-        audit_repo=AuditRepository(session),
+        iam_repo=iam_repo,
+        audit_repo=audit_repo,
         encryption_service=CredentialEncryptionService.from_settings(settings),
         rate_limiter=rate_limiter,
         settings=settings,
         scan_service=scan_service,
+        agentless_service=agentless_service,
     )
 
 
@@ -320,6 +335,104 @@ async def collector_ingest_scan(
     client_ip = request.client.host if request.client else None
     result = await service.ingest_signed_scan(
         collector_id=collector_id,
+        authorization_header=authorization,
+        timestamp_header=x_kavach_timestamp,
+        signature_header=x_kavach_signature,
+        idempotency_key_header=idempotency_key,
+        raw_body=raw_body,
+        client_cert_sha256=x_client_cert_sha256,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@collectors_v1_router.post(
+    "/jobs/poll",
+    response_model=CollectorPollJobsResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(rate_limit_ip("collector_jobs_poll", max_requests_override=180))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        413: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
+    },
+    summary="Poll signed agentless scan jobs for the authenticated private-network collector",
+)
+async def poll_collector_scan_jobs(
+    request: Request,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_kavach_collector_id: str | None = Header(default=None, alias="X-Kavach-Collector-Id"),
+    x_kavach_timestamp: str | None = Header(default=None, alias="X-Kavach-Timestamp"),
+    x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
+    x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    session: AsyncSession = Depends(get_auth_db_session),
+    settings: Settings = Depends(get_settings),
+    service: CollectorService = Depends(get_collector_machine_service),
+) -> CollectorPollJobsResponse:
+    collector_id = _parse_collector_id_header(x_kavach_collector_id)
+    raw_body = await request.body()
+    if len(raw_body) > 16 * 1024:
+        raise KavachError(
+            code=ErrorCode.VALIDATION_ERROR,
+            message="Job poll payload exceeds maximum allowed size of 16384 bytes.",
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
+    client_ip = extract_client_ip(request, settings)
+    result = await service.poll_agentless_jobs(
+        collector_id=collector_id,
+        authorization_header=authorization,
+        timestamp_header=x_kavach_timestamp,
+        signature_header=x_kavach_signature,
+        raw_body=raw_body,
+        client_cert_sha256=x_client_cert_sha256,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@collectors_v1_router.post(
+    "/jobs/{job_id}/result",
+    response_model=CollectorJobResultResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit_ip("collector_jobs_result", max_requests_override=120))],
+    responses={
+        400: {"model": ErrorEnvelope},
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        413: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
+    },
+    summary="Submit signed agentless scan job output or collector-side rejection",
+)
+async def submit_collector_scan_job_result(
+    job_id: UUID,
+    request: Request,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_kavach_collector_id: str | None = Header(default=None, alias="X-Kavach-Collector-Id"),
+    x_kavach_timestamp: str | None = Header(default=None, alias="X-Kavach-Timestamp"),
+    x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    session: AsyncSession = Depends(get_auth_db_session),
+    settings: Settings = Depends(get_settings),
+    service: CollectorService = Depends(get_collector_machine_service),
+) -> CollectorJobResultResponse:
+    collector_id = _parse_collector_id_header(x_kavach_collector_id)
+    raw_body = await request.body()
+    if len(raw_body) > MAX_COLLECTOR_SCAN_BYTES:
+        raise KavachError(
+            code=ErrorCode.VALIDATION_ERROR,
+            message=f"Job result payload exceeds maximum allowed size of {MAX_COLLECTOR_SCAN_BYTES} bytes.",
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
+    client_ip = extract_client_ip(request, settings)
+    result = await service.submit_agentless_job_result(
+        collector_id=collector_id,
+        job_id=job_id,
         authorization_header=authorization,
         timestamp_header=x_kavach_timestamp,
         signature_header=x_kavach_signature,

@@ -164,6 +164,8 @@ export function computeDemoFindingsList(args: DemoFindingsComputationArgs): {
         is_kev: seed.is_kev,
         epss_score: seed.epss_score,
         cvss_score: seed.cvss_score,
+        match_confidence: null,
+        vex_suppression_id: null,
         comments_count: demoFindingComments.filter((c) => c.finding_id === f.finding_id).length,
         attachments_count: demoFindingAttachments.filter((a) => a.finding_id === f.finding_id)
           .length,
@@ -222,6 +224,8 @@ export function buildDemoFindingDetailRecord(args: {
     references: seed?.references ?? [],
     kev_due_date: seed?.kev_due_date ?? null,
     evidence: seed?.remediation ?? null,
+    match_explanation: null,
+    match_evidence: null,
     risk_breakdown: null,
     sources: (dedup?.sources ?? []).map((src) => ({
       id: src.id,

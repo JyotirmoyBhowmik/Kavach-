@@ -185,6 +185,46 @@ async def update_sla_policy(
         raise
 
 
+@findings_v1_router.post(
+    "/{finding_id}/verify-check",
+    response_model=FindingDetailResponse,
+    dependencies=[Depends(rate_limit_tenant("findings_write"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+    },
+    summary="Schedule or re-trigger targeted verification (agent inventory or authorized rescan) for a fixed finding",
+)
+async def trigger_finding_verification_check(
+    finding_id: UUID,
+    request: Request,
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            required_scopes=("findings:write",),
+        )
+    ),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: FindingService = Depends(get_finding_service),
+) -> FindingDetailResponse:
+    client_ip = extract_client_ip(request)
+    try:
+        result = await service.trigger_verification_check(
+            finding_id=finding_id,
+            principal=principal,
+            ip_address=client_ip,
+        )
+        await session.commit()
+        return result
+    except Exception:
+        await session.commit()
+        raise
+
+
 @findings_v1_router.get(
     "/saved-filters",
     response_model=FindingSavedFilterListResponse,

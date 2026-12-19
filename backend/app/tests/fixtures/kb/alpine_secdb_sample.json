@@ -1,0 +1,25 @@
+{
+  "distroversion": "v3.19",
+  "reponame": "main",
+  "packages": [
+    {
+      "pkg": {
+        "name": "openssl",
+        "secfixes": {
+          "3.1.4-r5": [
+            "CVE-2024-0727 PKCS12 NULL pointer deref",
+            "CVE-2024-0727",
+            "INVALID-ENTRY"
+          ]
+        }
+      }
+    },
+    {
+      "pkg": {
+        "name": "broken-pkg",
+        "secfixes": "should-be-a-dict"
+      }
+    },
+    "not-a-pkg-dict"
+  ]
+}

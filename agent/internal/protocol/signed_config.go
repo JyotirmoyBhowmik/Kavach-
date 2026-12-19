@@ -135,9 +135,14 @@ func findPinnedEd25519Key(keys []ConfigPublicKeyJWK, kid string) (ed25519.Public
 	return nil, fmt.Errorf("unknown or unpinned config key_id %q", kid)
 }
 
+// CompareSemver returns -1 if a < b, 0 if equal, 1 if a > b according to SemVer 2.0 precedence.
+func CompareSemver(a, b string) int {
+	return compareSemver(a, b)
+}
+
 func compareSemver(a, b string) int {
-	pa := parseSemverParts(a)
-	pb := parseSemverParts(b)
+	pa, preA := parseSemverParts(a)
+	pb, preB := parseSemverParts(b)
 	for i := 0; i < 3; i++ {
 		if pa[i] < pb[i] {
 			return -1
@@ -146,12 +151,67 @@ func compareSemver(a, b string) int {
 			return 1
 		}
 	}
+	if preA == "" && preB == "" {
+		return 0
+	}
+	if preA == "" {
+		return 1
+	}
+	if preB == "" {
+		return -1
+	}
+	return comparePrerelease(preA, preB)
+}
+
+func comparePrerelease(a, b string) int {
+	pa := strings.Split(a, ".")
+	pb := strings.Split(b, ".")
+	limit := len(pa)
+	if len(pb) < limit {
+		limit = len(pb)
+	}
+	for i := 0; i < limit; i++ {
+		ia, erra := strconv.Atoi(pa[i])
+		ib, errb := strconv.Atoi(pb[i])
+		if erra == nil && errb == nil {
+			if ia < ib {
+				return -1
+			}
+			if ia > ib {
+				return 1
+			}
+			continue
+		}
+		if erra == nil {
+			return -1
+		}
+		if errb == nil {
+			return 1
+		}
+		if pa[i] < pb[i] {
+			return -1
+		}
+		if pa[i] > pb[i] {
+			return 1
+		}
+	}
+	if len(pa) < len(pb) {
+		return -1
+	}
+	if len(pa) > len(pb) {
+		return 1
+	}
 	return 0
 }
 
-func parseSemverParts(s string) [3]int {
+func parseSemverParts(s string) ([3]int, string) {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "v")
-	if idx := strings.IndexAny(s, "-+"); idx != -1 {
+	if idx := strings.Index(s, "+"); idx != -1 {
+		s = s[:idx]
+	}
+	pre := ""
+	if idx := strings.Index(s, "-"); idx != -1 {
+		pre = s[idx+1:]
 		s = s[:idx]
 	}
 	parts := strings.Split(s, ".")
@@ -160,5 +220,5 @@ func parseSemverParts(s string) [3]int {
 		v, _ := strconv.Atoi(parts[i])
 		out[i] = v
 	}
-	return out
+	return out, pre
 }

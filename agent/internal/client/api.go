@@ -95,3 +95,20 @@ func (c *Client) FetchConfig(ctx context.Context) (protocol.SignedAgentConfigEnv
 	}
 	return out, true, nil
 }
+
+// FetchUpdateManifest polls GET /agent/v1/update-manifest with ETag caching.
+func (c *Client) FetchUpdateManifest(ctx context.Context, osFamily, arch string) (protocol.UpdateManifestPollResponse, bool, error) {
+	path := "/agent/v1/update-manifest?os=" + osFamily + "&arch=" + arch
+	respBytes, status, err := c.doJSON(ctx, "GET", path, nil, "", false, true, true)
+	if err != nil {
+		return protocol.UpdateManifestPollResponse{}, false, err
+	}
+	if status == 304 {
+		return protocol.UpdateManifestPollResponse{}, false, nil
+	}
+	var out protocol.UpdateManifestPollResponse
+	if err := json.Unmarshal(respBytes, &out); err != nil {
+		return protocol.UpdateManifestPollResponse{}, false, err
+	}
+	return out, true, nil
+}

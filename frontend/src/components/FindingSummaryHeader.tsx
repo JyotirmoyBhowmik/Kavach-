@@ -1,4 +1,13 @@
-import { Bell, Columns3, ListFilter, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import {
+  AlertTriangle,
+  Bell,
+  Columns3,
+  GitCompare,
+  ListFilter,
+  RefreshCw,
+  SlidersHorizontal,
+} from 'lucide-react';
+import type { MatchJobStatus } from '../types/api';
 
 export type FindingsWorkspaceTab = 'list' | 'kanban' | 'inbox' | 'settings';
 
@@ -6,6 +15,9 @@ interface FindingSummaryHeaderProps {
   activeTab: FindingsWorkspaceTab;
   loadingList: boolean;
   isAdmin: boolean;
+  canRunMatching: boolean;
+  isRunningMatch: boolean;
+  matchStatus: MatchJobStatus | null;
   unreadNotificationsCount: number;
   findingsCount: number;
   overdueCount: number;
@@ -13,7 +25,12 @@ interface FindingSummaryHeaderProps {
   approachingThresholdHours: number;
   unassignedTotal: number;
   pendingExceptionsTotal: number;
+  overdueOnly?: boolean;
+  isSweeping?: boolean;
   onRefresh: () => void;
+  onRunMatching: () => void;
+  onToggleOverdueFilter?: () => void;
+  onRunSweep?: () => void;
   onChangeTab: (tab: FindingsWorkspaceTab) => void;
 }
 
@@ -21,6 +38,9 @@ export function FindingSummaryHeader({
   activeTab,
   loadingList,
   isAdmin,
+  canRunMatching,
+  isRunningMatch,
+  matchStatus,
   unreadNotificationsCount,
   findingsCount,
   overdueCount,
@@ -28,7 +48,12 @@ export function FindingSummaryHeader({
   approachingThresholdHours,
   unassignedTotal,
   pendingExceptionsTotal,
+  overdueOnly = false,
+  isSweeping = false,
   onRefresh,
+  onRunMatching,
+  onToggleOverdueFilter,
+  onRunSweep,
   onChangeTab,
 }: FindingSummaryHeaderProps) {
   const tabs = [
@@ -51,9 +76,36 @@ export function FindingSummaryHeader({
             Track triage state transitions, SLA deadlines, peer-approved exceptions, and remediation
             evidence.
           </p>
+          {matchStatus && (
+            <p className="mt-1 font-mono text-xs tabular-nums text-slate-500">
+              KB matcher: {matchStatus.status}
+              {matchStatus.pending_rematch ? ' · rematch pending' : ''}
+              {matchStatus.last_completed_at
+                ? ` · last run ${new Date(matchStatus.last_completed_at).toLocaleString()}`
+                : ''}
+              {matchStatus.findings_suppressed > 0
+                ? ` · ${String(matchStatus.findings_suppressed)} VEX suppressed`
+                : ''}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {canRunMatching && (
+            <button
+              type="button"
+              disabled={isRunningMatch}
+              onClick={onRunMatching}
+              className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <GitCompare
+                className={`h-3.5 w-3.5 ${isRunningMatch ? 'animate-pulse' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{isRunningMatch ? 'Matching…' : 'Run Matching'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={loadingList}
@@ -67,7 +119,7 @@ export function FindingSummaryHeader({
             <span>Refresh</span>
           </button>
 
-          <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+          <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
             {tabs.map(([id, label, Icon]) => (
               <button
                 key={id}
@@ -115,6 +167,85 @@ export function FindingSummaryHeader({
           </p>
         </div>
       </div>
+
+      {(overdueCount > 0 || approachingCount > 0) && (
+        <div
+          role="alert"
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 ${
+            overdueCount > 0
+              ? 'border-red-300 bg-red-50 text-red-950'
+              : 'border-amber-300 bg-amber-50 text-amber-950'
+          }`}
+        >
+          <div className="flex min-w-0 items-start gap-2.5">
+            <AlertTriangle
+              className={`mt-0.5 h-4 w-4 shrink-0 ${
+                overdueCount > 0 ? 'text-red-700' : 'text-amber-700'
+              }`}
+              aria-hidden="true"
+            />
+            <div className="text-xs">
+              <p className="font-semibold">
+                {overdueCount > 0 ? (
+                  <>
+                    <span className="font-mono tabular-nums">{overdueCount}</span>{' '}
+                    {overdueCount === 1
+                      ? 'finding has breached its'
+                      : 'findings have breached their'}{' '}
+                    severity SLA deadline
+                    {approachingCount > 0 && (
+                      <>
+                        {' '}
+                        · <span className="font-mono tabular-nums">{approachingCount}</span>{' '}
+                        approaching within {approachingThresholdHours}h
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <span className="font-mono tabular-nums">{approachingCount}</span>{' '}
+                    {approachingCount === 1 ? 'finding is' : 'findings are'} approaching SLA deadline
+                    within {approachingThresholdHours}h
+                  </>
+                )}
+              </p>
+              <p className="mt-0.5 text-slate-700">
+                Escalations and expired-exception reopens are logged in the remediation audit trail.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {overdueCount > 0 && onToggleOverdueFilter && (
+              <button
+                type="button"
+                onClick={onToggleOverdueFilter}
+                className={`inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-md border px-3 py-1.5 text-xs font-medium ${
+                  overdueOnly
+                    ? 'border-red-700 bg-red-700 text-white hover:bg-red-800'
+                    : 'border-red-300 bg-white text-red-900 hover:bg-red-100'
+                }`}
+              >
+                {overdueOnly ? 'Showing Overdue SLA' : `Filter Overdue (${String(overdueCount)})`}
+              </button>
+            )}
+            {isAdmin && onRunSweep && (
+              <button
+                type="button"
+                disabled={isSweeping}
+                onClick={onRunSweep}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isSweeping ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Run SLA &amp; Expiry Check</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </>
   );
 }

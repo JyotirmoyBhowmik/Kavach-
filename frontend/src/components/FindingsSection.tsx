@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { getMatchingStatusApi, triggerVulnerabilityMatchingApi } from '../api/matchingApi';
 import { useAuth } from '../context/AuthContext';
 import { canAssignFindings, filterFindingsClient } from '../lib/findingDomain';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
-import type { FindingFilterCriteria, FindingStatus, Severity } from '../types/api';
+import { formatMatchRunSummary } from '../lib/matchingDomain';
+import type {
+  FindingFilterCriteria,
+  FindingStatus,
+  MatchJobStatus,
+  Severity,
+} from '../types/api';
 import { FindingAdminSettingsContainer } from './FindingAdminSettingsContainer';
 import { FindingDetailContainer } from './FindingDetailContainer';
 import { FindingFilterBar } from './FindingFilterBar';
@@ -13,6 +20,8 @@ import { useFindingsBulkActions } from './useFindingsBulkActions';
 
 export function FindingsSection() {
   const {
+    apiClient,
+    authMode,
     user,
     users,
     teams,
@@ -28,6 +37,8 @@ export function FindingsSection() {
     refreshFindings,
     loadFindingDetail,
     transitionFinding,
+    triggerFindingVerification,
+    simulateFindingVerificationOutcome,
     assignFinding,
     addFindingComment,
     uploadFindingAttachment,
@@ -71,8 +82,12 @@ export function FindingsSection() {
   const [bulkStatus, setBulkStatus] = useState<FindingStatus>('in_progress');
   const [bulkAssignUserId, setBulkAssignUserId] = useState('');
   const [bulkAssignGroupId, setBulkAssignGroupId] = useState('');
+  const [matchStatus, setMatchStatus] = useState<MatchJobStatus | null>(null);
+  const [isRunningMatch, setIsRunningMatch] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const isLiveBackend = authMode === 'live';
 
   const { isBulkBusy, isSweeping, handleBulkTransition, handleBulkAssign, handleRunSweep } =
     useFindingsBulkActions({
@@ -95,13 +110,49 @@ export function FindingsSection() {
         refreshFindings(),
         refreshInAppNotifications(),
         refreshNotificationChannel(),
+        isLiveBackend
+          ? getMatchingStatusApi(apiClient)
+              .then((st) => {
+                setMatchStatus(st);
+              })
+              .catch(() => undefined)
+          : Promise.resolve(),
       ]);
     } catch (err) {
       setErrorMessage(extractApiErrorMessage(err));
     } finally {
       setLoadingList(false);
     }
-  }, [refreshFindings, refreshInAppNotifications, refreshNotificationChannel]);
+  }, [
+    apiClient,
+    isLiveBackend,
+    refreshFindings,
+    refreshInAppNotifications,
+    refreshNotificationChannel,
+  ]);
+
+  const handleRunMatching = useCallback(async () => {
+    if (!isLiveBackend) return;
+    setIsRunningMatch(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const summary = await triggerVulnerabilityMatchingApi(apiClient, {});
+      setStatusMessage(formatMatchRunSummary(summary));
+      await Promise.all([
+        refreshFindings(),
+        getMatchingStatusApi(apiClient)
+          .then((st) => {
+            setMatchStatus(st);
+          })
+          .catch(() => undefined),
+      ]);
+    } catch (err) {
+      setErrorMessage(extractApiErrorMessage(err));
+    } finally {
+      setIsRunningMatch(false);
+    }
+  }, [apiClient, isLiveBackend, refreshFindings]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -146,6 +197,8 @@ export function FindingsSection() {
     return (
       <FindingDetailContainer
         findingId={selectedFindingId}
+        apiClient={apiClient}
+        isLiveBackend={isLiveBackend}
         user={user}
         users={users}
         teams={teams}
@@ -154,8 +207,11 @@ export function FindingsSection() {
         canCreateTicket={canCreateTicket}
         isSweeping={isSweeping}
         loadFindingDetail={loadFindingDetail}
+        refreshFindings={refreshFindings}
         listFindingTickets={listFindingTickets}
         transitionFinding={transitionFinding}
+        triggerFindingVerification={triggerFindingVerification}
+        simulateFindingVerificationOutcome={simulateFindingVerificationOutcome}
         assignFinding={assignFinding}
         createFindingTicket={createFindingTicket}
         addFindingComment={addFindingComment}
@@ -179,6 +235,9 @@ export function FindingsSection() {
         activeTab={activeTab}
         loadingList={loadingList}
         isAdmin={isAdmin}
+        canRunMatching={isLiveBackend && canShareFilter}
+        isRunningMatch={isRunningMatch}
+        matchStatus={matchStatus}
         unreadNotificationsCount={unreadNotificationsCount}
         findingsCount={findingsList.length}
         overdueCount={findingsOverdueCount}
@@ -186,7 +245,15 @@ export function FindingsSection() {
         approachingThresholdHours={slaPolicy.approaching_threshold_hours}
         unassignedTotal={unassignedTotal}
         pendingExceptionsTotal={pendingExceptionsTotal}
+        overdueOnly={overdueOnly}
+        isSweeping={isSweeping}
         onRefresh={() => void loadWorkspace()}
+        onRunMatching={() => void handleRunMatching()}
+        onToggleOverdueFilter={() => {
+          setActivePresetId(null);
+          setOverdueOnly((prev) => !prev);
+        }}
+        onRunSweep={() => void handleRunSweep()}
         onChangeTab={setActiveTab}
       />
 

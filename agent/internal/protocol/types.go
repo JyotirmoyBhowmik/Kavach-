@@ -2,8 +2,10 @@ package protocol
 
 const (
 	SchemaVersion = "1.0"
-	AgentVersion  = "1.0.0"
 )
+
+// AgentVersion is injected at release build time via -ldflags; defaults to 1.0.0 in dev builds.
+var AgentVersion = "1.0.0"
 
 // OSInfo matches backend OSInfo schema.
 type OSInfo struct {
@@ -161,17 +163,25 @@ type HeartbeatHealth struct {
 	CollectorErrors []CollectorErrorItem `json:"collector_errors"`
 }
 
+// HeartbeatUpdateStatus matches backend AgentHeartbeatUpdateStatus.
+type HeartbeatUpdateStatus struct {
+	State         string  `json:"state"`
+	TargetVersion *string `json:"target_version,omitempty"`
+	LastErrorCode *string `json:"last_error_code,omitempty"`
+}
+
 // HeartbeatRequest matches POST /agent/v1/heartbeat.
 type HeartbeatRequest struct {
-	SchemaVersion         string               `json:"schema_version"`
-	SentAt                string               `json:"sent_at"`
-	AgentVersion          string               `json:"agent_version"`
-	UptimeSeconds         int64                `json:"uptime_seconds"`
-	ConfigVersion         int                  `json:"config_version"`
-	LastInventorySequence int                  `json:"last_inventory_sequence"`
-	LastSnapshotSHA256    *string              `json:"last_snapshot_sha256,omitempty"`
-	ResourceUse           HeartbeatResourceUse `json:"resource_use"`
-	Health                HeartbeatHealth      `json:"health"`
+	SchemaVersion         string                 `json:"schema_version"`
+	SentAt                string                 `json:"sent_at"`
+	AgentVersion          string                 `json:"agent_version"`
+	UptimeSeconds         int64                  `json:"uptime_seconds"`
+	ConfigVersion         int                    `json:"config_version"`
+	LastInventorySequence int                    `json:"last_inventory_sequence"`
+	LastSnapshotSHA256    *string                `json:"last_snapshot_sha256,omitempty"`
+	UpdateStatus          *HeartbeatUpdateStatus `json:"update_status,omitempty"`
+	ResourceUse           HeartbeatResourceUse   `json:"resource_use"`
+	Health                HeartbeatHealth        `json:"health"`
 }
 
 // HeartbeatResponse matches POST /agent/v1/heartbeat response.
@@ -320,6 +330,45 @@ type SignedAgentConfigEnvelope struct {
 	KeyID         string       `json:"key_id"`
 	Signature     string       `json:"signature"`
 	Config        PolicyConfig `json:"config"`
+}
+
+// ReleaseArtifact describes a single signed downloadable artifact for a target OS/arch.
+type ReleaseArtifact struct {
+	OS              string  `json:"os"`
+	Arch            string  `json:"arch"`
+	PackageType     string  `json:"package_type"`
+	DownloadURL     string  `json:"download_url"`
+	SHA256          string  `json:"sha256"`
+	SizeBytes       int64   `json:"size_bytes"`
+	Signature       *string `json:"signature,omitempty"`
+	CosignBundleURL *string `json:"cosign_bundle_url,omitempty"`
+}
+
+// SignedReleaseManifest matches backend SignedAgentReleaseManifest.
+type SignedReleaseManifest struct {
+	SchemaVersion       string            `json:"schema_version"`
+	Version             string            `json:"version"`
+	Channel             string            `json:"channel"`
+	MinSupportedVersion *string           `json:"min_supported_version,omitempty"`
+	IssuedAt            string            `json:"issued_at"`
+	ExpiresAt           string            `json:"expires_at"`
+	Algorithm           string            `json:"algorithm"`
+	KeyID               string            `json:"key_id"`
+	Signature           string            `json:"signature"`
+	Artifacts           []ReleaseArtifact `json:"artifacts"`
+}
+
+// UpdateManifestPollResponse matches GET /agent/v1/update-manifest.
+type UpdateManifestPollResponse struct {
+	SchemaVersion       string                 `json:"schema_version"`
+	AgentID             string                 `json:"agent_id"`
+	CurrentVersion      string                 `json:"current_version"`
+	UpdateAvailable     bool                   `json:"update_available"`
+	UpdateRequired      bool                   `json:"update_required"`
+	MinSupportedVersion *string                `json:"min_supported_version,omitempty"`
+	Channel             string                 `json:"channel"`
+	RolloutCohortBucket int                    `json:"rollout_cohort_bucket"`
+	Manifest            *SignedReleaseManifest `json:"manifest,omitempty"`
 }
 
 // ProblemDetails matches RFC 9457 error envelope returned by the Kavach API.

@@ -1,7 +1,9 @@
 import type { FormEvent } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import type { KavachApiClient } from '../api/client';
 import { FINDING_STATUS_LABELS } from '../lib/findingDomain';
 import { formatSourceDisplayName } from '../lib/identityDomain';
+import { formatConfidenceLabel } from '../lib/matchingDomain';
 import type {
   ExceptionType,
   FindingDetail,
@@ -14,6 +16,7 @@ import type {
   UserSummary,
 } from '../types/api';
 import { FindingCollaborationPanel } from './FindingCollaborationPanel';
+import { FindingMatchAndVexPanel } from './FindingMatchAndVexPanel';
 import { FindingStatusAndAssignCards } from './FindingStatusAndAssignCards';
 
 const SEVERITY_TEXT_STYLES: Record<Severity, string> = {
@@ -80,6 +83,9 @@ function formatSlaCountdown(
 
 interface FindingDetailViewProps {
   detail: FindingDetail;
+  apiClient: KavachApiClient;
+  isLiveBackend: boolean;
+  canManageVex: boolean;
   user: UserSummary | null;
   users: readonly UserSummary[];
   teams: readonly TeamRecord[];
@@ -102,10 +108,14 @@ interface FindingDetailViewProps {
     expires_at: string;
   }) => Promise<void>;
   onDecideException: (exceptionId: string, approve: boolean, note: string | null) => Promise<void>;
+  onVexChanged: () => Promise<void>;
 }
 
 export function FindingDetailView({
   detail,
+  apiClient,
+  isLiveBackend,
+  canManageVex,
   user,
   users,
   teams,
@@ -124,6 +134,7 @@ export function FindingDetailView({
   onDownloadAttachment,
   onRequestException,
   onDecideException,
+  onVexChanged,
 }: FindingDetailViewProps) {
   const linkedTickets = findingTickets.filter((t) => t.finding_id === detail.id);
 
@@ -156,6 +167,26 @@ export function FindingDetailView({
                   <span className="font-mono tabular-nums text-amber-700">
                     Reopened {detail.reopened_count}×
                   </span>
+                </>
+              )}
+              {detail.match_confidence && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className={
+                      detail.match_confidence === 'low'
+                        ? 'font-medium text-red-700'
+                        : 'text-slate-700'
+                    }
+                  >
+                    {formatConfidenceLabel(detail.match_confidence)}
+                  </span>
+                </>
+              )}
+              {detail.vex_suppression_id && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-medium text-emerald-700">VEX suppressed</span>
                 </>
               )}
             </div>
@@ -291,6 +322,14 @@ export function FindingDetailView({
           )}
         </section>
       </div>
+
+      <FindingMatchAndVexPanel
+        detail={detail}
+        apiClient={apiClient}
+        canManageVex={canManageVex}
+        isLiveBackend={isLiveBackend}
+        onVexChanged={onVexChanged}
+      />
 
       <FindingCollaborationPanel
         detail={detail}

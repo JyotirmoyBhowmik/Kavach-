@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -16,16 +17,27 @@ from app.models.connector import (
     FindingSource,
     FindingSourceState,
 )
+from app.models.remediation import FindingActivity, FindingVerification, TenantSlaPolicy
 from app.models.scan import Finding, FindingStatus, Scan, Vulnerability
 from app.repositories.base import TenantScopedRepository
 from app.repositories.enrichment_repository import EnrichmentRepository
 from app.repositories.identity_repository import IdentityRepository
+from app.services.finding_workflow import (
+    DEFAULT_SEVERITY_SLA_POLICY,
+    SeveritySlaPolicy,
+    compute_severity_sla_due,
+)
 from app.services.identity_engine import (
     IncomingAssetProfile,
     SourceObservation,
     evaluate_asset_match,
     extract_canonical_cve,
     reconcile_finding_sources,
+)
+from app.services.remediation_loop import (
+    VerificationMethod,
+    VerificationStatus,
+    evaluate_verification_outcome,
 )
 
 
@@ -504,10 +516,11 @@ class ScanRepository(TenantScopedRepository):
             )
             for srow in all_sources
         ]
+        prev_status = finding.status
         reconciled = reconcile_finding_sources(
             snapshots,
             source_priority=source_priority,
-            previous_status=finding.status,
+            previous_status=prev_status,
         )
         finding.status = reconciled.status
         finding.severity = reconciled.severity
@@ -520,6 +533,98 @@ class ScanRepository(TenantScopedRepository):
         finding.last_seen_at = reconciled.last_seen_at
         finding.reopened_count += reconciled.reopened_increment
         finding.updated_at = datetime.now(UTC)
+
+        is_regression = (
+            prev_status in (FindingStatus.FIXED.value, FindingStatus.VERIFIED.value)
+            and finding.status == FindingStatus.REOPENED.value
+        )
+        if is_regression:
+            vuln = (
+                await self._session.execute(
+                    self._scoped_select(Vulnerability, tid).where(
+                        Vulnerability.id == finding.vulnerability_id
+                    )
+                )
+            ).scalar_one_or_none()
+            asset = (
+                await self._session.execute(
+                    self._scoped_select(Asset, tid).where(Asset.id == finding.asset_id)
+                )
+            ).scalar_one_or_none()
+            sla_row = (
+                await self._session.execute(self._scoped_select(TenantSlaPolicy, tid))
+            ).scalar_one_or_none()
+            sla_policy = (
+                SeveritySlaPolicy(
+                    critical_days=int(sla_row.critical_days),
+                    high_days=int(sla_row.high_days),
+                    medium_days=int(sla_row.medium_days),
+                    low_days=int(sla_row.low_days),
+                    info_days=int(sla_row.info_days),
+                    approaching_threshold_hours=int(sla_row.approaching_threshold_hours),
+                    kev_sla_override=bool(sla_row.kev_sla_override),
+                )
+                if sla_row is not None
+                else DEFAULT_SEVERITY_SLA_POLICY
+            )
+            eval_res = evaluate_verification_outcome(
+                current_finding_status=prev_status,
+                detected_in_observation=True,
+                method=VerificationMethod.AGENTLESS_RESCAN.value
+                if source in ("nmap", "nuclei", "trivy")
+                else VerificationMethod.NEXT_SCAN.value,
+                cve_or_id=(vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id),
+                asset_name=asset.name if asset else str(finding.asset_id),
+                evidence_details={
+                    "scanner": source,
+                    "source_finding_id": source_finding_id,
+                    "scan_id": str(finding.last_scan_id) if finding.last_scan_id else None,
+                },
+                observed_at=seen_at,
+            )
+            finding.verified_at = None
+            finding.verified_by_user_id = None
+            finding.sla_approaching_notified_at = None
+            finding.sla_breached_notified_at = None
+            finding.verification_status = VerificationStatus.REGRESSED.value
+            finding.verification_completed_at = seen_at
+            finding.verification_evidence = dict(eval_res.evidence)
+            finding.sla_due = compute_severity_sla_due(
+                severity=finding.severity,
+                first_seen_at=seen_at,
+                status=finding.status,
+                is_kev=bool(vuln.is_kev) if vuln else False,
+                kev_due_date=vuln.kev_due_date if vuln else None,
+                policy=sla_policy,
+            )
+            open_verifs = (
+                await self._session.execute(
+                    select(FindingVerification).where(
+                        FindingVerification.tenant_id == tid,
+                        FindingVerification.finding_id == finding.id,
+                        FindingVerification.status.in_(["scheduled", "verifying"]),
+                    )
+                )
+            ).scalars().all()
+            for v in open_verifs:
+                v.status = VerificationStatus.REGRESSED.value
+                v.completed_at = seen_at
+                v.evidence = dict(eval_res.evidence)
+                v.updated_at = seen_at
+                self._session.add(v)
+            self._session.add(
+                FindingActivity(
+                    tenant_id=tid,
+                    finding_id=finding.id,
+                    actor_email=f"scanner+{source}@system.kavach",
+                    event_type="regression_reopened",
+                    from_status=prev_status,
+                    to_status=FindingStatus.REOPENED.value,
+                    summary=eval_res.summary,
+                    details=eval_res.evidence,
+                )
+            )
+
         self._session.add(finding)
         await self._session.flush()
 
@@ -604,6 +709,199 @@ class ScanRepository(TenantScopedRepository):
             marked_count += 1
         await self._session.flush()
         return marked_count
+
+    async def resolve_targeted_asset_ids(
+        self,
+        *,
+        tenant_id: UUID,
+        cidrs: list[str] | tuple[str, ...] = (),
+        hostnames: list[str] | tuple[str, ...] = (),
+    ) -> set[UUID]:
+        tid = self._require_tenant_id(tenant_id)
+        networks = []
+        for raw in cidrs:
+            text = (raw or "").strip()
+            if not text:
+                continue
+            try:
+                networks.append(ipaddress.ip_network(text, strict=False))
+            except ValueError:
+                continue
+        norm_hosts = {h.strip().lower().rstrip(".") for h in hostnames if h and h.strip()}
+        if not networks and not norm_hosts:
+            return set()
+
+        stmt = self._scoped_select(Asset, tid).where(
+            Asset.deleted_at.is_(None),
+            Asset.merged_into_asset_id.is_(None),
+        )
+        assets = list((await self._session.execute(stmt)).scalars().all())
+        matched: set[UUID] = set()
+        for asset in assets:
+            if asset.ip and networks:
+                try:
+                    ip_obj = ipaddress.ip_address(asset.ip.strip())
+                    if any(ip_obj in net for net in networks):
+                        matched.add(asset.id)
+                        continue
+                except ValueError:
+                    pass
+            if norm_hosts:
+                candidates = {
+                    (asset.hostname or "").strip().lower().rstrip("."),
+                    (asset.name or "").strip().lower().rstrip("."),
+                }
+                if candidates & norm_hosts:
+                    matched.add(asset.id)
+        return matched
+
+    async def reconcile_fixed_findings_after_scan(
+        self,
+        *,
+        tenant_id: UUID,
+        asset_ids: set[UUID],
+        scanner: str,
+        seen_finding_ids: set[UUID],
+        scan_id: UUID,
+        verification_job_id: UUID | None = None,
+        now: datetime | None = None,
+    ) -> int:
+        """Auto-verify fixed findings on covered assets when they are absent from a fresh scan."""
+        tid = self._require_tenant_id(tenant_id)
+        if not asset_ids:
+            return 0
+        ts = now or datetime.now(UTC)
+
+        filters: list[Any] = [
+            Finding.tenant_id == tid,
+            Finding.asset_id.in_(asset_ids),
+            Finding.status == FindingStatus.FIXED.value,
+        ]
+        if seen_finding_ids:
+            filters.append(Finding.id.notin_(seen_finding_ids))
+
+        candidates = list((await self._session.execute(select(Finding).where(*filters))).scalars().all())
+        verified_count = 0
+        for finding in candidates:
+            sources = list(
+                (
+                    await self._session.execute(
+                        self._scoped_select(FindingSource, tid).where(
+                            FindingSource.finding_id == finding.id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            scanner_matches = (
+                finding.scanner == scanner
+                or any(fs.source == scanner for fs in sources)
+                or (
+                    verification_job_id is not None
+                    and finding.verification_scan_job_id == verification_job_id
+                )
+            )
+            if not scanner_matches:
+                continue
+
+            for fs in sources:
+                if fs.source == scanner and fs.state in (
+                    FindingSourceState.OPEN.value,
+                    FindingSourceState.REOPENED.value,
+                ):
+                    fs.state = FindingSourceState.FIXED.value
+                    fs.verified_fix_at = ts
+                    fs.last_seen = ts
+                    fs.updated_at = ts
+                    self._session.add(fs)
+
+            other_active = [
+                fs.source
+                for fs in sources
+                if fs.source != scanner
+                and fs.state in (FindingSourceState.OPEN.value, FindingSourceState.REOPENED.value)
+            ]
+            vuln = (
+                await self._session.execute(
+                    self._scoped_select(Vulnerability, tid).where(
+                        Vulnerability.id == finding.vulnerability_id
+                    )
+                )
+            ).scalar_one_or_none()
+            asset = (
+                await self._session.execute(
+                    self._scoped_select(Asset, tid).where(Asset.id == finding.asset_id)
+                )
+            ).scalar_one_or_none()
+
+            method_used = (
+                VerificationMethod.AGENTLESS_RESCAN.value
+                if verification_job_id is not None
+                else (finding.verification_method or VerificationMethod.NEXT_SCAN.value)
+            )
+            eval_res = evaluate_verification_outcome(
+                current_finding_status=finding.status,
+                detected_in_observation=False,
+                other_active_sources=other_active,
+                method=method_used,
+                cve_or_id=(vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id),
+                asset_name=asset.name if asset else str(finding.asset_id),
+                evidence_details={
+                    "scanner": scanner,
+                    "scan_id": str(scan_id),
+                    "scan_job_id": str(verification_job_id) if verification_job_id else None,
+                    "asset_id": str(finding.asset_id),
+                },
+                observed_at=ts,
+            )
+            if eval_res.outcome != "verified":
+                continue
+
+            prev_status = finding.status
+            finding.status = FindingStatus.VERIFIED.value
+            finding.verified_at = ts
+            finding.sla_due = None
+            finding.last_scan_id = scan_id
+            finding.verification_status = VerificationStatus.VERIFIED.value
+            finding.verification_method = method_used
+            finding.verification_completed_at = ts
+            finding.verification_evidence = dict(eval_res.evidence)
+            finding.updated_at = ts
+            self._session.add(finding)
+
+            open_verifs = (
+                await self._session.execute(
+                    select(FindingVerification).where(
+                        FindingVerification.tenant_id == tid,
+                        FindingVerification.finding_id == finding.id,
+                        FindingVerification.status.in_(["scheduled", "verifying"]),
+                    )
+                )
+            ).scalars().all()
+            for v in open_verifs:
+                v.status = VerificationStatus.VERIFIED.value
+                v.completed_at = ts
+                v.evidence = dict(eval_res.evidence)
+                v.updated_at = ts
+                self._session.add(v)
+
+            self._session.add(
+                FindingActivity(
+                    tenant_id=tid,
+                    finding_id=finding.id,
+                    actor_email=f"scanner+{scanner}@system.kavach",
+                    event_type="verification_passed",
+                    from_status=prev_status,
+                    to_status=FindingStatus.VERIFIED.value,
+                    summary=eval_res.summary,
+                    details=eval_res.evidence,
+                )
+            )
+            verified_count += 1
+
+        await self._session.flush()
+        return verified_count
 
     async def list_findings_for_scan(
         self,

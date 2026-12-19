@@ -231,6 +231,8 @@ export function useNotificationActions(args: NotificationHookArgs) {
             : e,
         ),
       );
+      const reopenActivities: FindingActivity[] = [];
+      const reopenNotifications: InAppNotification[] = [];
       setDemoWorkflowOverrides((prev) => {
         const next = { ...prev };
         for (const ex of expiredMatches) {
@@ -243,14 +245,55 @@ export function useNotificationActions(args: NotificationHookArgs) {
               assigned_to_group_id: cur.assigned_to_group_id,
               assigned_at: cur.assigned_at,
               fixed_at: cur.fixed_at,
-              verified_at: cur.verified_at,
+              verified_at: null,
               reopened_count: cur.reopened_count + 1,
+              reopened_at: now,
+              verification_status: 'none',
             };
+            reopenActivities.push({
+              id: `act-exp-${ex.id}-${Date.now().toString(36)}`,
+              tenant_id: user.organization_id,
+              finding_id: ex.finding_id,
+              actor_user_id: null,
+              actor_email: 'system@kavach.local',
+              event_type: 'exception_expired_reopened',
+              from_status: cur.status,
+              to_status: 'reopened',
+              summary: `Exception ${ex.exception_type} expired (${ex.expires_at.slice(0, 10)}); automatically reopened.`,
+              details: {
+                evidence: {
+                  exception_id: ex.id,
+                  exception_type: ex.exception_type,
+                  expires_at: ex.expires_at,
+                  expired_reopened_at: now,
+                  previous_status: cur.status,
+                },
+              },
+              created_at: now,
+            });
+            reopenNotifications.push({
+              id: `notif-exp-${ex.id}-${Date.now().toString(36)}`,
+              tenant_id: user.organization_id,
+              user_id: cur.assigned_to_user_id,
+              finding_id: cur.id,
+              event_type: 'exception_expired',
+              title: `Exception expired: ${cur.cve_id ?? cur.external_id}`,
+              body: `${cur.title} on ${cur.asset_name} automatically reopened after exception expiry.`,
+              severity: cur.severity,
+              details: { exception_id: ex.id, asset_name: cur.asset_name },
+              read_at: null,
+              created_at: now,
+            });
           }
         }
         return next;
       });
-      setDemoFindingActivities((prev) => prev);
+      if (reopenActivities.length > 0) {
+        setDemoFindingActivities((prev) => [...reopenActivities, ...prev]);
+      }
+      if (reopenNotifications.length > 0) {
+        setInAppNotifications((prev) => [...reopenNotifications, ...prev]);
+      }
     }
     appendAudit({
       organization_id: user.organization_id,

@@ -46,6 +46,26 @@ class SlaComplianceResponse(BaseModel):
     generated_at: datetime
 
 
+class ReopenRateResponse(BaseModel):
+    ever_resolved_count: int = Field(ge=0)
+    reopened_findings_count: int = Field(ge=0)
+    total_reopened_events: int = Field(ge=0)
+    reopen_rate_pct: float = Field(ge=0.0, le=100.0)
+    cache_hit: bool = False
+    generated_at: datetime
+
+
+class AgentCoverageResponse(BaseModel):
+    total_assets: int = Field(ge=0)
+    assets_with_agent: int = Field(ge=0)
+    assets_without_agent: int = Field(ge=0)
+    active_agents: int = Field(ge=0)
+    offline_agents: int = Field(ge=0)
+    coverage_pct: float = Field(ge=0.0, le=100.0)
+    cache_hit: bool = False
+    generated_at: datetime
+
+
 class RiskyAssetItem(BaseModel):
     asset_id: UUID
     asset_name: str
@@ -185,6 +205,8 @@ class DashboardMetricsResponse(BaseModel):
     findings_by_group: list[GroupFindingsItem]
     coverage_by_source: SourceCoverageResponse
     connector_health: ConnectorHealthResponse
+    reopen_metrics: ReopenRateResponse
+    agent_coverage: AgentCoverageResponse
 
 
 class ReportExportCreateRequest(BaseModel):

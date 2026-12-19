@@ -125,3 +125,14 @@ msiexec /x kavach-agent-1.0.0-amd64.msi /qn
      msiexec /x kavach-agent-1.0.0-amd64.msi /qn /l*v C:\Temp\kavach-uninstall.log
      sc.exe query KavachAgent   # expect 1060: specified service does not exist
      ```
+
+---
+
+## Releases, Code Signing & Auto-Update
+
+See [`docs/RELEASE-AND-SIGNING.md`](docs/RELEASE-AND-SIGNING.md) for:
+
+- Reproducible GoReleaser v2 builds (`.deb`, `.rpm`, `.msi`, `.tar.gz`, `.zip`, SPDX SBOM, SHA-256 `checksums.txt`, Cosign blobs).
+- Obtaining and configuring a Windows OV/EV code-signing certificate (Azure Trusted Signing, DigiCert KeyLocker, or enterprise PKI).
+- Offline Ed25519 manifest signing, staged rollouts by percentage and group, `min_supported_version`, atomic A/B binary swap, and automatic health-check rollback.
+- Verifiable one-line installers (`agent/scripts/install.sh` and `agent/scripts/install.ps1`).

@@ -8,9 +8,20 @@ from uuid import UUID
 from sqlalchemy import and_, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.agent import Agent, AgentStatus
+from app.models.agentless import (
+    PlatformScanControl,
+    ScanJob,
+    ScanJobStatus,
+    ScanScope,
+    ScanScopeStatus,
+    TenantScanControl,
+)
 from app.models.asset import Asset
+from app.models.collector import Collector, CollectorStatus
 from app.models.connector import FindingSource
 from app.models.iam import Group, GroupMembership, RoleModel, User
+from app.models.matching import MatchJobStatus, MatchTriggerType, VulnerabilityMatchJob
 from app.models.remediation import (
     ExceptionStatus,
     FindingActivity,
@@ -18,6 +29,7 @@ from app.models.remediation import (
     FindingComment,
     FindingException,
     FindingSavedFilter,
+    FindingVerification,
     InAppNotification,
     NotificationDeliveryLog,
     TenantNotificationChannel,
@@ -25,6 +37,9 @@ from app.models.remediation import (
 )
 from app.models.scan import Finding, Vulnerability
 from app.repositories.base import TenantScopedRepository
+from app.services.agentless.authorization import ScopePolicySpec, TargetsSpec, authorize_scan_request
+from app.services.agentless.signer import build_signed_scan_job_envelope
+from app.services.remediation_loop import AgentCandidate, ScanScopeCandidate
 from app.services.risk_scoring import CLOSED_SLA_STATUSES
 
 
@@ -380,6 +395,9 @@ class FindingRepository(TenantScopedRepository):
         attachments = await self.list_attachments(tenant_id=tid, finding_id=finding.id)
         exceptions = await self.list_exceptions(tenant_id=tid, finding_id=finding.id)
         activities = await self.list_activities(tenant_id=tid, finding_id=finding.id)
+        verifications = await self.list_verifications_for_finding(
+            tenant_id=tid, finding_id=finding.id
+        )
 
         return {
             "finding": finding,
@@ -396,6 +414,7 @@ class FindingRepository(TenantScopedRepository):
             "attachments": attachments,
             "exceptions": exceptions,
             "activities": activities,
+            "verifications": verifications,
         }
 
     async def save_finding(self, finding: Finding) -> Finding:
@@ -457,6 +476,333 @@ class FindingRepository(TenantScopedRepository):
         self._session.add(activity)
         await self._session.flush()
         return activity
+
+    async def list_verifications_for_finding(
+        self, *, tenant_id: UUID, finding_id: UUID
+    ) -> list[FindingVerification]:
+        stmt = (
+            self._scoped_select(FindingVerification, tenant_id)
+            .where(FindingVerification.finding_id == finding_id)
+            .order_by(desc(FindingVerification.scheduled_at), desc(FindingVerification.created_at))
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def create_verification(
+        self, row: FindingVerification
+    ) -> FindingVerification:
+        self._session.add(row)
+        await self._session.flush()
+        return row
+
+    async def complete_open_verifications_for_finding(
+        self,
+        *,
+        tenant_id: UUID,
+        finding_id: UUID,
+        status: str,
+        completed_at: datetime,
+        evidence: dict[str, Any] | None = None,
+    ) -> int:
+        tid = self._require_tenant_id(tenant_id)
+        stmt = self._scoped_select(FindingVerification, tid).where(
+            FindingVerification.finding_id == finding_id,
+            FindingVerification.status.in_(["scheduled", "verifying"]),
+        )
+        rows = list((await self._session.execute(stmt)).scalars().all())
+        for row in rows:
+            row.status = status
+            row.completed_at = completed_at
+            if evidence:
+                merged = dict(row.evidence or {})
+                merged.update(evidence)
+                row.evidence = merged
+            row.updated_at = completed_at
+            self._session.add(row)
+        if rows:
+            await self._session.flush()
+        return len(rows)
+
+    async def list_agent_candidates_for_asset(
+        self, *, tenant_id: UUID, asset_id: UUID
+    ) -> list[AgentCandidate]:
+        tid = self._require_tenant_id(tenant_id)
+        stmt = self._scoped_select(Agent, tid).where(
+            Agent.asset_id == asset_id,
+            Agent.status.in_([AgentStatus.ACTIVE.value, AgentStatus.OFFLINE.value]),
+        )
+        rows = list((await self._session.execute(stmt)).scalars().all())
+        return [
+            AgentCandidate(
+                agent_id=str(a.id),
+                asset_id=str(a.asset_id),
+                status=str(a.status),
+                hostname=a.hostname,
+                version=a.version,
+            )
+            for a in rows
+            if a.asset_id is not None
+        ]
+
+    async def list_approved_scope_candidates(
+        self, *, tenant_id: UUID
+    ) -> list[ScanScopeCandidate]:
+        tid = self._require_tenant_id(tenant_id)
+        scopes = list(
+            (
+                await self._session.execute(
+                    self._scoped_select(ScanScope, tid).where(
+                        ScanScope.status == ScanScopeStatus.APPROVED.value
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not scopes:
+            return []
+        collectors = list(
+            (
+                await self._session.execute(
+                    self._scoped_select(Collector, tid).where(
+                        Collector.status == CollectorStatus.ACTIVE.value
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not collectors:
+            return []
+        candidates: list[ScanScopeCandidate] = []
+        for scope in scopes:
+            matching_collector = next(
+                (c for c in collectors if c.owner_group_id == scope.owner_group_id),
+                collectors[0],
+            )
+            candidates.append(
+                ScanScopeCandidate(
+                    scope_id=str(scope.id),
+                    collector_id=str(matching_collector.id),
+                    collector_status=str(matching_collector.status),
+                    owner_group_id=str(scope.owner_group_id),
+                    name=scope.name,
+                    status=str(scope.status),
+                    cidrs=tuple(scope.cidrs or ()),
+                    allowlist_cidrs=tuple(scope.allowlist_cidrs or ()),
+                    denylist_cidrs=tuple(scope.denylist_cidrs or ()),
+                    hostnames=tuple(scope.hostnames or ()),
+                    allowlist_hostnames=tuple(scope.allowlist_hostnames or ()),
+                    denylist_hostnames=tuple(scope.denylist_hostnames or ()),
+                    allowed_engines=tuple(scope.allowed_engines or ()),
+                    max_rate_limit_rps=int(scope.max_rate_limit_rps or 20),
+                    max_concurrency=int(scope.max_concurrency or 5),
+                )
+            )
+        return candidates
+
+    async def mark_asset_pending_rematch(self, *, tenant_id: UUID, asset_id: UUID) -> None:
+        tid = self._require_tenant_id(tenant_id)
+        now = datetime.now(UTC)
+        job = (
+            await self._session.execute(self._scoped_select(VulnerabilityMatchJob, tid))
+        ).scalar_one_or_none()
+        aid_str = str(asset_id)
+        if job is None:
+            job = VulnerabilityMatchJob(
+                tenant_id=tid,
+                status=MatchJobStatus.PENDING.value,
+                trigger_type=MatchTriggerType.MANUAL.value,
+                pending_rematch=False,
+                pending_asset_ids=[aid_str],
+                summary={},
+            )
+        else:
+            pending = list(job.pending_asset_ids or [])
+            if aid_str not in pending:
+                pending.append(aid_str)
+                job.pending_asset_ids = pending
+            if job.status in (
+                MatchJobStatus.IDLE.value,
+                MatchJobStatus.COMPLETED.value,
+                MatchJobStatus.FAILED.value,
+            ):
+                job.status = MatchJobStatus.PENDING.value
+            job.updated_at = now
+        self._session.add(job)
+        await self._session.flush()
+
+    async def schedule_targeted_scan_job(
+        self,
+        *,
+        tenant_id: UUID,
+        scope_id: UUID,
+        collector_id: UUID,
+        engine: str,
+        targets: dict[str, list[str]],
+        rate_limit_rps: int,
+        concurrency: int,
+        requested_by_user_id: UUID | None,
+        requested_by_email: str | None,
+        finding_id: UUID,
+        signing_master_key: str,
+        now: datetime,
+    ) -> UUID | None:
+        import hashlib
+        import hmac
+        import secrets
+        from datetime import timedelta
+        from uuid import uuid4
+
+        tid = self._require_tenant_id(tenant_id)
+        platform_ctrl = (
+            await self._session.execute(
+                select(PlatformScanControl).where(PlatformScanControl.control_key == "global")
+            )
+        ).scalar_one_or_none()
+        if platform_ctrl and platform_ctrl.global_kill_switch:
+            return None
+
+        tenant_ctrl = (
+            await self._session.execute(self._scoped_select(TenantScanControl, tid))
+        ).scalar_one_or_none()
+        if tenant_ctrl and tenant_ctrl.kill_switch_active:
+            return None
+
+        scope = (
+            await self._session.execute(
+                self._scoped_select(ScanScope, tid).where(ScanScope.id == scope_id)
+            )
+        ).scalar_one_or_none()
+        collector = (
+            await self._session.execute(
+                self._scoped_select(Collector, tid).where(Collector.id == collector_id)
+            )
+        ).scalar_one_or_none()
+        if (
+            scope is None
+            or scope.status != ScanScopeStatus.APPROVED.value
+            or collector is None
+            or collector.status != CollectorStatus.ACTIVE.value
+        ):
+            return None
+
+        spec = ScopePolicySpec(
+            scope_id=str(scope.id),
+            status=scope.status,
+            cidrs=tuple(scope.cidrs or ()),
+            hostnames=tuple(scope.hostnames or ()),
+            container_images=tuple(scope.container_images or ()),
+            filesystem_paths=tuple(scope.filesystem_paths or ()),
+            allowlist_cidrs=tuple(scope.allowlist_cidrs or ()),
+            denylist_cidrs=tuple(scope.denylist_cidrs or ()),
+            allowlist_hostnames=tuple(scope.allowlist_hostnames or ()),
+            denylist_hostnames=tuple(scope.denylist_hostnames or ()),
+            allow_public_targets=bool(scope.allow_public_targets),
+            public_ownership_attestation=scope.public_ownership_attestation,
+            allowed_engines=tuple(scope.allowed_engines or ()),
+            allow_intrusive_nuclei=bool(scope.allow_intrusive_nuclei),
+            max_rate_limit_rps=int(scope.max_rate_limit_rps),
+            max_concurrency=int(scope.max_concurrency),
+            scan_window=dict(scope.scan_window or {}),
+            authorization_statement=scope.authorization_statement,
+        )
+        decision = authorize_scan_request(
+            scope=spec,
+            engine=engine,
+            targets=TargetsSpec(
+                cidrs=tuple(targets.get("cidrs", ())),
+                hostnames=tuple(targets.get("hostnames", ())),
+            ),
+            requested_rate_limit_rps=rate_limit_rps,
+            requested_concurrency=concurrency,
+            allow_intrusive=False,
+            global_kill_switch=False,
+            tenant_kill_switch=bool(tenant_ctrl.kill_switch_active) if tenant_ctrl else False,
+            tenant_denylist_cidrs=tuple(tenant_ctrl.default_denylist_cidrs or ()) if tenant_ctrl else (),
+            tenant_denylist_hostnames=tuple(tenant_ctrl.default_denylist_hostnames or ()) if tenant_ctrl else (),
+            now_utc=now,
+            enforce_window=True,
+        )
+        if not decision.allowed:
+            return None
+
+        job_id = uuid4()
+        job_nonce = f"verify_{secrets.token_urlsafe(24)}"
+        expires_at = now + timedelta(hours=2)
+        norm_targets = {
+            "cidrs": list(decision.normalized_targets.cidrs),
+            "hostnames": list(decision.normalized_targets.hostnames),
+            "container_images": list(decision.normalized_targets.container_images),
+            "filesystem_paths": list(decision.normalized_targets.filesystem_paths),
+        }
+        options = {"verification_finding_id": str(finding_id), "mode": "targeted_verification"}
+        config_key = hmac.new(
+            signing_master_key.encode("utf-8"),
+            f"kavach-collector-config-v1:{tid}:{collector.id}".encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        scope_snapshot = {
+            "scope_id": str(scope.id),
+            "status": scope.status,
+            "cidrs": list(scope.cidrs or ()),
+            "hostnames": list(scope.hostnames or ()),
+            "allowlist_cidrs": list(scope.allowlist_cidrs or ()),
+            "denylist_cidrs": list(
+                set(scope.denylist_cidrs or [])
+                | set(tenant_ctrl.default_denylist_cidrs or [] if tenant_ctrl else [])
+            ),
+            "allowlist_hostnames": list(scope.allowlist_hostnames or ()),
+            "denylist_hostnames": list(
+                set(scope.denylist_hostnames or [])
+                | set(tenant_ctrl.default_denylist_hostnames or [] if tenant_ctrl else [])
+            ),
+            "allow_public_targets": bool(scope.allow_public_targets),
+            "allowed_engines": list(scope.allowed_engines or ()),
+            "allow_intrusive_nuclei": False,
+            "max_rate_limit_rps": int(scope.max_rate_limit_rps),
+            "max_concurrency": int(scope.max_concurrency),
+            "scan_window": dict(scope.scan_window or {}),
+        }
+        signed_envelope = build_signed_scan_job_envelope(
+            config_verification_key=config_key,
+            job_id=str(job_id),
+            tenant_id=str(tid),
+            collector_id=str(collector.id),
+            scope_id=str(scope.id),
+            engine=engine,
+            targets=norm_targets,
+            options=options,
+            allow_intrusive=False,
+            rate_limit_rps=decision.effective_rate_limit_rps,
+            concurrency=decision.effective_concurrency,
+            scope_policy=scope_snapshot,
+            job_nonce=job_nonce,
+            issued_at=now,
+            expires_at=expires_at,
+        )
+        job = ScanJob(
+            id=job_id,
+            tenant_id=tid,
+            scope_id=scope.id,
+            collector_id=collector.id,
+            schedule_id=None,
+            engine=engine,
+            targets=norm_targets,
+            options=options,
+            allow_intrusive=False,
+            rate_limit_rps=decision.effective_rate_limit_rps,
+            concurrency=decision.effective_concurrency,
+            status=ScanJobStatus.QUEUED.value,
+            job_nonce=job_nonce,
+            issued_at=now,
+            expires_at=expires_at,
+            signed_envelope=signed_envelope,
+            requested_by_user_id=requested_by_user_id,
+            requested_by_email=requested_by_email,
+        )
+        self._session.add(job)
+        await self._session.flush()
+        return job.id
 
     async def list_exceptions(
         self, *, tenant_id: UUID, finding_id: UUID

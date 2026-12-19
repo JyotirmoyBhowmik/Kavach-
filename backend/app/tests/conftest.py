@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import ipaddress
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from dataclasses import dataclass, field, make_dataclass
+from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -56,6 +58,7 @@ from app.api.webhooks import (
 )
 from app.api.health import get_health_service
 from app.api.iam import get_iam_service
+from app.api.assessments import get_assessment_service
 from app.api.notifications import get_notification_service
 from app.api.reporting import get_reporting_service
 from app.api.scans import get_scan_service
@@ -109,11 +112,13 @@ from app.models.remediation import (
     FindingComment,
     FindingException,
     FindingSavedFilter,
+    FindingVerification,
     InAppNotification,
     NotificationDeliveryLog,
     TenantNotificationChannel,
     TenantSlaPolicy,
 )
+from app.models.assessment import AssessmentReportExport, VulnerabilityAssessment
 from app.models.reporting import ReportExport
 from app.models.scan import EnrichmentFeed, EnrichmentSyncStatus, FindingStatus
 from app.repositories.enrichment_repository import (
@@ -149,6 +154,7 @@ from app.services.jobs import JobDispatchResult, ScanJobRunner
 from app.services.notification_service import NotificationService
 from app.services.dashboard_metrics import (
     DashboardMetricSnapshotInput,
+    MetricAgentRecord,
     MetricAssetRecord,
     MetricCollectorRecord,
     MetricConnectorRecord,
@@ -158,6 +164,21 @@ from app.services.dashboard_metrics import (
 )
 from app.services.oidc_pkce_service import OidcPkceService
 from app.services.outbound_webhook_service import OutboundWebhookService
+from app.services.assessment_service import AssessmentService
+from app.services.assessments.engine import (
+    AssessmentAssetInput,
+    AssessmentConfigResultInput,
+    AssessmentFindingInput,
+    AssessmentInventoryInput,
+    AssessmentKbFeedInput,
+)
+from app.services.remediation_loop import (
+    AgentCandidate,
+    ScanScopeCandidate,
+    VerificationMethod,
+    VerificationStatus,
+    evaluate_verification_outcome,
+)
 from app.services.remediation_notifications import NotificationDispatcher
 from app.services.reporting_service import ReportingService
 from app.services.risk_scoring import (
@@ -612,6 +633,15 @@ class FakeFinding:
     verified_by_user_id: UUID | None = None
     sla_approaching_notified_at: datetime | None = None
     sla_breached_notified_at: datetime | None = None
+    match_confidence: str | None = None
+    match_explanation: str | None = None
+    match_evidence: dict[str, Any] | None = None
+    verification_status: str = "none"
+    verification_method: str | None = None
+    verification_scheduled_at: datetime | None = None
+    verification_completed_at: datetime | None = None
+    verification_scan_job_id: UUID | None = None
+    verification_evidence: dict[str, Any] = field(default_factory=dict)
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -659,8 +689,13 @@ class InMemoryStore:
         self.finding_attachments: dict[UUID, FindingAttachment] = {}
         self.finding_activities: dict[UUID, FindingActivity] = {}
         self.finding_exceptions: dict[UUID, FindingException] = {}
+        self.finding_verifications: dict[UUID, FindingVerification] = {}
         self.tenant_sla_policies: dict[UUID, TenantSlaPolicy] = {}
         self.finding_saved_filters: dict[UUID, FindingSavedFilter] = {}
+        self.scan_scopes: dict[UUID, Any] = {}
+        self.scan_jobs: dict[UUID, Any] = {}
+        self.platform_scan_control: Any = None
+        self.tenant_scan_controls: dict[UUID, Any] = {}
         self.in_app_notifications: dict[UUID, InAppNotification] = {}
         self.tenant_notification_channels: dict[UUID, TenantNotificationChannel] = {}
         self.notification_delivery_logs: dict[UUID, NotificationDeliveryLog] = {}
@@ -686,6 +721,12 @@ class InMemoryStore:
         self.audit_logs: list[FakeAuditLog] = []
         self.tenant_invites: dict[UUID, FakeTenantInvite] = {}
         self.report_exports: dict[UUID, ReportExport] = {}
+        self.assessments: dict[UUID, VulnerabilityAssessment] = {}
+        self.assessment_reports: dict[UUID, AssessmentReportExport] = {}
+        self.agents: dict[UUID, Any] = {}
+        self.inventory_snapshots: list[Any] = []
+        self.asset_config_results: list[Any] = []
+        self.kb_sync_states: dict[str, Any] = {}
         self.dashboard_cache_store: dict[str, str] = {}
         self.dashboard_cache_hits: int = 0
         self.dashboard_cache_misses: int = 0
@@ -3544,6 +3585,7 @@ class FakeScanRepository:
             for fs in self._store.finding_sources.values()
             if fs.tenant_id == tenant_id and fs.finding_id == finding.id
         ]
+        prev_status = finding.status
         reconciled = reconcile_finding_sources(
             [
                 SourceObservation(
@@ -3559,7 +3601,7 @@ class FakeScanRepository:
                 for s in all_sources
             ],
             source_priority=priority,
-            previous_status=finding.status,
+            previous_status=prev_status,
         )
         finding.status = reconciled.status
         finding.severity = reconciled.severity
@@ -3572,6 +3614,73 @@ class FakeScanRepository:
         finding.last_seen_at = reconciled.last_seen_at
         finding.reopened_count += reconciled.reopened_increment
         finding.updated_at = datetime.now(UTC)
+
+        if (
+            prev_status in (FindingStatus.FIXED.value, FindingStatus.VERIFIED.value)
+            and finding.status == FindingStatus.REOPENED.value
+        ):
+            vuln = self._store.vulnerabilities.get(finding.vulnerability_id)
+            asset = self._store.assets.get(finding.asset_id)
+            sla_row = self._store.tenant_sla_policies.get(tenant_id)
+            sla_policy = (
+                SeveritySlaPolicy(
+                    critical_days=int(sla_row.critical_days),
+                    high_days=int(sla_row.high_days),
+                    medium_days=int(sla_row.medium_days),
+                    low_days=int(sla_row.low_days),
+                    info_days=int(sla_row.info_days),
+                    approaching_threshold_hours=int(sla_row.approaching_threshold_hours),
+                    kev_sla_override=bool(sla_row.kev_sla_override),
+                )
+                if sla_row is not None
+                else SeveritySlaPolicy()
+            )
+            eval_res = evaluate_verification_outcome(
+                current_finding_status=prev_status,
+                detected_in_observation=True,
+                method=VerificationMethod.AGENTLESS_RESCAN.value
+                if source in ("nmap", "nuclei", "trivy")
+                else VerificationMethod.NEXT_SCAN.value,
+                cve_or_id=(vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id),
+                asset_name=asset.name if asset else str(finding.asset_id),
+                evidence_details={"scanner": source, "source_finding_id": source_finding_id},
+                observed_at=seen_at,
+            )
+            finding.verified_at = None
+            finding.verified_by_user_id = None
+            finding.sla_approaching_notified_at = None
+            finding.sla_breached_notified_at = None
+            finding.verification_status = VerificationStatus.REGRESSED.value
+            finding.verification_completed_at = seen_at
+            finding.verification_evidence = dict(eval_res.evidence)
+            finding.sla_due = compute_severity_sla_due(
+                severity=finding.severity,
+                first_seen_at=seen_at,
+                status=finding.status,
+                is_kev=bool(vuln.is_kev) if vuln else False,
+                kev_due_date=vuln.kev_due_date if vuln else None,
+                policy=sla_policy,
+            )
+            for v in self._store.finding_verifications.values():
+                if v.tenant_id == tenant_id and v.finding_id == finding.id and v.status in ("scheduled", "verifying"):
+                    v.status = VerificationStatus.REGRESSED.value
+                    v.completed_at = seen_at
+                    v.evidence = dict(eval_res.evidence)
+                    v.updated_at = seen_at
+            act_id = uuid4()
+            self._store.finding_activities[act_id] = FindingActivity(
+                id=act_id,
+                tenant_id=tenant_id,
+                finding_id=finding.id,
+                actor_email=f"scanner+{source}@system.kavach",
+                event_type="regression_reopened",
+                from_status=prev_status,
+                to_status=FindingStatus.REOPENED.value,
+                summary=eval_res.summary,
+                details=eval_res.evidence,
+                created_at=seen_at,
+            )
+
         await FakeEnrichmentRepository(self._store).recompute_findings_risk(
             tenant_id=tenant_id,
             finding_ids=[finding.id],
@@ -3628,6 +3737,151 @@ class FakeScanRepository:
                 finding.updated_at = now
                 updated += 1
         return updated
+
+    async def resolve_targeted_asset_ids(
+        self,
+        *,
+        tenant_id: UUID,
+        cidrs: list[str] | tuple[str, ...] = (),
+        hostnames: list[str] | tuple[str, ...] = (),
+    ) -> set[UUID]:
+        networks = []
+        for raw in cidrs:
+            text = (raw or "").strip()
+            if not text:
+                continue
+            try:
+                networks.append(ipaddress.ip_network(text, strict=False))
+            except ValueError:
+                continue
+        norm_hosts = {h.strip().lower().rstrip(".") for h in hostnames if h and h.strip()}
+        matched: set[UUID] = set()
+        for asset in self._store.assets.values():
+            if asset.tenant_id != tenant_id or asset.deleted_at is not None or asset.merged_into_asset_id is not None:
+                continue
+            if asset.ip and networks:
+                try:
+                    ip_obj = ipaddress.ip_address(asset.ip.strip())
+                    if any(ip_obj in net for net in networks):
+                        matched.add(asset.id)
+                        continue
+                except ValueError:
+                    pass
+            if norm_hosts:
+                if {
+                    (asset.hostname or "").strip().lower().rstrip("."),
+                    (asset.name or "").strip().lower().rstrip("."),
+                } & norm_hosts:
+                    matched.add(asset.id)
+        return matched
+
+    async def reconcile_fixed_findings_after_scan(
+        self,
+        *,
+        tenant_id: UUID,
+        asset_ids: set[UUID],
+        scanner: str,
+        seen_finding_ids: set[UUID],
+        scan_id: UUID,
+        verification_job_id: UUID | None = None,
+        now: datetime | None = None,
+    ) -> int:
+        if not asset_ids:
+            return 0
+        ts = now or datetime.now(UTC)
+        verified = 0
+        for finding in self._store.findings.values():
+            if (
+                finding.tenant_id != tenant_id
+                or finding.asset_id not in asset_ids
+                or finding.status != FindingStatus.FIXED.value
+                or finding.id in seen_finding_ids
+            ):
+                continue
+            sources = [
+                fs
+                for fs in self._store.finding_sources.values()
+                if fs.tenant_id == tenant_id and fs.finding_id == finding.id
+            ]
+            if not (
+                finding.scanner == scanner
+                or any(fs.source == scanner for fs in sources)
+                or (
+                    verification_job_id is not None
+                    and finding.verification_scan_job_id == verification_job_id
+                )
+            ):
+                continue
+            for fs in sources:
+                if fs.source == scanner and fs.state in (
+                    FindingSourceState.OPEN.value,
+                    FindingSourceState.REOPENED.value,
+                ):
+                    fs.state = FindingSourceState.FIXED.value
+                    fs.verified_fix_at = ts
+                    fs.last_seen = ts
+                    fs.updated_at = ts
+            other_active = [
+                fs.source
+                for fs in sources
+                if fs.source != scanner
+                and fs.state in (FindingSourceState.OPEN.value, FindingSourceState.REOPENED.value)
+            ]
+            vuln = self._store.vulnerabilities.get(finding.vulnerability_id)
+            asset = self._store.assets.get(finding.asset_id)
+            method_used = (
+                VerificationMethod.AGENTLESS_RESCAN.value
+                if verification_job_id is not None
+                else (finding.verification_method or VerificationMethod.NEXT_SCAN.value)
+            )
+            eval_res = evaluate_verification_outcome(
+                current_finding_status=finding.status,
+                detected_in_observation=False,
+                other_active_sources=other_active,
+                method=method_used,
+                cve_or_id=(vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id),
+                asset_name=asset.name if asset else str(finding.asset_id),
+                evidence_details={
+                    "scanner": scanner,
+                    "scan_id": str(scan_id),
+                    "scan_job_id": str(verification_job_id) if verification_job_id else None,
+                    "asset_id": str(finding.asset_id),
+                },
+                observed_at=ts,
+            )
+            if eval_res.outcome != "verified":
+                continue
+            prev_status = finding.status
+            finding.status = FindingStatus.VERIFIED.value
+            finding.verified_at = ts
+            finding.sla_due = None
+            finding.last_scan_id = scan_id
+            finding.verification_status = VerificationStatus.VERIFIED.value
+            finding.verification_method = method_used
+            finding.verification_completed_at = ts
+            finding.verification_evidence = dict(eval_res.evidence)
+            finding.updated_at = ts
+            for v in self._store.finding_verifications.values():
+                if v.tenant_id == tenant_id and v.finding_id == finding.id and v.status in ("scheduled", "verifying"):
+                    v.status = VerificationStatus.VERIFIED.value
+                    v.completed_at = ts
+                    v.evidence = dict(eval_res.evidence)
+                    v.updated_at = ts
+            act_id = uuid4()
+            self._store.finding_activities[act_id] = FindingActivity(
+                id=act_id,
+                tenant_id=tenant_id,
+                finding_id=finding.id,
+                actor_email=f"scanner+{scanner}@system.kavach",
+                event_type="verification_passed",
+                from_status=prev_status,
+                to_status=FindingStatus.VERIFIED.value,
+                summary=eval_res.summary,
+                details=eval_res.evidence,
+                created_at=ts,
+            )
+            verified += 1
+        return verified
 
     async def list_findings_for_scan(
         self,
@@ -5272,7 +5526,168 @@ class FakeFindingRepository:
             "attachments": await self.list_attachments(tenant_id=tenant_id, finding_id=f.id),
             "exceptions": await self.list_exceptions(tenant_id=tenant_id, finding_id=f.id),
             "activities": await self.list_activities(tenant_id=tenant_id, finding_id=f.id),
+            "verifications": await self.list_verifications_for_finding(
+                tenant_id=tenant_id, finding_id=f.id
+            ),
         }
+
+    async def list_verifications_for_finding(
+        self, *, tenant_id: UUID, finding_id: UUID
+    ) -> list[FindingVerification]:
+        rows = [
+            v
+            for v in self._store.finding_verifications.values()
+            if v.tenant_id == tenant_id and v.finding_id == finding_id
+        ]
+        rows.sort(key=lambda v: v.scheduled_at, reverse=True)
+        return rows
+
+    async def create_verification(self, row: FindingVerification) -> FindingVerification:
+        now = datetime.now(UTC)
+        if getattr(row, "id", None) is None:
+            row.id = uuid4()
+        if getattr(row, "created_at", None) is None:
+            row.created_at = now
+        if getattr(row, "updated_at", None) is None:
+            row.updated_at = now
+        if getattr(row, "scheduled_at", None) is None:
+            row.scheduled_at = now
+        self._store.finding_verifications[row.id] = row
+        return row
+
+    async def complete_open_verifications_for_finding(
+        self,
+        *,
+        tenant_id: UUID,
+        finding_id: UUID,
+        status: str,
+        completed_at: datetime,
+        evidence: dict[str, Any] | None = None,
+    ) -> int:
+        count = 0
+        for row in self._store.finding_verifications.values():
+            if (
+                row.tenant_id == tenant_id
+                and row.finding_id == finding_id
+                and row.status in ("scheduled", "verifying")
+            ):
+                row.status = status
+                row.completed_at = completed_at
+                if evidence:
+                    merged = dict(row.evidence or {})
+                    merged.update(evidence)
+                    row.evidence = merged
+                row.updated_at = completed_at
+                count += 1
+        return count
+
+    async def list_agent_candidates_for_asset(
+        self, *, tenant_id: UUID, asset_id: UUID
+    ) -> list[AgentCandidate]:
+        out: list[AgentCandidate] = []
+        for ag in self._store.agents.values():
+            if (
+                getattr(ag, "tenant_id", None) == tenant_id
+                and getattr(ag, "asset_id", None) == asset_id
+                and getattr(ag, "status", "") in ("active", "offline")
+            ):
+                out.append(
+                    AgentCandidate(
+                        agent_id=str(ag.id),
+                        asset_id=str(ag.asset_id),
+                        status=str(ag.status),
+                        hostname=getattr(ag, "hostname", None),
+                        version=getattr(ag, "version", None),
+                    )
+                )
+        return out
+
+    async def list_approved_scope_candidates(
+        self, *, tenant_id: UUID
+    ) -> list[ScanScopeCandidate]:
+        collectors = [
+            c
+            for c in self._store.collectors.values()
+            if c.tenant_id == tenant_id and c.status == "active"
+        ]
+        if not collectors:
+            return []
+        out: list[ScanScopeCandidate] = []
+        for scope in self._store.scan_scopes.values():
+            if getattr(scope, "tenant_id", None) != tenant_id or getattr(scope, "status", "") != "approved":
+                continue
+            coll = next(
+                (c for c in collectors if c.owner_group_id == getattr(scope, "owner_group_id", None)),
+                collectors[0],
+            )
+            out.append(
+                ScanScopeCandidate(
+                    scope_id=str(scope.id),
+                    collector_id=str(coll.id),
+                    collector_status=str(coll.status),
+                    owner_group_id=str(getattr(scope, "owner_group_id", "")),
+                    name=str(getattr(scope, "name", "")),
+                    status=str(scope.status),
+                    cidrs=tuple(getattr(scope, "cidrs", ()) or ()),
+                    allowlist_cidrs=tuple(getattr(scope, "allowlist_cidrs", ()) or ()),
+                    denylist_cidrs=tuple(getattr(scope, "denylist_cidrs", ()) or ()),
+                    hostnames=tuple(getattr(scope, "hostnames", ()) or ()),
+                    allowlist_hostnames=tuple(getattr(scope, "allowlist_hostnames", ()) or ()),
+                    denylist_hostnames=tuple(getattr(scope, "denylist_hostnames", ()) or ()),
+                    allowed_engines=tuple(getattr(scope, "allowed_engines", ()) or ()),
+                    max_rate_limit_rps=int(getattr(scope, "max_rate_limit_rps", 20) or 20),
+                    max_concurrency=int(getattr(scope, "max_concurrency", 5) or 5),
+                )
+            )
+        return out
+
+    async def schedule_targeted_scan_job(
+        self,
+        *,
+        tenant_id: UUID,
+        scope_id: UUID,
+        collector_id: UUID,
+        engine: str,
+        targets: dict[str, list[str]],
+        rate_limit_rps: int,
+        concurrency: int,
+        requested_by_user_id: UUID | None,
+        requested_by_email: str | None,
+        finding_id: UUID,
+        signing_master_key: str,
+        now: datetime,
+    ) -> UUID | None:
+        if getattr(self._store.platform_scan_control, "global_kill_switch", False):
+            return None
+        t_ctrl = self._store.tenant_scan_controls.get(tenant_id)
+        if t_ctrl is not None and getattr(t_ctrl, "kill_switch_active", False):
+            return None
+        scope = self._store.scan_scopes.get(scope_id)
+        coll = self._store.collectors.get(collector_id)
+        if scope is None or coll is None or coll.status != "active":
+            return None
+        job_id = uuid4()
+        self._store.scan_jobs[job_id] = SimpleNamespace(
+            id=job_id,
+            tenant_id=tenant_id,
+            scope_id=scope_id,
+            collector_id=collector_id,
+            engine=engine,
+            targets=dict(targets),
+            options={"verification_finding_id": str(finding_id), "targeted_verification": True},
+            allow_intrusive=False,
+            rate_limit_rps=rate_limit_rps,
+            concurrency=concurrency,
+            status="queued",
+            job_nonce=f"verify_{uuid4().hex}",
+            issued_at=now,
+            expires_at=now + timedelta(hours=2),
+            requested_by_user_id=requested_by_user_id,
+            requested_by_email=requested_by_email,
+            signing_master_key=signing_master_key,
+            created_at=now,
+        )
+        return job_id
 
     async def save_finding(self, finding: FakeFinding) -> FakeFinding:
         finding.updated_at = datetime.now(UTC)
@@ -6067,6 +6482,7 @@ class FakeReportingRepository:
                     scanner=f.scanner,
                     seen_sources=tuple(f.seen_sources or ()),
                     assigned_to_group_id=f.assigned_to_group_id,
+                    reopened_count=int(getattr(f, "reopened_count", 0) or 0),
                 )
             )
 
@@ -6118,6 +6534,18 @@ class FakeReportingRepository:
             if c.tenant_id == tenant_id and (scoped_set is None or c.owner_group_id in scoped_set)
         ]
 
+        agents = [
+            MetricAgentRecord(
+                id=ag.id,
+                asset_id=ag.asset_id,
+                status=str(getattr(ag, "status", "active")),
+            )
+            for ag in self._store.agents.values()
+            if getattr(ag, "tenant_id", None) == tenant_id
+            and getattr(ag, "asset_id", None) in asset_ids
+            and getattr(ag, "status", "") in ("active", "offline")
+        ]
+
         return DashboardMetricSnapshotInput(
             tenant_id=tenant_id,
             scope_key=scope_key,
@@ -6127,6 +6555,7 @@ class FakeReportingRepository:
             source_links=source_links,
             connectors=connectors,
             collectors=collectors,
+            agents=agents,
         )
 
     async def create_report_export(self, record: ReportExport) -> ReportExport:
@@ -6165,6 +6594,276 @@ class FakeReportingRepository:
         report_id: UUID,
     ) -> ReportExport | None:
         rec = self._store.report_exports.get(report_id)
+        if rec is None or rec.tenant_id != tenant_id:
+            return None
+        return rec
+
+
+class FakeAssessmentRepository:
+    def __init__(self, store: InMemoryStore) -> None:
+        self._store = store
+
+    async def resolve_domain_exists(self, *, tenant_id: UUID, domain_id: UUID) -> bool:
+        domain = self._store.domains.get(domain_id)
+        return domain is not None and domain.tenant_id == tenant_id
+
+    async def resolve_group_domain(self, *, tenant_id: UUID, group_id: UUID) -> UUID | None:
+        group = self._store.groups.get(group_id)
+        if group is None or group.tenant_id != tenant_id:
+            return None
+        return group.domain_id
+
+    async def resolve_domain_group_ids(
+        self,
+        *,
+        tenant_id: UUID,
+        domain_ids: list[UUID] | tuple[UUID, ...],
+    ) -> list[UUID]:
+        dset = set(domain_ids)
+        return [
+            g.id
+            for g in self._store.groups.values()
+            if g.tenant_id == tenant_id and g.domain_id in dset
+        ]
+
+    async def list_tenant_group_ids(self, *, tenant_id: UUID) -> list[UUID]:
+        return [g.id for g in self._store.groups.values() if g.tenant_id == tenant_id]
+
+    async def load_scoped_inputs(
+        self,
+        *,
+        tenant_id: UUID,
+        group_ids: list[UUID] | None = None,
+        asset_ids: list[UUID] | None = None,
+    ) -> tuple[
+        list[AssessmentAssetInput],
+        list[AssessmentInventoryInput],
+        list[AssessmentKbFeedInput],
+        list[AssessmentFindingInput],
+        list[AssessmentConfigResultInput],
+    ]:
+        if group_ids is not None and len(group_ids) == 0:
+            return [], [], [], [], []
+        if asset_ids is not None and len(asset_ids) == 0:
+            return [], [], [], [], []
+
+        gset = set(group_ids) if group_ids is not None else None
+        aset = set(asset_ids) if asset_ids is not None else None
+        agent_os_by_asset: dict[UUID, tuple[str | None, str | None, str | None]] = {}
+        for agent in sorted(
+            (
+                a
+                for a in self._store.agents.values()
+                if getattr(a, "tenant_id", None) == tenant_id
+                and getattr(a, "status", "active") in ("active", "offline")
+            ),
+            key=lambda a: getattr(a, "last_seen", datetime.min.replace(tzinfo=UTC)) or datetime.min.replace(tzinfo=UTC),
+            reverse=True,
+        ):
+            aid = agent.asset_id
+            if aid not in agent_os_by_asset:
+                agent_os_by_asset[aid] = (
+                    getattr(agent, "os_family", None),
+                    getattr(agent, "os_name", None),
+                    getattr(agent, "os_version", None),
+                )
+
+        assets: list[AssessmentAssetInput] = []
+        for a in self._store.assets.values():
+            if a.tenant_id != tenant_id or a.deleted_at is not None or a.merged_into_asset_id is not None:
+                continue
+            if gset is not None and a.owner_group_id not in gset:
+                continue
+            if aset is not None and a.id not in aset:
+                continue
+            grp = self._store.groups.get(a.owner_group_id)
+            os_fam, os_name, os_ver = agent_os_by_asset.get(a.id, (None, None, None))
+            assets.append(
+                AssessmentAssetInput(
+                    id=a.id,
+                    name=a.name,
+                    environment=a.environment,
+                    asset_type=a.type,
+                    criticality=int(a.criticality),
+                    internet_exposed=bool(a.internet_exposed),
+                    owner_group_id=a.owner_group_id,
+                    owner_group_name=grp.name if grp else "Unknown",
+                    os_family=os_fam,
+                    os_name=os_name,
+                    os_version=os_ver,
+                )
+            )
+        target_asset_ids = {a.id for a in assets}
+
+        inv_inputs = [
+            AssessmentInventoryInput(
+                agent_id=s.agent_id,
+                asset_id=s.asset_id,
+                snapshot_id=s.snapshot_id,
+                sequence=int(s.sequence),
+                state_hash=s.state_hash,
+                taken_at=s.taken_at,
+                package_count=int(getattr(s, "package_count", 0)),
+                port_count=int(getattr(s, "port_count", 0)),
+                config_check_count=int(getattr(s, "config_check_count", 0)),
+            )
+            for s in self._store.inventory_snapshots
+            if getattr(s, "tenant_id", tenant_id) == tenant_id
+            and s.asset_id in target_asset_ids
+            and getattr(s, "is_latest", True)
+        ]
+
+        findings: list[AssessmentFindingInput] = []
+        for f in self._store.findings.values():
+            if f.tenant_id != tenant_id or f.asset_id not in target_asset_ids:
+                continue
+            vuln = self._store.vulnerabilities.get(f.vulnerability_id)
+            if vuln is None:
+                continue
+            findings.append(
+                AssessmentFindingInput(
+                    id=f.id,
+                    asset_id=f.asset_id,
+                    vulnerability_id=f.vulnerability_id,
+                    external_id=vuln.external_id,
+                    cve_id=vuln.cve_id,
+                    title=vuln.title,
+                    severity=f.severity,
+                    status=f.status,
+                    risk_score=float(f.risk_score),
+                    scanner=f.scanner,
+                    first_seen_at=f.first_seen_at,
+                    last_seen_at=f.last_seen_at,
+                    sla_due=f.sla_due,
+                    cvss_score=float(vuln.cvss_score) if vuln.cvss_score is not None else None,
+                    epss_score=float(vuln.epss_score) if vuln.epss_score is not None else None,
+                    is_kev=bool(vuln.is_kev),
+                    match_confidence=getattr(f, "match_confidence", None),
+                    match_explanation=getattr(f, "match_explanation", None),
+                    match_evidence=getattr(f, "match_evidence", None),
+                    evidence=f.evidence,
+                    remediation_text=vuln.remediation,
+                    location=f.location,
+                    port=f.port,
+                    protocol=f.protocol,
+                )
+            )
+
+        cfg_inputs = [
+            AssessmentConfigResultInput(
+                asset_id=c.asset_id,
+                check_id=c.check_id,
+                benchmark=c.benchmark,
+                title=c.title,
+                status=c.status,
+                expected=getattr(c, "expected", None),
+                observed_summary=getattr(c, "observed_summary", None),
+                checked_at=c.checked_at,
+            )
+            for c in self._store.asset_config_results
+            if getattr(c, "tenant_id", tenant_id) == tenant_id and c.asset_id in target_asset_ids
+        ]
+
+        kb_feeds = [
+            AssessmentKbFeedInput(
+                feed_key=k.feed_key,
+                source=k.source,
+                status=k.status,
+                etag=getattr(k, "etag", None),
+                last_modified=getattr(k, "last_modified", None),
+                last_success_at=getattr(k, "last_success_at", None),
+                items_upserted=int(getattr(k, "items_upserted", 0)),
+            )
+            for k in self._store.kb_sync_states.values()
+        ]
+
+        return assets, inv_inputs, kb_feeds, findings, cfg_inputs
+
+    async def create_assessment(self, record: VulnerabilityAssessment) -> VulnerabilityAssessment:
+        now = datetime.now(UTC)
+        if not getattr(record, "created_at", None):
+            record.created_at = now
+        if not getattr(record, "updated_at", None):
+            record.updated_at = now
+        self._store.assessments[record.id] = record
+        return record
+
+    async def get_assessment(
+        self,
+        *,
+        tenant_id: UUID,
+        assessment_id: UUID,
+    ) -> VulnerabilityAssessment | None:
+        rec = self._store.assessments.get(assessment_id)
+        if rec is None or rec.tenant_id != tenant_id:
+            return None
+        return rec
+
+    async def list_assessments(
+        self,
+        *,
+        tenant_id: UUID,
+        limit: int = 50,
+    ) -> list[VulnerabilityAssessment]:
+        items = [r for r in self._store.assessments.values() if r.tenant_id == tenant_id]
+        items.sort(key=lambda r: (r.captured_at, r.created_at), reverse=True)
+        return items[:limit]
+
+    async def find_latest_comparable_assessment(
+        self,
+        *,
+        tenant_id: UUID,
+        scope_type: str,
+        scope_id: UUID | None,
+        normalized_asset_ids: list[str],
+    ) -> VulnerabilityAssessment | None:
+        items = [
+            r
+            for r in self._store.assessments.values()
+            if r.tenant_id == tenant_id and r.scope_type == scope_type and r.status == "completed"
+        ]
+        items.sort(key=lambda r: r.captured_at, reverse=True)
+        for cand in items:
+            if scope_type in {"domain", "group"} and cand.scope_id == scope_id:
+                return cand
+            if scope_type == "tenant":
+                return cand
+            if scope_type == "assets" and sorted(cand.asset_ids or []) == sorted(normalized_asset_ids):
+                return cand
+        return None
+
+    async def create_report(self, record: AssessmentReportExport) -> AssessmentReportExport:
+        now = datetime.now(UTC)
+        if not getattr(record, "created_at", None):
+            record.created_at = now
+        if not getattr(record, "updated_at", None):
+            record.updated_at = now
+        self._store.assessment_reports[record.id] = record
+        return record
+
+    async def list_reports_for_assessment(
+        self,
+        *,
+        tenant_id: UUID,
+        assessment_id: UUID,
+        now: datetime,
+        limit: int = 50,
+    ) -> list[AssessmentReportExport]:
+        items = [
+            r
+            for r in self._store.assessment_reports.values()
+            if r.tenant_id == tenant_id and r.assessment_id == assessment_id and r.expires_at > now
+        ]
+        items.sort(key=lambda r: r.created_at, reverse=True)
+        return items[:limit]
+
+    async def get_report(
+        self,
+        *,
+        tenant_id: UUID,
+        report_id: UUID,
+    ) -> AssessmentReportExport | None:
+        rec = self._store.assessment_reports.get(report_id)
         if rec is None or rec.tenant_id != tenant_id:
             return None
         return rec
@@ -6425,6 +7124,13 @@ def app(
             settings=test_settings,
         )
 
+    def _make_assessment_service() -> AssessmentService:
+        return AssessmentService(
+            assessment_repo=FakeAssessmentRepository(store),  # type: ignore[arg-type]
+            audit_repo=audit_repo,  # type: ignore[arg-type]
+            settings=test_settings,
+        )
+
     application.dependency_overrides[get_api_key_authenticator] = (
         lambda: _fake_api_key_authenticator
     )
@@ -6436,6 +7142,7 @@ def app(
     )
     application.dependency_overrides[get_finding_service] = _make_finding_service
     application.dependency_overrides[get_reporting_service] = _make_reporting_service
+    application.dependency_overrides[get_assessment_service] = _make_assessment_service
     return application
 
 

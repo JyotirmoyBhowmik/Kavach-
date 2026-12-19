@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
+import type { KavachApiClient } from '../api/client';
 import { FINDING_STATUS_LABELS } from '../lib/findingDomain';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import type {
@@ -15,6 +16,8 @@ import { FindingDetailView } from './FindingDetailView';
 
 interface FindingDetailContainerProps {
   findingId: string;
+  apiClient: KavachApiClient;
+  isLiveBackend: boolean;
   user: UserSummary | null;
   users: readonly UserSummary[];
   teams: readonly TeamRecord[];
@@ -23,6 +26,7 @@ interface FindingDetailContainerProps {
   canCreateTicket: boolean;
   isSweeping: boolean;
   loadFindingDetail: (findingId: string) => Promise<FindingDetail>;
+  refreshFindings: () => Promise<void>;
   listFindingTickets: (findingId: string) => Promise<FindingTicket[]>;
   transitionFinding: (
     findingId: string,
@@ -55,6 +59,8 @@ interface FindingDetailContainerProps {
 
 export function FindingDetailContainer({
   findingId,
+  apiClient,
+  isLiveBackend,
   user,
   users,
   teams,
@@ -63,6 +69,7 @@ export function FindingDetailContainer({
   canCreateTicket,
   isSweeping,
   loadFindingDetail,
+  refreshFindings,
   listFindingTickets,
   transitionFinding,
   assignFinding,
@@ -93,11 +100,15 @@ export function FindingDetailContainer({
     [listFindingTickets, loadFindingDetail],
   );
 
+  const reloadDetailRef = useRef(reloadDetail);
+  reloadDetailRef.current = reloadDetail;
+
   useEffect(() => {
     let cancelled = false;
     setIsLoadingDetail(true);
     setErrorMessage(null);
-    void reloadDetail(findingId)
+    void reloadDetailRef
+      .current(findingId)
       .catch((err: unknown) => {
         if (!cancelled) setErrorMessage(extractApiErrorMessage(err));
       })
@@ -107,7 +118,7 @@ export function FindingDetailContainer({
     return () => {
       cancelled = true;
     };
-  }, [findingId, reloadDetail]);
+  }, [findingId]);
 
   const runDetailMutation = async (action: () => Promise<void>, successMsg?: string) => {
     setIsDetailBusy(true);
@@ -175,6 +186,9 @@ export function FindingDetailContainer({
       ) : (
         <FindingDetailView
           detail={detail}
+          apiClient={apiClient}
+          isLiveBackend={isLiveBackend}
+          canManageVex={user?.role === 'admin' || user?.role === 'analyst'}
           user={user}
           users={users}
           teams={teams}
@@ -237,6 +251,9 @@ export function FindingDetailContainer({
               approve ? 'Exception approved and finding updated.' : 'Exception rejected.',
             )
           }
+          onVexChanged={async () => {
+            await Promise.all([reloadDetail(detail.id), refreshFindings().catch(() => undefined)]);
+          }}
         />
       )}
     </div>

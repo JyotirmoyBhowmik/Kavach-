@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from kavach_collector import __version__
+from kavach_collector.agentless_runner import ScannerExecutionError, run_authorized_scan_job
 from kavach_collector.buffer import DiskBuffer
 from kavach_collector.client import (
     CollectorClient,
@@ -18,6 +19,7 @@ from kavach_collector.client import (
 )
 from kavach_collector.local_runner import LocalConnectorRunner
 from kavach_collector.logging_redaction import configure_collector_logging
+from kavach_collector.scope_guard import verify_and_authorize_job
 from kavach_collector.watcher import FolderWatcher
 
 logger = logging.getLogger("kavach.collector.main")
@@ -82,6 +84,7 @@ def run_collector_forever() -> int:
     local_runner = LocalConnectorRunner()
     last_heartbeat_at = 0.0
     last_watch_at = 0.0
+    last_agentless_poll_at = 0.0
     last_job_runs: dict[str, float] = {}
 
     logger.info("Kavach Collector v%s started (outbound HTTPS only).", __version__)
@@ -159,7 +162,77 @@ def run_collector_forever() -> int:
                         logger.warning("Local connector job '%s' failed: %s", job_id, exc)
                     last_job_runs[job_id] = now
 
-            # 4. Flush buffered signed uploads with retry/backoff
+            # 4. Authorized agentless scanning jobs (Nmap / non-intrusive Nuclei / Trivy)
+            agentless_poll_interval = max(15, int(cfg.get("agentless_poll_interval_seconds", 30)))
+            if now - last_agentless_poll_at >= agentless_poll_interval and client.credentials is not None:
+                poll_res = client.poll_scan_jobs()
+                kill_active = bool(poll_res.get("kill_switch_active", False))
+                kill_reason = str(poll_res.get("kill_switch_reason") or "Kill switch active")
+                seen_nonces = disk_buffer.seen_nonces_set()
+                for envelope in poll_res.get("jobs") or []:
+                    if not isinstance(envelope, dict):
+                        continue
+                    job_id = str(envelope.get("job_id") or "").strip()
+                    if not job_id:
+                        continue
+                    auth_res = verify_and_authorize_job(
+                        envelope,
+                        expected_collector_id=client.credentials.collector_id,
+                        expected_tenant_id=client.credentials.tenant_id,
+                        config_verification_key=client.credentials.config_verification_key,
+                        kill_switch_active=kill_active,
+                        seen_nonces=seen_nonces,
+                    )
+                    if not auth_res.allowed:
+                        logger.warning(
+                            "Collector refused scan job '%s': [%s] %s",
+                            job_id,
+                            auth_res.reason_code,
+                            auth_res.reason,
+                        )
+                        client.queue_scan_job_result(
+                            job_id=job_id,
+                            status="rejected",
+                            rejection_reason=f"{auth_res.reason_code}: {auth_res.reason}",
+                        )
+                        continue
+
+                    nonce = str(envelope.get("job_nonce", "")).strip()
+                    disk_buffer.record_seen_nonce(nonce)
+                    seen_nonces.add(nonce)
+                    try:
+                        output = run_authorized_scan_job(
+                            engine=str(envelope.get("engine", "")),
+                            normalized_targets=auth_res.normalized_targets,
+                            rate_limit_rps=auth_res.effective_rate_limit_rps,
+                            concurrency=auth_res.effective_concurrency,
+                            allow_intrusive=bool(envelope.get("allow_intrusive", False)),
+                            options=envelope.get("options") if isinstance(envelope.get("options"), dict) else {},
+                        )
+                        client.queue_scan_job_result(
+                            job_id=job_id,
+                            status="completed",
+                            output_format=output.output_format,
+                            raw_bytes=output.raw_bytes,
+                        )
+                        logger.info(
+                            "Completed authorized %s job '%s' (%d bytes).",
+                            output.engine,
+                            job_id,
+                            len(output.raw_bytes),
+                        )
+                    except (ScannerExecutionError, ValueError) as exc:
+                        logger.warning("Agentless scan job '%s' execution failed: %s", job_id, exc)
+                        client.queue_scan_job_result(
+                            job_id=job_id,
+                            status="failed",
+                            error_message=str(exc),
+                        )
+                if kill_active:
+                    logger.warning("Agentless scanning paused by server kill switch: %s", kill_reason)
+                last_agentless_poll_at = now
+
+            # 5. Flush buffered signed uploads with retry/backoff
             client.flush_buffer_once(limit=20)
 
         except CollectorRevokedError as exc:

@@ -1,0 +1,39 @@
+{
+  "openssl": {
+    "CVE-2024-0727": {
+      "description": "Processing a maliciously formatted PKCS12 file may trigger a NULL pointer dereference.",
+      "releases": {
+        "bookworm": {
+          "status": "resolved",
+          "fixed_version": "3.0.11-1~deb12u2",
+          "urgency": "medium"
+        },
+        "bullseye": {
+          "status": "open",
+          "urgency": "high"
+        },
+        "sid": {
+          "status": "resolved",
+          "fixed_version": "3.1.5-1",
+          "urgency": "low"
+        }
+      }
+    },
+    "NOT-A-CVE": {
+      "releases": {"bookworm": {"status": "open"}}
+    }
+  },
+  "curl": {
+    "CVE-2023-38545": {
+      "description": "SOCKS5 heap buffer overflow in curl.",
+      "releases": {
+        "bookworm": {
+          "status": "open",
+          "nodsa": "Fixed in upcoming point release",
+          "urgency": "high**"
+        }
+      }
+    }
+  },
+  "": "malformed-pkg-entry"
+}

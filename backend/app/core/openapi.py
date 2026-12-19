@@ -40,6 +40,7 @@ OPENAPI_TAGS: list[dict[str, str]] = [
         "description": "Tenant-scoped external connectors with encrypted write-only credentials and resumable sync runs.",
     },
     {"name": "collectors", "description": "Endpoint collector enrollment, heartbeats, and batch ingestion."},
+    {"name": "agentless", "description": "Authorized agentless network/container scan scopes, signed jobs, and kill switches."},
     {"name": "agents", "description": "Read-only Kavach endpoint agents (/agent/v1/*) and enrollment/policy admin APIs."},
     {"name": "identity", "description": "Cross-source asset identity resolution, matches, and merges."},
     {"name": "findings", "description": "Finding triage, remediation SLA workflow, comments, and exceptions."},

@@ -106,6 +106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agent/v1/update-manifest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch Ed25519-signed agent update manifest and staged rollout eligibility */
+        get: operations["agentGetUpdateManifest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents": {
         parameters: {
             query?: never;
@@ -169,6 +186,58 @@ export interface paths {
         put?: never;
         /** Immediately revoke an endpoint agent enrollment token (admin only) */
         post: operations["revokeAgentEnrollmentToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List endpoint agent releases and rollout percentages */
+        get: operations["listAgentReleases"];
+        put?: never;
+        /** Publish a signed endpoint agent release and staged rollout policy (admin only) */
+        post: operations["createAgentRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/releases/{release_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Adjust staged rollout percentage, group scope, or min supported version (admin only) */
+        patch: operations["updateAgentRelease"];
+        trace?: never;
+    };
+    "/api/v1/agents/releases/{release_id}/halt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Immediately halt an active agent release rollout (admin only) */
+        post: operations["haltAgentRelease"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1206,6 +1275,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/findings/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trigger or resume incremental vulnerability matching against endpoint inventory and KB advisories */
+        post: operations["triggerVulnerabilityMatching"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/findings/match/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect incremental vulnerability matching cursor and telemetry for the active tenant */
+        get: operations["getMatchingStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/findings/saved-filters": {
         parameters: {
             query?: never;
@@ -1793,6 +1896,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/kb/advisories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search normalized vulnerability KB advisories across OSV, NVD, KEV, EPSS, Linux distros, and MSRC */
+        get: operations["listKbAdvisories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/advisories/{advisory_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a normalized KB advisory with affected package ranges, fixed versions, and provenance */
+        get: operations["getKbAdvisoryDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List repeated KB feed sync failure alerts */
+        get: operations["listKbSyncAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/alerts/{alert_id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge a KB feed sync failure alert (admin only) */
+        post: operations["acknowledgeKbSyncAlert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect configurable KB ingestion settings and dynamically discovered active ecosystems/distros */
+        get: operations["getKbConfig"];
+        /** Update KB ingestion enabled sources, target ecosystems/distros, and storage pruning settings (admin only) */
+        put: operations["updateKbConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List ETag/Last-Modified sync state, counters, and backoff status for all active KB feeds */
+        get: operations["getKbSyncStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trigger idempotent scoped vulnerability KB sync across due or requested sources (admin only) */
+        post: operations["triggerKbSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/tenant-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the active tenant's pinned ecosystems and distros for targeted KB ingestion */
+        get: operations["getTenantKbConfig"];
+        /** Pin explicit ecosystems or OS distros required by the active tenant (admin only) */
+        put: operations["updateTenantKbConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/channels": {
         parameters: {
             query?: never;
@@ -2300,6 +2541,41 @@ export interface paths {
         patch: operations["updateUserStatus"];
         trace?: never;
     };
+    "/api/v1/vex-suppressions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List tenant-scoped VEX statements and exploitability suppressions */
+        get: operations["listVexSuppressions"];
+        put?: never;
+        /** Create a CycloneDX/CSAF-style VEX statement and enqueue/run incremental re-matching */
+        post: operations["createVexSuppression"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vex-suppressions/{vex_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a tenant-scoped VEX suppression statement and trigger re-matching */
+        delete: operations["revokeVexSuppression"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vulnerabilities": {
         parameters: {
             query?: never;
@@ -2763,6 +3039,84 @@ export interface components {
             schedule?: components["schemas"]["AgentScheduleConfig"];
             update_policy?: components["schemas"]["AgentUpdatePolicyConfig"];
         };
+        /** AgentReleaseArtifact */
+        AgentReleaseArtifact: {
+            /** @enum {string} */
+            arch: "amd64" | "arm64";
+            cosign_bundle_url?: string | null;
+            download_url: string;
+            /** @enum {string} */
+            os: "linux" | "windows";
+            /** @enum {string} */
+            package_type?: "binary" | "tar.gz" | "zip" | "deb" | "rpm" | "msi";
+            sha256: string;
+            signature?: string | null;
+            size_bytes: number;
+        };
+        /**
+         * AgentReleaseChannel
+         * @enum {string}
+         */
+        AgentReleaseChannel: "canary" | "early" | "stable";
+        /** AgentReleaseCreateRequest */
+        AgentReleaseCreateRequest: {
+            artifacts: components["schemas"]["AgentReleaseArtifact"][];
+            channel?: components["schemas"]["AgentReleaseChannel"];
+            expires_at?: string | null;
+            issued_at?: string | null;
+            key_id?: string | null;
+            min_supported_version?: string | null;
+            release_notes?: string | null;
+            rollout_percent?: number;
+            signature?: string | null;
+            target_group_ids?: string[];
+            valid_days?: number;
+            version: string;
+        };
+        /** AgentReleaseHaltRequest */
+        AgentReleaseHaltRequest: {
+            reason: string;
+        };
+        /** AgentReleaseListResponse */
+        AgentReleaseListResponse: {
+            items: components["schemas"]["AgentReleaseResponse"][];
+            total: number;
+        };
+        /** AgentReleaseResponse */
+        AgentReleaseResponse: {
+            artifacts: components["schemas"]["AgentReleaseArtifact"][];
+            channel: components["schemas"]["AgentReleaseChannel"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            halted_at: string | null;
+            halted_reason: string | null;
+            /** Format: uuid */
+            id: string;
+            is_active: boolean;
+            /** Format: date-time */
+            issued_at: string;
+            key_id: string;
+            min_supported_version: string | null;
+            release_notes: string | null;
+            rollout_percent: number;
+            signature: string;
+            target_group_ids: string[];
+            /** Format: uuid */
+            tenant_id: string;
+            /** Format: date-time */
+            updated_at: string;
+            version: string;
+        };
+        /** AgentReleaseUpdateRequest */
+        AgentReleaseUpdateRequest: {
+            channel?: components["schemas"]["AgentReleaseChannel"] | null;
+            is_active?: boolean | null;
+            min_supported_version?: string | null;
+            rollout_percent?: number | null;
+            target_group_ids?: string[] | null;
+        };
         /** AgentResourceLimitsConfig */
         AgentResourceLimitsConfig: {
             max_cpu_percent?: number;
@@ -2845,10 +3199,26 @@ export interface components {
             status: components["schemas"]["AgentStatus"];
             /** Format: uuid */
             tenant_id: string;
+            update_reported_at?: string | null;
+            update_status?: components["schemas"]["AgentHeartbeatUpdateStatus"] | null;
             /** Format: date-time */
             updated_at: string;
             uptime_seconds: number;
             version: string;
+        };
+        /** AgentUpdateManifestPollResponse */
+        AgentUpdateManifestPollResponse: {
+            /** Format: uuid */
+            agent_id: string;
+            /** @enum {string} */
+            channel: "canary" | "early" | "stable" | "pinned";
+            current_version: string;
+            manifest?: components["schemas"]["SignedAgentReleaseManifest"] | null;
+            min_supported_version?: string | null;
+            rollout_cohort_bucket: number;
+            schema_version?: string;
+            update_available: boolean;
+            update_required: boolean;
         };
         /** AgentUpdatePolicyConfig */
         AgentUpdatePolicyConfig: {
@@ -4021,7 +4391,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "AUTHENTICATION_REQUIRED" | "TOKEN_EXPIRED" | "TOKEN_REUSE_DETECTED" | "SESSION_REVOKED" | "OIDC_NOT_CONFIGURED" | "OIDC_PKCE_INVALID" | "OIDC_REDIRECT_URI_INVALID" | "OIDC_EXCHANGE_FAILED" | "FORBIDDEN" | "ACCOUNT_LOCKED" | "RATE_LIMIT_EXCEEDED" | "NOT_FOUND" | "CONFLICT" | "VALIDATION_ERROR" | "INVALID_CONTENT_LENGTH" | "REQUEST_BODY_TOO_LARGE" | "INVALID_CURSOR" | "INVALID_CSV" | "INVALID_CSV_ENCODING" | "MISSING_CSV_HEADERS" | "CSV_TOO_LARGE" | "CSV_ROW_LIMIT_EXCEEDED" | "SCAN_FILE_TOO_LARGE" | "SCAN_PAYLOAD_UNAVAILABLE" | "INVALID_SCAN_FILE_TYPE" | "UNSAFE_SCAN_CONTENT" | "UNSAFE_XML_CONTENT" | "CONNECTOR_AUTH_FAILED" | "CONNECTOR_HOST_NOT_ALLOWED" | "CONNECTOR_SSRF_BLOCKED" | "CONNECTOR_SYNC_FAILED" | "UNSUPPORTED_CONNECTOR_TYPE" | "COLLECTOR_REVOKED" | "COLLECTOR_ENROLLMENT_INVALID" | "COLLECTOR_SIGNATURE_INVALID" | "COLLECTOR_MTLS_REQUIRED" | "AGENT_ENROLLMENT_INVALID" | "AGENT_REVOKED" | "AGENT_CERT_INVALID" | "AGENT_DELTA_BASE_MISMATCH" | "UNSUPPORTED_SCHEMA_VERSION" | "PAYLOAD_DECOMPRESSION_ERROR" | "INTERNAL_JOB_NOT_CONFIGURED" | "INTERNAL_JOB_SIGNATURE_INVALID" | "INTERNAL_JOB_REPLAY_DETECTED" | "ENCRYPTION_ERROR" | "SERVICE_UNAVAILABLE" | "INTERNAL_SERVER_ERROR";
+        ErrorCode: "AUTHENTICATION_REQUIRED" | "TOKEN_EXPIRED" | "TOKEN_REUSE_DETECTED" | "SESSION_REVOKED" | "OIDC_NOT_CONFIGURED" | "OIDC_PKCE_INVALID" | "OIDC_REDIRECT_URI_INVALID" | "OIDC_EXCHANGE_FAILED" | "FORBIDDEN" | "ACCOUNT_LOCKED" | "RATE_LIMIT_EXCEEDED" | "NOT_FOUND" | "CONFLICT" | "VALIDATION_ERROR" | "INVALID_CONTENT_LENGTH" | "REQUEST_BODY_TOO_LARGE" | "INVALID_CURSOR" | "INVALID_CSV" | "INVALID_CSV_ENCODING" | "MISSING_CSV_HEADERS" | "CSV_TOO_LARGE" | "CSV_ROW_LIMIT_EXCEEDED" | "SCAN_FILE_TOO_LARGE" | "SCAN_PAYLOAD_UNAVAILABLE" | "INVALID_SCAN_FILE_TYPE" | "UNSAFE_SCAN_CONTENT" | "UNSAFE_XML_CONTENT" | "CONNECTOR_AUTH_FAILED" | "CONNECTOR_HOST_NOT_ALLOWED" | "CONNECTOR_SSRF_BLOCKED" | "CONNECTOR_SYNC_FAILED" | "UNSUPPORTED_CONNECTOR_TYPE" | "COLLECTOR_REVOKED" | "COLLECTOR_ENROLLMENT_INVALID" | "COLLECTOR_SIGNATURE_INVALID" | "COLLECTOR_MTLS_REQUIRED" | "AGENT_ENROLLMENT_INVALID" | "AGENT_REVOKED" | "AGENT_CERT_INVALID" | "AGENT_DELTA_BASE_MISMATCH" | "AGENT_UPDATE_REQUIRED" | "AGENT_RELEASE_INVALID" | "UNSUPPORTED_SCHEMA_VERSION" | "PAYLOAD_DECOMPRESSION_ERROR" | "INTERNAL_JOB_NOT_CONFIGURED" | "INTERNAL_JOB_SIGNATURE_INVALID" | "INTERNAL_JOB_REPLAY_DETECTED" | "KB_SOURCE_HOST_NOT_ALLOWED" | "KB_FEED_INVALID" | "KB_SYNC_FAILED" | "ENCRYPTION_ERROR" | "SERVICE_UNAVAILABLE" | "INTERNAL_SERVER_ERROR";
         /**
          * ExceptionStatus
          * @enum {string}
@@ -4196,6 +4566,7 @@ export interface components {
             /** Format: date-time */
             last_seen_at: string;
             location?: string | null;
+            match_confidence?: string | null;
             /** Format: uuid */
             owner_group_id: string;
             pending_exceptions_count?: number;
@@ -4217,6 +4588,7 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             verified_at?: string | null;
+            vex_suppression_id?: string | null;
             /** Format: uuid */
             vulnerability_id: string;
         };
@@ -4563,8 +4935,11 @@ export interface components {
             dry_run?: boolean;
             enrichment_feeds?: components["schemas"]["EnrichmentFeed"][] | null;
             include_enrichment?: boolean;
+            include_kb_sync?: boolean;
+            include_matching?: boolean;
             include_remediation_sweep?: boolean;
             include_webhook_retries?: boolean;
+            kb_sources?: components["schemas"]["KbSource"][] | null;
             max_batches_per_connector?: number | null;
             max_connectors?: number | null;
             time_budget_seconds?: number | null;
@@ -4576,12 +4951,208 @@ export interface components {
             enrichment?: components["schemas"]["EnrichmentSyncStepResult"][];
             /** Format: date-time */
             invoked_at: string;
+            kb_sync?: components["schemas"]["KbSyncStepResult"][];
+            matching?: components["schemas"]["MatchRunSummaryResponse"][];
             processed?: components["schemas"]["ScheduledConnectorStepResult"][];
             reaped_runs?: components["schemas"]["ReapedRunResult"][];
             remaining_due?: number;
             remediation_sweep?: components["schemas"]["RemediationSweepSummaryResponse"] | null;
             skipped_locked?: number;
             webhook_retries?: components["schemas"]["OutboundWebhookRetrySummaryResponse"] | null;
+        };
+        /** KbAdvisoryListResponse */
+        KbAdvisoryListResponse: {
+            items: components["schemas"]["KbAdvisorySummaryResponse"][];
+            total: number;
+        };
+        /** KbAdvisorySummaryResponse */
+        KbAdvisorySummaryResponse: {
+            advisory_id: string;
+            affected_range_count?: number;
+            aliases?: string[];
+            cve_ids?: string[];
+            cvss_score?: number | null;
+            cvss_vector?: string | null;
+            cwe?: string | null;
+            epss_percentile?: number | null;
+            epss_score?: number | null;
+            /** Format: uuid */
+            id: string;
+            is_kev?: boolean;
+            kev_date_added?: string | null;
+            kev_due_date?: string | null;
+            kev_ransomware_use?: string | null;
+            modified_at?: string | null;
+            provenance_sources?: string[];
+            published_at?: string | null;
+            references?: string[];
+            severity: string;
+            source: string;
+            summary?: string | null;
+            title: string;
+        };
+        /** KbAffectedPackageResponse */
+        KbAffectedPackageResponse: {
+            distro?: string | null;
+            ecosystem: string;
+            fixed_version?: string | null;
+            /** Format: uuid */
+            id: string;
+            introduced_version?: string | null;
+            kb_article_ids?: string[];
+            last_affected_version?: string | null;
+            package_arch?: string | null;
+            package_name: string;
+            range_type: components["schemas"]["KbRangeType"];
+            status: components["schemas"]["KbPackageStatus"];
+            target_products?: string[];
+        };
+        /**
+         * KbAlertStatus
+         * @enum {string}
+         */
+        KbAlertStatus: "open" | "acknowledged" | "resolved";
+        /** KbEffectiveScopeResponse */
+        KbEffectiveScopeResponse: {
+            active_distros?: string[];
+            alpine_branches?: string[];
+            debian_codenames?: string[];
+            enabled_sources?: string[];
+            normalized_ecosystems?: string[];
+            osv_ecosystems?: string[];
+            redhat_majors?: string[];
+            rocky_majors?: string[];
+            ubuntu_codenames?: string[];
+            windows_enabled?: boolean;
+        };
+        /** KbIngestionConfigResponse */
+        KbIngestionConfigResponse: {
+            auto_discover_from_inventory?: boolean;
+            configured_distros?: string[];
+            configured_ecosystems?: string[];
+            effective_scope: components["schemas"]["KbEffectiveScopeResponse"];
+            enabled_sources?: string[];
+            epss_store_all?: boolean;
+            prune_unused_ranges?: boolean;
+            source_intervals_hours?: {
+                [key: string]: number;
+            };
+        };
+        /** KbIngestionConfigUpdateRequest */
+        KbIngestionConfigUpdateRequest: {
+            auto_discover_from_inventory?: boolean;
+            configured_distros?: string[];
+            configured_ecosystems?: string[];
+            enabled_sources: components["schemas"]["KbSource"][];
+            epss_store_all?: boolean;
+            prune_unused_ranges?: boolean;
+            source_intervals_hours?: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * KbPackageStatus
+         * @enum {string}
+         */
+        KbPackageStatus: "affected" | "fixed" | "unaffected" | "wont_fix";
+        /** KbProvenanceResponse */
+        KbProvenanceResponse: {
+            feed_key: string;
+            /** Format: date-time */
+            fetched_at: string;
+            /** Format: uuid */
+            id: string;
+            payload_sha256: string;
+            source: components["schemas"]["KbSource"];
+            source_license?: string | null;
+            source_modified_at?: string | null;
+            source_published_at?: string | null;
+            source_record_id: string;
+            source_url: string;
+        };
+        /**
+         * KbRangeType
+         * @enum {string}
+         */
+        KbRangeType: "SEMVER" | "ECOSYSTEM" | "DPKG" | "RPM" | "APK" | "MSRC_KB" | "GIT";
+        /**
+         * KbSource
+         * @enum {string}
+         */
+        KbSource: "osv" | "nvd" | "cisa_kev" | "epss" | "debian" | "ubuntu" | "redhat" | "rocky" | "alpine" | "msrc";
+        /** KbSyncAlertListResponse */
+        KbSyncAlertListResponse: {
+            items: components["schemas"]["KbSyncAlertResponse"][];
+            open_count: number;
+            total: number;
+        };
+        /** KbSyncAlertResponse */
+        KbSyncAlertResponse: {
+            acknowledged_at?: string | null;
+            acknowledged_by_user_id?: string | null;
+            consecutive_failures: number;
+            details?: {
+                [key: string]: unknown;
+            };
+            feed_key: string;
+            /** Format: date-time */
+            first_triggered_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            last_triggered_at: string;
+            message: string;
+            resolved_at?: string | null;
+            source: string;
+            status: components["schemas"]["KbAlertStatus"];
+        };
+        /** KbSyncStateResponse */
+        KbSyncStateResponse: {
+            consecutive_failures?: number;
+            cursor?: {
+                [key: string]: unknown;
+            };
+            etag?: string | null;
+            feed_key: string;
+            items_processed?: number;
+            items_upserted?: number;
+            last_error?: string | null;
+            last_modified?: string | null;
+            last_success_at?: string | null;
+            last_sync_at?: string | null;
+            next_retry_at?: string | null;
+            records_duplicate?: number;
+            records_malformed?: number;
+            scope: string;
+            source: string;
+            status: components["schemas"]["KbSyncStatus"];
+        };
+        /**
+         * KbSyncStatus
+         * @enum {string}
+         */
+        KbSyncStatus: "idle" | "running" | "completed" | "not_modified" | "skipped_inactive" | "failed";
+        /** KbSyncStepResult */
+        KbSyncStepResult: {
+            alert_raised?: boolean;
+            error_message?: string | null;
+            feed_key: string;
+            items_processed?: number;
+            items_upserted?: number;
+            next_retry_at?: string | null;
+            not_modified?: boolean;
+            ranges_pruned?: number;
+            records_duplicate?: number;
+            records_malformed?: number;
+            scope: string;
+            source: string;
+            status: components["schemas"]["KbSyncStatus"];
+        };
+        /** KbSyncTriggerRequest */
+        KbSyncTriggerRequest: {
+            force?: boolean;
+            prune_unused?: boolean;
+            sources?: components["schemas"]["KbSource"][] | null;
         };
         /** KernelBuildInfo */
         KernelBuildInfo: {
@@ -4722,10 +5293,69 @@ export interface components {
             vendor_hint?: string | null;
         };
         /**
+         * MatchConfidence
+         * @enum {string}
+         */
+        MatchConfidence: "high" | "medium" | "low";
+        /**
          * MatchConfidenceTier
          * @enum {string}
          */
         MatchConfidenceTier: "cloud_id" | "agent_id" | "fqdn" | "hostname_ip" | "hostname_only" | "ip_only";
+        /**
+         * MatchJobStatus
+         * @enum {string}
+         */
+        MatchJobStatus: "idle" | "pending" | "running" | "partial" | "completed" | "failed";
+        /** MatchJobStatusResponse */
+        MatchJobStatusResponse: {
+            assets_evaluated?: number;
+            cursor_asset_id?: string | null;
+            findings_closed?: number;
+            findings_created?: number;
+            findings_suppressed?: number;
+            findings_updated?: number;
+            last_completed_at?: string | null;
+            last_duration_seconds?: number | null;
+            last_error?: string | null;
+            last_kb_watermark_at?: string | null;
+            last_started_at?: string | null;
+            pending_assets_count?: number;
+            pending_rematch?: boolean;
+            status: components["schemas"]["MatchJobStatus"];
+            summary?: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            tenant_id: string;
+            trigger_type: components["schemas"]["MatchTriggerType"];
+        };
+        /** MatchRunRequest */
+        MatchRunRequest: {
+            asset_ids?: string[] | null;
+            full_rescan?: boolean;
+            max_assets?: number | null;
+            time_budget_seconds?: number | null;
+        };
+        /** MatchRunSummaryResponse */
+        MatchRunSummaryResponse: {
+            assets_evaluated?: number;
+            elapsed_seconds?: number;
+            findings_closed?: number;
+            findings_created?: number;
+            findings_suppressed?: number;
+            findings_updated?: number;
+            has_more_work?: boolean;
+            status: components["schemas"]["MatchJobStatus"];
+            /** Format: uuid */
+            tenant_id: string;
+            trigger_type: components["schemas"]["MatchTriggerType"];
+        };
+        /**
+         * MatchTriggerType
+         * @enum {string}
+         */
+        MatchTriggerType: "kb_update" | "inventory_change" | "vex_change" | "manual" | "scheduler";
         /** MembershipRoleEntry */
         MembershipRoleEntry: {
             role: components["schemas"]["Role"];
@@ -5412,6 +6042,22 @@ export interface components {
             /** Format: uuid */
             tenant_id: string;
         };
+        /** SignedAgentReleaseManifest */
+        SignedAgentReleaseManifest: {
+            /** @constant */
+            algorithm?: "ed25519";
+            artifacts: components["schemas"]["AgentReleaseArtifact"][];
+            channel: components["schemas"]["AgentReleaseChannel"];
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            issued_at: string;
+            key_id: string;
+            min_supported_version?: string | null;
+            schema_version?: string;
+            signature: string;
+            version: string;
+        };
         /** SignedCollectorConfigEnvelope */
         SignedCollectorConfigEnvelope: {
             algorithm?: string;
@@ -5575,6 +6221,21 @@ export interface components {
             role: components["schemas"]["Role"];
             /** Format: uuid */
             tenant_id: string;
+        };
+        /** TenantKbConfigResponse */
+        TenantKbConfigResponse: {
+            disabled_sources?: string[];
+            pinned_distros?: string[];
+            pinned_ecosystems?: string[];
+            /** Format: uuid */
+            tenant_id: string;
+            updated_at?: string | null;
+        };
+        /** TenantKbConfigUpdateRequest */
+        TenantKbConfigUpdateRequest: {
+            disabled_sources?: components["schemas"]["KbSource"][];
+            pinned_distros?: string[];
+            pinned_ecosystems?: string[];
         };
         /** TenantListResponse */
         TenantListResponse: {
@@ -5878,6 +6539,54 @@ export interface components {
             normalized_score: number;
             raw_value: string;
             source: string;
+        };
+        /**
+         * VexJustification
+         * @enum {string}
+         */
+        VexJustification: "component_not_present" | "vulnerable_code_not_present" | "vulnerable_code_not_in_execute_path" | "vulnerable_code_cannot_be_controlled_by_adversary" | "inline_mitigations_already_exist" | "wont_fix";
+        /**
+         * VexState
+         * @enum {string}
+         */
+        VexState: "not_affected" | "fixed" | "affected" | "under_investigation";
+        /** VexSuppressionCreateRequest */
+        VexSuppressionCreateRequest: {
+            asset_id?: string | null;
+            cve_or_advisory_id: string;
+            ecosystem?: string | null;
+            expires_at?: string | null;
+            impact_statement?: string | null;
+            justification?: components["schemas"]["VexJustification"] | null;
+            package_name?: string | null;
+            state?: components["schemas"]["VexState"];
+        };
+        /** VexSuppressionListResponse */
+        VexSuppressionListResponse: {
+            items: components["schemas"]["VexSuppressionResponse"][];
+            total: number;
+        };
+        /** VexSuppressionResponse */
+        VexSuppressionResponse: {
+            active: boolean;
+            asset_id?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            created_by_email?: string | null;
+            created_by_user_id?: string | null;
+            cve_or_advisory_id: string;
+            ecosystem?: string | null;
+            expires_at?: string | null;
+            /** Format: uuid */
+            id: string;
+            impact_statement?: string | null;
+            justification?: string | null;
+            package_name?: string | null;
+            state: components["schemas"]["VexState"];
+            /** Format: uuid */
+            tenant_id: string;
+            /** Format: date-time */
+            updated_at: string;
         };
         /** VulnerabilityAffectedFindingResponse */
         VulnerabilityAffectedFindingResponse: {
@@ -6418,6 +7127,67 @@ export interface operations {
             };
         };
     };
+    agentGetUpdateManifest: {
+        parameters: {
+            query?: {
+                os_family?: ("linux" | "windows") | null;
+                arch?: ("amd64" | "arm64") | null;
+            };
+            header?: {
+                Authorization?: string | null;
+                "X-Client-Cert-SHA256"?: string | null;
+                "X-Kavach-Agent-Id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentUpdateManifestPollResponse"];
+                };
+            };
+            /** @description Not Modified (ETag matched If-None-Match) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     listAgents: {
         parameters: {
             query?: {
@@ -6623,6 +7393,244 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnrollmentTokenResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error (RFC 9457 Problem Details) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listAgentReleases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentReleaseListResponse"];
+                };
+            };
+            /** @description Not Modified (ETag matched If-None-Match) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    createAgentRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentReleaseCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentReleaseResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateAgentRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentReleaseUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentReleaseResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    haltAgentRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentReleaseHaltRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentReleaseResponse"];
                 };
             };
             /** @description Error Response */
@@ -10772,6 +11780,95 @@ export interface operations {
             };
         };
     };
+    triggerVulnerabilityMatching: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchRunSummaryResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getMatchingStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchJobStatusResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     listSavedFilters: {
         parameters: {
             query?: never;
@@ -12880,6 +13977,484 @@ export interface operations {
             };
         };
     };
+    listKbAdvisories: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                source?: string | null;
+                ecosystem?: string | null;
+                severity?: string | null;
+                is_kev?: boolean | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbAdvisoryListResponse"];
+                };
+            };
+            /** @description Not Modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error (RFC 9457 Problem Details) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getKbAdvisoryDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                advisory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error (RFC 9457 Problem Details) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listKbSyncAlerts: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["KbAlertStatus"] | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbSyncAlertListResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error (RFC 9457 Problem Details) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    acknowledgeKbSyncAlert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbSyncAlertResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error (RFC 9457 Problem Details) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getKbConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbIngestionConfigResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateKbConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KbIngestionConfigUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbIngestionConfigResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getKbSyncStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbSyncStateResponse"][];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    triggerKbSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KbSyncTriggerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbSyncStepResult"][];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error (RFC 9457 Problem Details) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getTenantKbConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantKbConfigResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateTenantKbConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantKbConfigUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantKbConfigResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     getNotificationChannels: {
         parameters: {
             query?: never;
@@ -14742,6 +16317,167 @@ export interface operations {
             };
             /** @description Error Response */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error (RFC 9457 Problem Details) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listVexSuppressions: {
+        parameters: {
+            query?: {
+                cve_or_advisory_id?: string | null;
+                asset_id?: string | null;
+                active_only?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VexSuppressionListResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error (RFC 9457 Problem Details) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    createVexSuppression: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VexSuppressionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VexSuppressionResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    revokeVexSuppression: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vex_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VexSuppressionResponse"];
+                };
+            };
+            /** @description Error Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error Response */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

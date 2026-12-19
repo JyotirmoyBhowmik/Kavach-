@@ -158,6 +158,24 @@ export const SCAN_SAMPLE_FIXTURES: Record<ScannerType, { filename: string; conte
       2,
     ),
   },
+  nmap: {
+    filename: 'internal-discovery.xml',
+    content: `<?xml version="1.0" encoding="UTF-8"?>
+<nmaprun scanner="nmap" version="7.95">
+  <host>
+    <status state="up" />
+    <address addr="10.20.1.15" addrtype="ipv4" />
+    <hostnames><hostname name="app-prod-01.internal" type="PTR" /></hostnames>
+    <ports>
+      <port protocol="tcp" portid="22">
+        <state state="open" />
+        <service name="ssh" product="OpenSSH" version="9.3p1" />
+        <script id="vulners" output="CVE-2024-6387 8.1" />
+      </port>
+    </ports>
+  </host>
+</nmaprun>`,
+  },
 };
 
 export const MALFORMED_XXE_SAMPLE = `<?xml version="1.0" encoding="UTF-8"?>

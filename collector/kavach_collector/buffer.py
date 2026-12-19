@@ -52,6 +52,14 @@ class DiskBuffer:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS ix_spool_next_attempt ON spool_items (next_attempt_at, id)"
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS seen_job_nonces (
+                    nonce TEXT PRIMARY KEY,
+                    seen_at REAL NOT NULL
+                )
+                """
+            )
         try:
             os.chmod(self._db_path, 0o600)
         except OSError:
@@ -149,3 +157,33 @@ class DiskBuffer:
     def depth(self) -> int:
         with self._connect() as conn:
             return int(conn.execute("SELECT COUNT(*) FROM spool_items").fetchone()[0])
+
+    def has_seen_nonce(self, nonce: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM seen_job_nonces WHERE nonce = ?",
+                (nonce,),
+            ).fetchone()
+            return row is not None
+
+    def record_seen_nonce(self, nonce: str, *, max_retained: int = 5000) -> None:
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO seen_job_nonces (nonce, seen_at) VALUES (?, ?)",
+                (nonce, now),
+            )
+            conn.execute(
+                """
+                DELETE FROM seen_job_nonces
+                WHERE nonce NOT IN (
+                    SELECT nonce FROM seen_job_nonces ORDER BY seen_at DESC LIMIT ?
+                )
+                """,
+                (max_retained,),
+            )
+
+    def seen_nonces_set(self) -> set[str]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT nonce FROM seen_job_nonces").fetchall()
+            return {str(r[0]) for r in rows}

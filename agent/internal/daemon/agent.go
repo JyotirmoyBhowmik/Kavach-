@@ -20,7 +20,11 @@ import (
 	agentcrypto "github.com/jyotirmoyb/kavach/agent/internal/crypto"
 	"github.com/jyotirmoyb/kavach/agent/internal/protocol"
 	"github.com/jyotirmoyb/kavach/agent/internal/spool"
+	"github.com/jyotirmoyb/kavach/agent/internal/updater"
 )
+
+// ErrUpdateRestart signals the service supervisor to restart the process into a newly swapped or rolled-back binary.
+var ErrUpdateRestart = errors.New("agent binary updated or rolled back; restart required")
 
 // PersistentState is saved atomically (0600) in state_dir/state.json.
 type PersistentState struct {
@@ -40,7 +44,7 @@ type PersistentState struct {
 	LastCollectionDurMs int64                               `json:"last_collection_dur_ms"`
 }
 
-// Agent coordinates enrollment, mTLS rotation, heartbeats, snapshots/deltas, and disk spooling.
+// Agent coordinates enrollment, mTLS rotation, heartbeats, snapshots/deltas, disk spooling, and auto-updates.
 type Agent struct {
 	cfg        config.Config
 	env        collectors.Env
@@ -50,12 +54,19 @@ type Agent struct {
 	startedAt  time.Time
 	cpu        *CPUTracker
 	state      *PersistentState
+	updater    *updater.Manager
 	forceFull  bool
 	enrollFile string
 }
 
-// New constructs an initialized Kavach Linux endpoint agent daemon.
+// New constructs an initialized Kavach endpoint agent daemon.
 func New(cfg config.Config, env collectors.Env, cl *client.Client, sp *spool.Spool, log *slog.Logger, enrollTokenFile string) *Agent {
+	execPath, _ := os.Executable()
+	upd := updater.NewManager(cfg, protocol.AgentVersion, execPath, log)
+	upd.StartupSelfCheckFn = func(ctx context.Context) error {
+		_, _, err := collectors.CollectOSAndKernel(env)
+		return err
+	}
 	return &Agent{
 		cfg:        cfg,
 		env:        env,
@@ -64,6 +75,7 @@ func New(cfg config.Config, env collectors.Env, cl *client.Client, sp *spool.Spo
 		log:        log,
 		startedAt:  time.Now().UTC(),
 		cpu:        NewCPUTracker(),
+		updater:    upd,
 		enrollFile: enrollTokenFile,
 	}
 }
@@ -287,8 +299,19 @@ func (a *Agent) wipeCredentials() {
 	a.state = nil
 }
 
-// Run executes the continuous heartbeat, cert rotation, inventory snapshot/delta, and spool drain loop until ctx is canceled.
+// Run executes the continuous heartbeat, cert rotation, inventory snapshot/delta, auto-update, and spool drain loop until ctx is canceled.
 func (a *Agent) Run(ctx context.Context) error {
+	if a.updater != nil {
+		rolledBack, updErr := a.updater.CheckStartupHealth(ctx)
+		if updErr != nil {
+			a.log.Warn("startup update health check encountered an error", "err", updErr.Error())
+		}
+		if rolledBack {
+			a.log.Warn("restarting into rolled-back agent binary")
+			return ErrUpdateRestart
+		}
+	}
+
 	if err := a.LoadOrEnroll(ctx); err != nil {
 		return err
 	}
@@ -300,6 +323,11 @@ func (a *Agent) Run(ctx context.Context) error {
 			a.wipeCredentials()
 			return err
 		}
+		if a.updater != nil && a.updater.IsHealthExpired() {
+			a.log.Error("pending agent update failed to report healthy heartbeat before deadline; rolling back")
+			_ = a.updater.RollbackPending("heartbeat_health_timeout")
+			return ErrUpdateRestart
+		}
 		a.log.Warn("initial heartbeat failed", "err", err.Error())
 	}
 	if err := a.CollectAndUpload(ctx); err != nil {
@@ -310,6 +338,9 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 		a.log.Warn("initial inventory cycle failed; queued to offline spool", "err", err.Error())
 	}
+
+	updateInterval := time.Duration(maxInt(a.cfg.UpdateCheckIntervalMinutes, 5)) * time.Minute
+	lastUpdateCheck := time.Time{}
 
 	for {
 		sched := a.state.SignedConfig.Config.Schedule
@@ -333,6 +364,11 @@ func (a *Agent) Run(ctx context.Context) error {
 					a.wipeCredentials()
 					return err
 				}
+				if a.updater != nil && a.updater.IsHealthExpired() {
+					a.log.Error("pending agent update exceeded health-check deadline without healthy heartbeat; rolling back")
+					_ = a.updater.RollbackPending("heartbeat_health_timeout")
+					return ErrUpdateRestart
+				}
 				attempt++
 				backoff := client.FullJitterBackoff(attempt, extractRetryAfter(err))
 				a.log.Warn("heartbeat failed; backing off", "attempt", attempt, "backoff", backoff.String(), "err", err.Error())
@@ -343,6 +379,20 @@ func (a *Agent) Run(ctx context.Context) error {
 			}
 			attempt = 0
 			_ = a.drainSpool(ctx)
+
+			if a.updater != nil && a.state.SignedConfig.Config.UpdatePolicy.AutoUpdate && time.Since(lastUpdateCheck) >= updateInterval {
+				lastUpdateCheck = time.Now().UTC()
+				minVer := ""
+				if a.state.SignedConfig.Config.MinAgentVersion != nil {
+					minVer = *a.state.SignedConfig.Config.MinAgentVersion
+				}
+				res, uerr := a.updater.PollAndApply(ctx, a.client, minVer)
+				if uerr != nil {
+					a.log.Warn("agent auto-update check/apply failed", "err", uerr.Error())
+				} else if res.RestartRequired {
+					return ErrUpdateRestart
+				}
+			}
 		case <-invTimer.C:
 			hbTimer.Stop()
 			if err := a.CollectAndUpload(ctx); err != nil {
@@ -375,6 +425,11 @@ func (a *Agent) SendHeartbeat(ctx context.Context) error {
 		durPtr = &d
 	}
 
+	var updStatus *protocol.HeartbeatUpdateStatus
+	if a.updater != nil {
+		updStatus = a.updater.StatusForHeartbeat()
+	}
+
 	req := protocol.HeartbeatRequest{
 		SchemaVersion:         protocol.SchemaVersion,
 		SentAt:                time.Now().UTC().Format(time.RFC3339),
@@ -383,6 +438,7 @@ func (a *Agent) SendHeartbeat(ctx context.Context) error {
 		ConfigVersion:         a.state.SignedConfig.ConfigVersion,
 		LastInventorySequence: a.state.LastSequence,
 		LastSnapshotSHA256:    digestPtr,
+		UpdateStatus:          updStatus,
 		ResourceUse: protocol.HeartbeatResourceUse{
 			CPUPercentAvg:            a.cpu.SamplePercent(),
 			MemoryRSSBytes:           ReadMemoryRSSBytes(),
@@ -400,6 +456,12 @@ func (a *Agent) SendHeartbeat(ctx context.Context) error {
 	resp, err := a.client.Heartbeat(ctx, req)
 	if err != nil {
 		return err
+	}
+
+	if a.updater != nil {
+		if cerr := a.updater.ConfirmHealthy(); cerr != nil {
+			a.log.Warn("failed to persist update health confirmation", "err", cerr.Error())
+		}
 	}
 
 	if err := a.applySignedConfig(resp.SignedConfig); err != nil {

@@ -11,6 +11,7 @@ from app.services.parsers.base import (
 )
 from app.services.parsers.csv_parser import GenericCsvScanParser
 from app.services.parsers.nessus_parser import NessusXmlScanParser
+from app.services.parsers.nmap_parser import NmapXmlScanParser
 from app.services.parsers.nuclei_parser import NucleiJsonScanParser
 from app.services.parsers.sarif_parser import SarifScanParser
 from app.services.parsers.trivy_parser import TrivyJsonScanParser
@@ -43,6 +44,7 @@ def build_default_parser_registry() -> ParserRegistry:
     registry = ParserRegistry()
     registry.register(GenericCsvScanParser())
     registry.register(NessusXmlScanParser())
+    registry.register(NmapXmlScanParser())
     registry.register(TrivyJsonScanParser())
     registry.register(NucleiJsonScanParser())
     registry.register(SarifScanParser())
@@ -52,6 +54,7 @@ def build_default_parser_registry() -> ParserRegistry:
 __all__ = [
     "GenericCsvScanParser",
     "NessusXmlScanParser",
+    "NmapXmlScanParser",
     "NucleiJsonScanParser",
     "ParseResult",
     "ParsedAssetRef",

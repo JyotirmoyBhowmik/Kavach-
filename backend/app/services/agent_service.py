@@ -326,7 +326,27 @@ class AgentService:
         agent.health_status = payload.health.status
         agent.last_seen = now
         agent.offline_alerted_at = None
+        if payload.update_status is not None:
+            agent.update_status = payload.update_status.model_dump(mode="json")
+            agent.update_reported_at = now
         await self._repo.save_agent(agent)
+
+        if payload.update_status is not None and payload.update_status.state in (
+            "verified",
+            "rolled_back",
+            "failed",
+        ):
+            await self._audit(
+                tenant_id=agent.tenant_id,
+                actor_id=agent.id,
+                action=f"agent.update_{payload.update_status.state}",
+                ip_address=ip_address,
+                details={
+                    "running_version": agent.version,
+                    "target_version": payload.update_status.target_version,
+                    "last_error_code": payload.update_status.last_error_code,
+                },
+            )
 
         if was_offline:
             await self._audit(

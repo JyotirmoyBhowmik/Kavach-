@@ -8,8 +8,11 @@ import logging
 import secrets
 import time
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
+
+if TYPE_CHECKING:
+    from app.services.agentless_service import AgentlessService
 
 from app.connectors.base import (
     NormalizedAsset,
@@ -55,6 +58,11 @@ from app.schemas.collector import (
     CollectorUpdateRequest,
     SignedCollectorConfigEnvelope,
     validate_idempotency_key,
+)
+from app.schemas.agentless import (
+    CollectorJobResultRequest,
+    CollectorJobResultResponse,
+    CollectorPollJobsResponse,
 )
 from app.services.scan_service import ScanService
 
@@ -168,6 +176,7 @@ class CollectorService:
         rate_limiter: AuthRateLimiter,
         settings: Settings,
         scan_service: ScanService | None = None,
+        agentless_service: AgentlessService | None = None,
     ) -> None:
         self._repo = collector_repo
         self._connector_repo = connector_repo
@@ -177,6 +186,7 @@ class CollectorService:
         self._rate_limiter = rate_limiter
         self._settings = settings
         self._scan_service = scan_service
+        self._agentless_service = agentless_service
 
     # --- Admin / Tenant-Scoped Operations ---
 
@@ -1042,6 +1052,103 @@ class CollectorService:
             failed_count=scan_result.failed_count,
             payload_sha256=payload_sha,
             received_at=now,
+        )
+
+    async def poll_agentless_jobs(
+        self,
+        *,
+        collector_id: UUID,
+        authorization_header: str | None,
+        timestamp_header: str | None,
+        signature_header: str | None,
+        raw_body: bytes,
+        client_cert_sha256: str | None = None,
+        ip_address: str | None = None,
+        now_epoch: float | None = None,
+    ) -> CollectorPollJobsResponse:
+        collector = await self._authenticate_signed_request(
+            collector_id=collector_id,
+            authorization_header=authorization_header,
+            timestamp_header=timestamp_header,
+            signature_header=signature_header,
+            idempotency_key="",
+            raw_body=raw_body,
+            client_cert_sha256=client_cert_sha256,
+            ip_address=ip_address,
+            now_epoch=now_epoch,
+            enforce_rate_limit=True,
+        )
+        if self._agentless_service is None:
+            raise KavachError(
+                code=ErrorCode.SERVICE_UNAVAILABLE,
+                message="Agentless scanning orchestration is not attached to collector service.",
+                status_code=503,
+            )
+        return await self._agentless_service.poll_collector_jobs(
+            tenant_id=collector.tenant_id,
+            collector_id=collector.id,
+        )
+
+    async def submit_agentless_job_result(
+        self,
+        *,
+        collector_id: UUID,
+        job_id: UUID,
+        authorization_header: str | None,
+        timestamp_header: str | None,
+        signature_header: str | None,
+        idempotency_key_header: str | None,
+        raw_body: bytes,
+        client_cert_sha256: str | None = None,
+        ip_address: str | None = None,
+        now_epoch: float | None = None,
+    ) -> CollectorJobResultResponse:
+        idempotency_key = ""
+        if idempotency_key_header:
+            try:
+                idempotency_key = validate_idempotency_key(idempotency_key_header)
+            except ValueError as exc:
+                raise KavachError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    message=str(exc),
+                    status_code=400,
+                ) from exc
+
+        collector = await self._authenticate_signed_request(
+            collector_id=collector_id,
+            authorization_header=authorization_header,
+            timestamp_header=timestamp_header,
+            signature_header=signature_header,
+            idempotency_key=idempotency_key,
+            raw_body=raw_body,
+            client_cert_sha256=client_cert_sha256,
+            ip_address=ip_address,
+            now_epoch=now_epoch,
+            enforce_rate_limit=True,
+        )
+        if self._agentless_service is None:
+            raise KavachError(
+                code=ErrorCode.SERVICE_UNAVAILABLE,
+                message="Agentless scanning orchestration is not attached to collector service.",
+                status_code=503,
+            )
+        try:
+            payload = CollectorJobResultRequest.model_validate_json(raw_body)
+        except Exception as exc:
+            raise KavachError(
+                code=ErrorCode.VALIDATION_ERROR,
+                message=f"Invalid collector job result payload: {exc}",
+                status_code=400,
+            ) from exc
+
+        return await self._agentless_service.submit_collector_job_result(
+            tenant_id=collector.tenant_id,
+            collector_id=collector.id,
+            collector_owner_group_id=collector.owner_group_id,
+            collector_created_by_user_id=collector.created_by_user_id,
+            job_id=job_id,
+            payload=payload,
+            ip_address=ip_address,
         )
 
     # --- Internal Auth, Signature, Offline Alert & Helper Methods ---

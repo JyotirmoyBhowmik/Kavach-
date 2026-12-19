@@ -1,0 +1,606 @@
+{
+  "schema_version": 1,
+  "fixtures": [
+    {
+      "id": "KA-01-debian-backport-patched-blocks-osv",
+      "description": "Debian 12 openssl 3.0.11-1~deb12u10 backported fix blocks upstream OSV/NVD < 3.0.14 false positive",
+      "endpoint": {"asset_id": "asset-01", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12", "os_arch": "amd64"},
+      "packages": [{"ecosystem": "deb", "name": "libssl3", "source": "openssl", "version": "3.0.11-1~deb12u10", "arch": "amd64"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "DEBIAN-CVE-2024-5535", "advisory_source": "debian", "title": "OpenSSL bug", "severity": "medium", "cve_ids": ["CVE-2024-5535"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "openssl", "range_type": "DPKG", "fixed_version": "3.0.11-1~deb12u10", "status": "fixed"},
+        {"advisory_row_id": "r2", "advisory_id": "CVE-2024-5535", "advisory_source": "nvd", "title": "OpenSSL upstream", "severity": "high", "cve_ids": ["CVE-2024-5535"], "ecosystem": "deb", "package_name": "openssl", "range_type": "SEMVER", "fixed_version": "3.0.14", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-02-debian-backport-vulnerable-u2-vs-u10",
+      "description": "Debian numeric suffix u2 < u10 detects vulnerable backport via source package",
+      "endpoint": {"asset_id": "asset-02", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12", "os_arch": "amd64"},
+      "packages": [{"ecosystem": "deb", "name": "libssl3", "source": "openssl", "version": "3.0.11-1~deb12u2", "arch": "amd64"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "DSA-5700-1", "advisory_source": "debian", "title": "OpenSSL TLS flaw", "severity": "high", "cve_ids": ["CVE-2024-5535"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "openssl", "range_type": "DPKG", "fixed_version": "3.0.11-1~deb12u10", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-5535", "confidence": "high", "data_source": "debian", "matched_on": "source_package", "fixed_version": "3.0.11-1~deb12u10"}]
+    },
+    {
+      "id": "KA-03-debian-tilde-prerelease-vulnerable",
+      "description": "Debian tilde 1.2.3~rc1-1 < 1.2.3-1 is vulnerable",
+      "endpoint": {"asset_id": "asset-03", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "deb", "name": "curl", "source": "curl", "version": "1.2.3~rc1-1"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-1001", "advisory_source": "debian", "title": "curl pre-release bug", "severity": "high", "cve_ids": ["CVE-2024-1001"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "curl", "range_type": "DPKG", "fixed_version": "1.2.3-1", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-1001", "confidence": "high", "data_source": "debian"}]
+    },
+    {
+      "id": "KA-04-debian-epoch-higher-beats-lower",
+      "description": "Debian epoch 1:1.0-1 > 0:9.9-1 must NOT falsely match",
+      "endpoint": {"asset_id": "asset-04", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "deb", "name": "bind9", "source": "bind9", "epoch": 1, "version": "9.18.24", "release": "1~deb12u1"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-1002", "advisory_source": "debian", "title": "bind9 epoch trap", "severity": "high", "cve_ids": ["CVE-2024-1002"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "bind9", "range_type": "DPKG", "fixed_version": "9.99.0-1", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-05-debian-epoch-lower-is-vulnerable",
+      "description": "Debian epoch 1:9.18.24 < 2:1.0.0-1 IS vulnerable even though 9.18 > 1.0",
+      "endpoint": {"asset_id": "asset-05", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "deb", "name": "bind9", "source": "bind9", "epoch": 1, "version": "9.18.24-1"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-1003", "advisory_source": "debian", "title": "bind9 epoch upgrade", "severity": "high", "cve_ids": ["CVE-2024-1003"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "bind9", "range_type": "DPKG", "fixed_version": "2:1.0.0-1", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-1003", "confidence": "high", "installed_version": "1:9.18.24-1"}]
+    },
+    {
+      "id": "KA-06-debian-unaffected-blocks-osv-nvd",
+      "description": "Debian unaffected status suppresses upstream OSV/NVD match on same CVE & source pkg",
+      "endpoint": {"asset_id": "asset-06", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "deb", "name": "libexpat1", "source": "expat", "version": "2.5.0-1"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-28757", "advisory_source": "debian", "title": "Expat unaffected", "severity": "low", "cve_ids": ["CVE-2024-28757"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "expat", "range_type": "DPKG", "status": "unaffected"},
+        {"advisory_row_id": "r2", "advisory_id": "CVE-2024-28757", "advisory_source": "nvd", "title": "Expat upstream", "severity": "high", "cve_ids": ["CVE-2024-28757"], "ecosystem": "generic", "package_name": "expat", "range_type": "SEMVER", "fixed_version": "2.6.0", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-07-debian-wont-fix-emits-finding",
+      "description": "Debian wont_fix vendor tag surfaces finding cleanly without fake fixed_version",
+      "endpoint": {"asset_id": "asset-07", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "deb", "name": "wget", "source": "wget", "version": "1.21.3-1"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-2001", "advisory_source": "debian", "title": "wget minor issue", "severity": "low", "cve_ids": ["CVE-2024-2001"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "wget", "range_type": "DPKG", "status": "wont_fix"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-2001", "confidence": "high", "wont_fix": true, "fixed_version": null}]
+    },
+    {
+      "id": "KA-08-debian-distro-isolation-11-vs-12",
+      "description": "Debian 11 advisory must NOT trigger on Debian 12 host",
+      "endpoint": {"asset_id": "asset-08", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "deb", "name": "nginx", "source": "nginx", "version": "1.22.1-9"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-2002", "advisory_source": "debian", "title": "nginx deb11 only", "severity": "high", "cve_ids": ["CVE-2024-2002"], "ecosystem": "deb:debian:11", "distro": "debian:11", "package_name": "nginx", "range_type": "DPKG", "fixed_version": "1.23.0-1", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-09-debian-multiple-binaries-single-finding",
+      "description": "Multiple binary packages sharing same source package produce one consolidated finding",
+      "endpoint": {"asset_id": "asset-09", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [
+        {"ecosystem": "deb", "name": "libssl3", "source": "openssl", "version": "3.0.11-1~deb12u1"},
+        {"ecosystem": "deb", "name": "openssl", "source": "openssl", "version": "3.0.11-1~deb12u1"}
+      ],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-2003", "advisory_source": "debian", "title": "openssl consolidated", "severity": "high", "cve_ids": ["CVE-2024-2003"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "openssl", "range_type": "DPKG", "fixed_version": "3.0.11-1~deb12u2", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-2003", "affected_packages_min_count": 2}]
+    },
+    {
+      "id": "KA-10-ubuntu-backport-0ubuntu1-15-patched",
+      "description": "Ubuntu 22.04 jammy backport 0ubuntu1.15 >= 0ubuntu1.10 blocks NVD false positive",
+      "endpoint": {"asset_id": "asset-10", "os_family": "linux", "os_name": "Ubuntu", "os_version": "22.04"},
+      "packages": [{"ecosystem": "deb", "name": "libcurl4", "source": "curl", "version": "7.81.0-1ubuntu1.15"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "USN-6700-1", "advisory_source": "ubuntu", "title": "curl USN fix", "severity": "high", "cve_ids": ["CVE-2024-2004"], "ecosystem": "deb:ubuntu:22.04", "distro": "ubuntu:22.04", "package_name": "curl", "range_type": "DPKG", "fixed_version": "7.81.0-1ubuntu1.10", "status": "fixed"},
+        {"advisory_row_id": "r2", "advisory_id": "CVE-2024-2004", "advisory_source": "nvd", "title": "curl NVD", "severity": "critical", "cve_ids": ["CVE-2024-2004"], "ecosystem": "generic", "package_name": "curl", "range_type": "SEMVER", "fixed_version": "8.6.0", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-11-ubuntu-usn-vulnerable",
+      "description": "Ubuntu 22.04 jammy older revision 0ubuntu1.2 < 0ubuntu1.10 detects vulnerability",
+      "endpoint": {"asset_id": "asset-11", "os_family": "linux", "os_name": "Ubuntu", "os_version": "22.04"},
+      "packages": [{"ecosystem": "deb", "name": "libcurl4", "source": "curl", "version": "7.81.0-1ubuntu1.2"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "USN-6700-1", "advisory_source": "ubuntu", "title": "curl USN vuln", "severity": "high", "cve_ids": ["CVE-2024-2004"], "ecosystem": "deb:ubuntu:22.04", "distro": "ubuntu:22.04", "package_name": "curl", "range_type": "DPKG", "fixed_version": "7.81.0-1ubuntu1.10", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-2004", "confidence": "high", "data_source": "ubuntu", "matched_on": "source_package"}]
+    },
+    {
+      "id": "KA-12-ubuntu-2404-isolated-from-2204",
+      "description": "Ubuntu 22.04 advisory does not match Ubuntu 24.04 endpoint",
+      "endpoint": {"asset_id": "asset-12", "os_family": "linux", "os_name": "Ubuntu", "os_version": "24.04"},
+      "packages": [{"ecosystem": "deb", "name": "curl", "source": "curl", "version": "8.5.0-2ubuntu10"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "USN-6701-1", "advisory_source": "ubuntu", "title": "jammy only", "severity": "medium", "cve_ids": ["CVE-2024-2005"], "ecosystem": "deb:ubuntu:22.04", "distro": "ubuntu:22.04", "package_name": "curl", "range_type": "DPKG", "fixed_version": "9.0.0-1", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-13-rhel9-rpm-backport-patched-blocks-osv",
+      "description": "RHEL 9 nginx 1:1.20.1-14.el9_2.1 patched via RHSA blocks upstream OSV/NVD < 1.25",
+      "endpoint": {"asset_id": "asset-13", "os_family": "linux", "os_name": "Red Hat Enterprise Linux", "os_version": "9.3", "os_arch": "x86_64"},
+      "packages": [{"ecosystem": "rpm", "name": "nginx", "source": "nginx", "epoch": 1, "version": "1.20.1", "release": "14.el9_2.1", "arch": "x86_64"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "RHSA-2024:1111", "advisory_source": "redhat", "title": "RHSA nginx", "severity": "high", "cve_ids": ["CVE-2024-2006"], "ecosystem": "rpm:rhel:9", "distro": "rhel:9", "package_name": "nginx", "range_type": "RPM", "fixed_version": "1:1.20.1-14.el9_2.1", "status": "fixed"},
+        {"advisory_row_id": "r2", "advisory_id": "CVE-2024-2006", "advisory_source": "osv", "title": "nginx upstream", "severity": "high", "cve_ids": ["CVE-2024-2006"], "ecosystem": "generic", "package_name": "nginx", "range_type": "SEMVER", "fixed_version": "1.25.4", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-14-rhel9-rpm-el9-release-numeric-compare",
+      "description": "RHEL 9 rpm release .el9_3.2 < .el9_3.10 numeric segment check",
+      "endpoint": {"asset_id": "asset-14", "os_family": "linux", "os_name": "Red Hat Enterprise Linux", "os_version": "9.3", "os_arch": "x86_64"},
+      "packages": [{"ecosystem": "rpm", "name": "expat", "source": "expat", "version": "2.5.0", "release": "1.el9_3.2", "arch": "x86_64"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "RHSA-2024:2222", "advisory_source": "redhat", "title": "RHSA expat", "severity": "high", "cve_ids": ["CVE-2024-2007"], "ecosystem": "rpm:rhel:9", "distro": "rhel:9", "package_name": "expat", "range_type": "RPM", "fixed_version": "2.5.0-1.el9_3.10", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-2007", "confidence": "high", "data_source": "redhat"}]
+    },
+    {
+      "id": "KA-15-rpm-caret-post-release-patched",
+      "description": "RPM caret 1.0^git2 > 1.0^git1 is patched",
+      "endpoint": {"asset_id": "asset-15", "os_family": "linux", "os_name": "Rocky Linux", "os_version": "9.3"},
+      "packages": [{"ecosystem": "rpm", "name": "foo", "version": "1.0^git2", "release": "1.el9"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "RLSA-2024:0100", "advisory_source": "rocky", "title": "foo caret fixed", "severity": "medium", "cve_ids": ["CVE-2024-2008"], "ecosystem": "rpm:rocky:9", "distro": "rocky:9", "package_name": "foo", "range_type": "RPM", "fixed_version": "1.0^git2-1.el9", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-16-rpm-tilde-prerelease-vulnerable",
+      "description": "RPM tilde 2.0~rc1-1.el9 < 2.0-1.el9 is vulnerable",
+      "endpoint": {"asset_id": "asset-16", "os_family": "linux", "os_name": "Rocky Linux", "os_version": "9.3"},
+      "packages": [{"ecosystem": "rpm", "name": "bar", "version": "2.0~rc1", "release": "1.el9"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-2009", "advisory_source": "rocky", "title": "bar tilde vuln", "severity": "high", "cve_ids": ["CVE-2024-2009"], "ecosystem": "rpm:rocky:9", "distro": "rocky:9", "package_name": "bar", "range_type": "RPM", "fixed_version": "2.0-1.el9", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-2009", "confidence": "high", "data_source": "rocky"}]
+    },
+    {
+      "id": "KA-17-rpm-arch-mismatch-ignored",
+      "description": "RHEL x86_64 host ignores advisory restricted strictly to aarch64",
+      "endpoint": {"asset_id": "asset-17", "os_family": "linux", "os_name": "Red Hat Enterprise Linux", "os_version": "9.3", "os_arch": "x86_64"},
+      "packages": [{"ecosystem": "rpm", "name": "grub2-efi", "version": "2.06", "release": "61.el9", "arch": "x86_64"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-2010", "advisory_source": "redhat", "title": "arm64 only", "severity": "high", "cve_ids": ["CVE-2024-2010"], "ecosystem": "rpm:rhel:9", "distro": "rhel:9", "package_name": "grub2-efi", "package_arch": "aarch64", "range_type": "RPM", "fixed_version": "2.06-70.el9", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-18-alpine-r-revision-patched-blocks-osv",
+      "description": "Alpine 3.19 openssl 3.1.4-r5 patched blocks upstream OSV < 3.1.5 false positive",
+      "endpoint": {"asset_id": "asset-18", "os_family": "linux", "os_name": "Alpine Linux", "os_version": "3.19.1"},
+      "packages": [{"ecosystem": "apk", "name": "libcrypto3", "source": "openssl", "version": "3.1.4-r5"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-2011", "advisory_source": "alpine", "title": "Alpine secdb", "severity": "high", "cve_ids": ["CVE-2024-2011"], "ecosystem": "apk:alpine:3.19", "distro": "alpine:3.19", "package_name": "openssl", "range_type": "APK", "fixed_version": "3.1.4-r5", "status": "fixed"},
+        {"advisory_row_id": "r2", "advisory_id": "CVE-2024-2011", "advisory_source": "nvd", "title": "NVD upstream", "severity": "high", "cve_ids": ["CVE-2024-2011"], "ecosystem": "generic", "package_name": "openssl", "range_type": "SEMVER", "fixed_version": "3.1.5", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-19-alpine-suffix-alpha-vs-final",
+      "description": "Alpine 1.2.3_alpha1-r0 < 1.2.3-r0 detects vulnerable pre-release",
+      "endpoint": {"asset_id": "asset-19", "os_family": "linux", "os_name": "Alpine Linux", "os_version": "3.19.1"},
+      "packages": [{"ecosystem": "apk", "name": "busybox", "source": "busybox", "version": "1.2.3_alpha1-r0"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-2012", "advisory_source": "alpine", "title": "busybox alpha", "severity": "medium", "cve_ids": ["CVE-2024-2012"], "ecosystem": "apk:alpine:3.19", "distro": "alpine:3.19", "package_name": "busybox", "range_type": "APK", "fixed_version": "1.2.3-r0", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-2012", "confidence": "high", "data_source": "alpine"}]
+    },
+    {
+      "id": "KA-20-alpine-p-patch-suffix-patched",
+      "description": "Alpine 1.2.3_p1-r0 > 1.2.3-r9 is patched",
+      "endpoint": {"asset_id": "asset-20", "os_family": "linux", "os_name": "Alpine Linux", "os_version": "3.19.1"},
+      "packages": [{"ecosystem": "apk", "name": "openssh", "source": "openssh", "version": "1.2.3_p1-r0"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-2013", "advisory_source": "alpine", "title": "openssh p1", "severity": "high", "cve_ids": ["CVE-2024-2013"], "ecosystem": "apk:alpine:3.19", "distro": "alpine:3.19", "package_name": "openssh", "range_type": "APK", "fixed_version": "1.2.3_p1-r0", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-21-osv-fallback-low-confidence-when-no-distro-data",
+      "description": "Upstream NVD/OSV fallback emits LOW confidence match ONLY when distro tracker lacks coverage",
+      "endpoint": {"asset_id": "asset-21", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "deb", "name": "custompkg", "source": "custompkg", "version": "1.4.0-1"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-2014", "advisory_source": "nvd", "title": "custompkg upstream CVE", "severity": "medium", "cve_ids": ["CVE-2024-2014"], "ecosystem": "generic", "package_name": "custompkg", "range_type": "SEMVER", "fixed_version": "1.5.0", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-2014", "confidence": "low", "data_source": "nvd", "explanation_contains": "no distro-specific backport data"}]
+    },
+    {
+      "id": "KA-22-osv-distro-scoped-is-high-confidence",
+      "description": "OSV record scoped to Debian:12 carries distro authority (high confidence)",
+      "endpoint": {"asset_id": "asset-22", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "deb", "name": "zlib1g", "source": "zlib", "version": "1:1.2.13.dfsg-1"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "DEBIAN-CVE-2023-45853", "advisory_source": "osv", "title": "zlib osv deb", "severity": "high", "cve_ids": ["CVE-2023-45853"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "zlib", "range_type": "DPKG", "fixed_version": "1:1.2.13.dfsg-2", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2023-45853", "confidence": "high", "matched_on": "source_package"}]
+    },
+    {
+      "id": "KA-23-kernel-debian-running-kernel-high-confidence",
+      "description": "Debian running kernel linux-image-6.1.0-18-amd64 matches kernel_release -> is_running_kernel=True, high confidence",
+      "endpoint": {"asset_id": "asset-23", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12", "kernel_release": "6.1.0-18-amd64"},
+      "packages": [{"ecosystem": "deb", "name": "linux-image-6.1.0-18-amd64", "source": "linux-signed-amd64", "version": "6.1.76-1"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "DSA-5640-1", "advisory_source": "debian", "title": "Linux kernel vuln", "severity": "high", "cve_ids": ["CVE-2024-26600"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "linux-signed-amd64", "range_type": "DPKG", "fixed_version": "6.1.82-1", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-26600", "confidence": "high", "is_running_kernel": true}]
+    },
+    {
+      "id": "KA-24-kernel-debian-dormant-old-kernel-downgraded",
+      "description": "Debian dormant old kernel linux-image-6.1.0-10-amd64 when 6.1.0-21-amd64 booted -> is_running_kernel=False, medium confidence",
+      "endpoint": {"asset_id": "asset-24", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12", "kernel_release": "6.1.0-21-amd64"},
+      "packages": [{"ecosystem": "deb", "name": "linux-image-6.1.0-10-amd64", "source": "linux", "version": "6.1.38-4"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-26601", "advisory_source": "debian", "title": "Old kernel CVE", "severity": "high", "cve_ids": ["CVE-2024-26601"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "linux", "range_type": "DPKG", "fixed_version": "6.1.82-1", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-26601", "confidence": "medium", "is_running_kernel": false, "explanation_contains": "not the running kernel"}]
+    },
+    {
+      "id": "KA-25-kernel-rhel-running-vs-dormant-kernel-core",
+      "description": "RHEL dormant kernel-core 5.14.0-362.18.1.el9_3 when 5.14.0-362.24.1.el9_3.x86_64 running -> is_running_kernel=False",
+      "endpoint": {"asset_id": "asset-25", "os_family": "linux", "os_name": "Red Hat Enterprise Linux", "os_version": "9.3", "kernel_release": "5.14.0-362.24.1.el9_3.x86_64"},
+      "packages": [
+        {"ecosystem": "rpm", "name": "kernel-core", "source": "kernel", "version": "5.14.0", "release": "362.18.1.el9_3"},
+        {"ecosystem": "rpm", "name": "kernel-core", "source": "kernel", "version": "5.14.0", "release": "362.24.1.el9_3"}
+      ],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "RHSA-2024:3000", "advisory_source": "redhat", "title": "RHEL kernel fix", "severity": "high", "cve_ids": ["CVE-2024-26602"], "ecosystem": "rpm:rhel:9", "distro": "rhel:9", "package_name": "kernel-core", "range_type": "RPM", "fixed_version": "5.14.0-362.24.1.el9_3", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-26602", "confidence": "medium", "is_running_kernel": false}]
+    },
+    {
+      "id": "KA-26-kernel-headers-not-treated-as-running-kernel",
+      "description": "linux-libc-dev is userland dev header, not flagged as non-running kernel package",
+      "endpoint": {"asset_id": "asset-26", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12", "kernel_release": "6.1.0-21-amd64"},
+      "packages": [{"ecosystem": "deb", "name": "linux-libc-dev", "source": "linux", "version": "6.1.76-1"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-26603", "advisory_source": "debian", "title": "linux header CVE", "severity": "medium", "cve_ids": ["CVE-2024-26603"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "linux", "range_type": "DPKG", "fixed_version": "6.1.82-1", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-26603", "confidence": "high", "is_running_kernel": null}]
+    },
+    {
+      "id": "KA-27-pypi-pep440-rc-vulnerable",
+      "description": "PyPI PEP 440 2.0.0rc1 < 2.0.0 is vulnerable",
+      "endpoint": {"asset_id": "asset-27", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "pypi", "name": "django", "version": "2.0.0rc1"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "PYSEC-2024-10", "advisory_source": "osv", "title": "Django bug", "severity": "high", "cve_ids": ["CVE-2024-3001"], "ecosystem": "pypi", "package_name": "django", "range_type": "ECOSYSTEM", "introduced_version": "2.0a1", "fixed_version": "2.0.0", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-3001", "confidence": "high", "installed_version": "2.0.0rc1"}]
+    },
+    {
+      "id": "KA-28-pypi-pep440-post1-patched",
+      "description": "PyPI PEP 440 2.0.0.post1 > 2.0.0 is patched",
+      "endpoint": {"asset_id": "asset-28", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "pypi", "name": "requests", "version": "2.31.0.post1"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "PYSEC-2024-11", "advisory_source": "osv", "title": "requests bug", "severity": "medium", "cve_ids": ["CVE-2024-3002"], "ecosystem": "pypi", "package_name": "requests", "range_type": "ECOSYSTEM", "fixed_version": "2.31.0", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-29-pypi-pep440-epoch-vs-version",
+      "description": "PyPI PEP 440 epoch 1!1.0 > 20.0",
+      "endpoint": {"asset_id": "asset-29", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "pypi", "name": "pip-pkg", "version": "1!1.0.0"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "PYSEC-2024-12", "advisory_source": "osv", "title": "epoch fixed", "severity": "medium", "cve_ids": ["CVE-2024-3003"], "ecosystem": "pypi", "package_name": "pip-pkg", "range_type": "ECOSYSTEM", "fixed_version": "20.0.0", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-30-pypi-below-introduced-not-vulnerable",
+      "description": "PyPI 1.9.0 below introduced_version 2.0.0 is NOT vulnerable",
+      "endpoint": {"asset_id": "asset-30", "os_family": "linux", "os_name": "Ubuntu", "os_version": "22.04"},
+      "packages": [{"ecosystem": "pypi", "name": "urllib3", "version": "1.9.0"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "GHSA-1111-2222-3333", "advisory_source": "osv", "title": "urllib3 2.x only", "severity": "high", "cve_ids": ["CVE-2024-3004"], "ecosystem": "pypi", "package_name": "urllib3", "range_type": "ECOSYSTEM", "introduced_version": "2.0.0", "fixed_version": "2.2.2", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-31-pypi-last-affected-inclusive",
+      "description": "PyPI last_affected_version 2.2.1 matches exactly 2.2.1 (inclusive)",
+      "endpoint": {"asset_id": "asset-31", "os_family": "linux", "os_name": "Ubuntu", "os_version": "22.04"},
+      "packages": [{"ecosystem": "pypi", "name": "urllib3", "version": "2.2.1"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "GHSA-4444-5555-6666", "advisory_source": "osv", "title": "urllib3 unpatched", "severity": "high", "cve_ids": ["CVE-2024-3005"], "ecosystem": "pypi", "package_name": "urllib3", "range_type": "ECOSYSTEM", "introduced_version": "2.0.0", "last_affected_version": "2.2.1", "status": "affected"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-3005", "confidence": "medium"}]
+    },
+    {
+      "id": "KA-32-npm-semver-prerelease-vulnerable",
+      "description": "npm SemVer 4.18.2-beta.1 < 4.18.2 is vulnerable",
+      "endpoint": {"asset_id": "asset-32", "os_family": "linux", "os_name": "Ubuntu", "os_version": "22.04"},
+      "packages": [{"ecosystem": "npm", "name": "express", "version": "4.18.2-beta.1"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "GHSA-npm-1", "advisory_source": "osv", "title": "express XSS", "severity": "medium", "cve_ids": ["CVE-2024-3006"], "ecosystem": "npm", "package_name": "express", "range_type": "SEMVER", "fixed_version": "4.18.2", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-3006", "confidence": "high"}]
+    },
+    {
+      "id": "KA-33-npm-semver-build-metadata-ignored-patched",
+      "description": "npm SemVer 4.18.2+build.99 == 4.18.2 is NOT vulnerable",
+      "endpoint": {"asset_id": "asset-33", "os_family": "linux", "os_name": "Ubuntu", "os_version": "22.04"},
+      "packages": [{"ecosystem": "npm", "name": "express", "version": "4.18.2+build.99"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "GHSA-npm-2", "advisory_source": "osv", "title": "express XSS", "severity": "medium", "cve_ids": ["CVE-2024-3007"], "ecosystem": "npm", "package_name": "express", "range_type": "SEMVER", "fixed_version": "4.18.2", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-34-npm-deduplicates-ghsa-and-nvd-by-cve",
+      "description": "Matching both OSV GHSA and NVD for same CVE produces ONE consolidated finding",
+      "endpoint": {"asset_id": "asset-34", "os_family": "linux", "os_name": "Ubuntu", "os_version": "22.04"},
+      "packages": [{"ecosystem": "npm", "name": "lodash", "version": "4.17.20"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "GHSA-lodash-1", "advisory_source": "osv", "title": "lodash RCE", "severity": "critical", "cve_ids": ["CVE-2021-23337"], "ecosystem": "npm", "package_name": "lodash", "range_type": "SEMVER", "fixed_version": "4.17.21", "status": "fixed"},
+        {"advisory_row_id": "r2", "advisory_id": "CVE-2021-23337", "advisory_source": "nvd", "title": "lodash NVD", "severity": "high", "cve_ids": ["CVE-2021-23337"], "ecosystem": "npm", "package_name": "lodash", "range_type": "SEMVER", "fixed_version": "4.17.21", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2021-23337", "confidence": "high", "severity": "critical"}]
+    },
+    {
+      "id": "KA-35-go-vprefix-semver-vulnerable",
+      "description": "Go module v0.20.0 < 0.23.0 handles leading v cleanly",
+      "endpoint": {"asset_id": "asset-35", "os_family": "linux", "os_name": "Alpine Linux", "os_version": "3.19"},
+      "packages": [{"ecosystem": "go", "name": "golang.org/x/net", "version": "v0.20.0"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "GO-2024-2687", "advisory_source": "osv", "title": "x/net HTTP/2", "severity": "high", "cve_ids": ["CVE-2023-45288"], "ecosystem": "go", "package_name": "golang.org/x/net", "range_type": "SEMVER", "fixed_version": "0.23.0", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2023-45288", "confidence": "high"}]
+    },
+    {
+      "id": "KA-36-cargo-crates-io-normalization",
+      "description": "Cargo crates.io alias matches cargo package inventory cleanly",
+      "endpoint": {"asset_id": "asset-36", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "cargo", "name": "h2", "version": "0.3.24"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "RUSTSEC-2024-0332", "advisory_source": "osv", "title": "h2 DoS", "severity": "high", "cve_ids": ["CVE-2024-27308"], "ecosystem": "crates.io", "package_name": "h2", "range_type": "SEMVER", "fixed_version": "0.3.26", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-27308", "confidence": "high"}]
+    },
+    {
+      "id": "KA-37-maven-final-qualifier-patched",
+      "description": "Maven 3.1.0.Final == 3.1.0 is NOT vulnerable to < 3.1.0",
+      "endpoint": {"asset_id": "asset-37", "os_family": "linux", "os_name": "Ubuntu", "os_version": "22.04"},
+      "packages": [{"ecosystem": "maven", "name": "org.hibernate:hibernate-core", "version": "3.1.0.Final"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "GHSA-mvn-1", "advisory_source": "osv", "title": "hibernate flaw", "severity": "medium", "cve_ids": ["CVE-2024-3010"], "ecosystem": "maven", "package_name": "org.hibernate:hibernate-core", "range_type": "ECOSYSTEM", "fixed_version": "3.1.0", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-38-windows-11-ubr-vulnerable",
+      "description": "Windows 11 23H2 build 10.0.22631.3296 < MSRC fixed 10.0.22631.3447 without KB installed",
+      "endpoint": {"asset_id": "asset-38", "os_family": "windows", "os_name": "Microsoft Windows 11 Pro", "os_version": "23H2", "kernel_build_number": 22631, "kernel_patch_level": 3296},
+      "packages": [{"ecosystem": "windows_update", "name": "KB5035853", "version": "KB5035853"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-26234", "advisory_source": "msrc", "title": "Windows Proxy Driver Spoofing", "severity": "high", "cve_ids": ["CVE-2024-26234"], "ecosystem": "windows_update", "distro": "windows:11_23h2", "package_name": "windows 11 version 23h2", "range_type": "MSRC_KB", "fixed_version": "10.0.22631.3447", "status": "fixed", "kb_article_ids": ["KB5036893", "KB5037771"]}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-26234", "confidence": "high", "data_source": "msrc", "matched_on": "windows_build"}]
+    },
+    {
+      "id": "KA-39-windows-11-ubr-patched",
+      "description": "Windows 11 23H2 build 10.0.22631.4317 >= MSRC fixed 10.0.22631.3447 is NOT vulnerable",
+      "endpoint": {"asset_id": "asset-39", "os_family": "windows", "os_name": "Microsoft Windows 11 Pro", "os_version": "23H2", "kernel_build_number": 22631, "kernel_patch_level": 4317},
+      "packages": [],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-26234", "advisory_source": "msrc", "title": "Windows Proxy Driver Spoofing", "severity": "high", "cve_ids": ["CVE-2024-26234"], "ecosystem": "windows_update", "distro": "windows:11_23h2", "package_name": "windows 11 version 23h2", "range_type": "MSRC_KB", "fixed_version": "10.0.22631.3447", "status": "fixed", "kb_article_ids": ["KB5036893"]}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-40-windows-kb-supersedence-patched",
+      "description": "Windows endpoint having superseding KB5037771 installed is NOT vulnerable",
+      "endpoint": {"asset_id": "asset-40", "os_family": "windows", "os_name": "Microsoft Windows 11 Pro", "os_version": "23H2", "kernel_build_number": 22631, "kernel_patch_level": 3296},
+      "packages": [{"ecosystem": "windows_update", "name": "Security Update for Microsoft Windows (KB5037771)", "version": "KB5037771"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-26234", "advisory_source": "msrc", "title": "Windows Proxy Driver Spoofing", "severity": "high", "cve_ids": ["CVE-2024-26234"], "ecosystem": "windows_update", "distro": "windows:11_23h2", "package_name": "windows 11 version 23h2", "range_type": "MSRC_KB", "fixed_version": "10.0.22631.3447", "status": "fixed", "kb_article_ids": ["KB5036893", "KB5037771"]}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-41-windows-branch-mismatch-win10-vs-win11",
+      "description": "Windows 10 build 10.0.19045.5000 does NOT match Windows 11 10.0.22631.3447 fixed build",
+      "endpoint": {"asset_id": "asset-41", "os_family": "windows", "os_name": "Microsoft Windows 10 Enterprise", "os_version": "22H2", "kernel_build_number": 19045, "kernel_patch_level": 5000},
+      "packages": [],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-26234", "advisory_source": "msrc", "title": "Win11 only range", "severity": "high", "cve_ids": ["CVE-2024-26234"], "ecosystem": "windows_update", "distro": "windows:11_23h2", "package_name": "windows 11 version 23h2", "range_type": "MSRC_KB", "fixed_version": "10.0.22631.3447", "status": "fixed", "kb_article_ids": ["KB5036893"]}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-42-windows-server-2022-ubr-vulnerable",
+      "description": "Windows Server 2022 build 20348.2000 < 20348.2402 vulnerable",
+      "endpoint": {"asset_id": "asset-42", "os_family": "windows", "os_name": "Microsoft Windows Server 2022 Standard", "os_version": "21H2", "kernel_build_number": 20348, "kernel_patch_level": 2000},
+      "packages": [],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-21351", "advisory_source": "msrc", "title": "Server 2022 SmartScreen", "severity": "high", "cve_ids": ["CVE-2024-21351"], "ecosystem": "windows_update", "distro": "windows:server_2022", "package_name": "windows server 2022", "range_type": "MSRC_KB", "fixed_version": "10.0.20348.2402", "status": "fixed", "kb_article_ids": ["KB5036909"]}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-21351", "confidence": "high", "data_source": "msrc"}]
+    },
+    {
+      "id": "KA-43-windows-wua-missing-kb-detection",
+      "description": "Windows Update Agent wua_missing entry triggers finding even without build UBR header",
+      "endpoint": {"asset_id": "asset-43", "os_family": "windows", "os_name": "Microsoft Windows Server 2022 Standard", "os_version": "21H2"},
+      "packages": [{"ecosystem": "windows_update", "name": "KB5036909 - 2024-04 Cumulative Update for Server 2022", "version": "KB5036909", "source": "wua_missing"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-21351", "advisory_source": "msrc", "title": "Server 2022 SmartScreen", "severity": "high", "cve_ids": ["CVE-2024-21351"], "ecosystem": "windows_update", "distro": "windows:server_2022", "package_name": "windows server 2022", "range_type": "MSRC_KB", "fixed_version": "10.0.20348.2402", "status": "fixed", "kb_article_ids": ["KB5036909"]}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-21351", "confidence": "high", "matched_on": "wua_missing"}]
+    },
+    {
+      "id": "KA-44-windows-msrc-blocks-nvd-fallback",
+      "description": "Patched Windows 11 MSRC record suppresses redundant NVD fallback for same CVE",
+      "endpoint": {"asset_id": "asset-44", "os_family": "windows", "os_name": "Microsoft Windows 11 Pro", "os_version": "23H2", "kernel_build_number": 22631, "kernel_patch_level": 4317},
+      "packages": [],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-26234", "advisory_source": "msrc", "title": "MSRC patched", "severity": "high", "cve_ids": ["CVE-2024-26234"], "ecosystem": "windows_update", "distro": "windows:11_23h2", "package_name": "windows 11 version 23h2", "range_type": "MSRC_KB", "fixed_version": "10.0.22631.3447", "status": "fixed", "kb_article_ids": ["KB5036893"]},
+        {"advisory_row_id": "r2", "advisory_id": "CVE-2024-26234", "advisory_source": "nvd", "title": "NVD Windows", "severity": "high", "cve_ids": ["CVE-2024-26234"], "ecosystem": "windows_update", "package_name": "windows 11", "range_type": "MSRC_KB", "status": "affected"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-45-windows-msi-package-vulnerable",
+      "description": "Windows MSI third-party software version < fixed_version triggers high confidence finding",
+      "endpoint": {"asset_id": "asset-45", "os_family": "windows", "os_name": "Microsoft Windows 11 Pro", "os_version": "23H2"},
+      "packages": [{"ecosystem": "windows_msi", "name": "7-zip", "version": "23.01.0"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-11477", "advisory_source": "osv", "title": "7-Zip Zstandard RCE", "severity": "high", "cve_ids": ["CVE-2024-11477"], "ecosystem": "windows_msi", "package_name": "7-zip", "range_type": "SEMVER", "fixed_version": "24.07.0", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-11477", "confidence": "high"}]
+    },
+    {
+      "id": "KA-46-windows-msi-package-patched",
+      "description": "Windows MSI third-party software version >= fixed_version is clean",
+      "endpoint": {"asset_id": "asset-46", "os_family": "windows", "os_name": "Microsoft Windows 11 Pro", "os_version": "23H2"},
+      "packages": [{"ecosystem": "windows_msi", "name": "7-zip", "version": "24.08.0"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-11477", "advisory_source": "osv", "title": "7-Zip Zstandard RCE", "severity": "high", "cve_ids": ["CVE-2024-11477"], "ecosystem": "windows_msi", "package_name": "7-zip", "range_type": "SEMVER", "fixed_version": "24.07.0", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-47-vex-not-affected-suppresses-finding",
+      "description": "Active VEX not_affected marks decision suppressed_by_vex=True with justification",
+      "endpoint": {"asset_id": "asset-47", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "deb", "name": "openssl", "source": "openssl", "version": "3.0.11-1~deb12u2"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-4001", "advisory_source": "debian", "title": "openssl VEX test", "severity": "high", "cve_ids": ["CVE-2024-4001"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "openssl", "range_type": "DPKG", "fixed_version": "3.0.11-1~deb12u10", "status": "fixed"}
+      ],
+      "vex": [
+        {"id": "vex-1", "cve_or_advisory_id": "CVE-2024-4001", "state": "not_affected", "justification": "vulnerable_code_not_in_execute_path", "impact_statement": "TLS PSK disabled in config", "active": true}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-4001", "suppressed_by_vex": true, "vex_suppression_id": "vex-1", "vex_state": "not_affected"}]
+    },
+    {
+      "id": "KA-48-vex-fixed-suppresses-finding",
+      "description": "Active VEX fixed state marks decision suppressed_by_vex=True",
+      "endpoint": {"asset_id": "asset-48", "os_family": "linux", "os_name": "Alpine Linux", "os_version": "3.19"},
+      "packages": [{"ecosystem": "apk", "name": "curl", "source": "curl", "version": "8.5.0-r0"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-4002", "advisory_source": "alpine", "title": "curl custom build", "severity": "high", "cve_ids": ["CVE-2024-4002"], "ecosystem": "apk:alpine:3.19", "distro": "alpine:3.19", "package_name": "curl", "range_type": "APK", "fixed_version": "8.5.0-r1", "status": "fixed"}
+      ],
+      "vex": [
+        {"id": "vex-2", "cve_or_advisory_id": "CVE-2024-4002", "state": "fixed", "impact_statement": "Custom internal patch applied", "active": true}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-4002", "suppressed_by_vex": true, "vex_suppression_id": "vex-2", "vex_state": "fixed"}]
+    },
+    {
+      "id": "KA-49-vex-asset-scoped-ignores-other-asset",
+      "description": "VEX scoped to asset-other MUST NOT suppress asset-49",
+      "endpoint": {"asset_id": "asset-49", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "deb", "name": "openssl", "source": "openssl", "version": "3.0.11-1~deb12u2"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-4003", "advisory_source": "debian", "title": "openssl bug", "severity": "high", "cve_ids": ["CVE-2024-4003"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "openssl", "range_type": "DPKG", "fixed_version": "3.0.11-1~deb12u10", "status": "fixed"}
+      ],
+      "vex": [
+        {"id": "vex-3", "cve_or_advisory_id": "CVE-2024-4003", "state": "not_affected", "justification": "inline_mitigations_already_exist", "asset_id": "asset-other", "active": true}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-4003", "suppressed_by_vex": false, "vex_suppression_id": null}]
+    },
+    {
+      "id": "KA-50-vex-expired-does-not-suppress",
+      "description": "Expired VEX suppression must NOT suppress finding",
+      "endpoint": {"asset_id": "asset-50", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "deb", "name": "openssl", "source": "openssl", "version": "3.0.11-1~deb12u2"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-4004", "advisory_source": "debian", "title": "openssl bug", "severity": "high", "cve_ids": ["CVE-2024-4004"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "openssl", "range_type": "DPKG", "fixed_version": "3.0.11-1~deb12u10", "status": "fixed"}
+      ],
+      "vex": [
+        {"id": "vex-4", "cve_or_advisory_id": "CVE-2024-4004", "state": "not_affected", "expires_at": "2024-01-01T00:00:00+00:00", "active": true}
+      ],
+      "now": "2026-01-01T00:00:00+00:00",
+      "expected": [{"canonical_id": "CVE-2024-4004", "suppressed_by_vex": false}]
+    },
+    {
+      "id": "KA-51-vex-under-investigation-stays-active",
+      "description": "VEX under_investigation keeps finding open while recording VEX context",
+      "endpoint": {"asset_id": "asset-51", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [{"ecosystem": "deb", "name": "openssl", "source": "openssl", "version": "3.0.11-1~deb12u2"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-4005", "advisory_source": "debian", "title": "openssl investigating", "severity": "high", "cve_ids": ["CVE-2024-4005"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "openssl", "range_type": "DPKG", "fixed_version": "3.0.11-1~deb12u10", "status": "fixed"}
+      ],
+      "vex": [
+        {"id": "vex-5", "cve_or_advisory_id": "CVE-2024-4005", "state": "under_investigation", "impact_statement": "Reviewing service config", "active": true}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-4005", "suppressed_by_vex": false, "vex_state": "under_investigation"}]
+    },
+    {
+      "id": "KA-52-vex-package-scoped-only-suppresses-target-pkg",
+      "description": "VEX scoped to package curl suppresses curl without suppressing nginx",
+      "endpoint": {"asset_id": "asset-52", "os_family": "linux", "os_name": "Debian GNU/Linux", "os_version": "12"},
+      "packages": [
+        {"ecosystem": "deb", "name": "curl", "source": "curl", "version": "7.88.1-10+deb12u1"},
+        {"ecosystem": "deb", "name": "nginx", "source": "nginx", "version": "1.22.1-9"}
+      ],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-4006", "advisory_source": "debian", "title": "shared vuln", "severity": "high", "cve_ids": ["CVE-2024-4006"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "curl", "range_type": "DPKG", "fixed_version": "7.88.1-10+deb12u5", "status": "fixed"},
+        {"advisory_row_id": "r2", "advisory_id": "CVE-2024-4007", "advisory_source": "debian", "title": "nginx vuln", "severity": "high", "cve_ids": ["CVE-2024-4007"], "ecosystem": "deb:debian:12", "distro": "debian:12", "package_name": "nginx", "range_type": "DPKG", "fixed_version": "1.22.1-9+deb12u1", "status": "fixed"}
+      ],
+      "vex": [
+        {"id": "vex-6", "cve_or_advisory_id": "CVE-2024-4006", "state": "not_affected", "package_name": "curl", "justification": "component_not_present", "active": true}
+      ],
+      "expected": [
+        {"canonical_id": "CVE-2024-4006", "suppressed_by_vex": true},
+        {"canonical_id": "CVE-2024-4007", "suppressed_by_vex": false}
+      ]
+    },
+    {
+      "id": "KA-53-rhel-multi-cve-erratum-blocks-osv-fallback",
+      "description": "RHSA covering multiple CVEs still blocks upstream OSV/NVD false positive on each CVE",
+      "endpoint": {"asset_id": "asset-53", "os_family": "linux", "os_name": "Red Hat Enterprise Linux", "os_version": "9.3"},
+      "packages": [{"ecosystem": "rpm", "name": "python3-libs", "source": "python3", "version": "3.9.18", "release": "3.el9_3"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "RHSA-2024:5000", "advisory_source": "redhat", "title": "RHSA Python bundle", "severity": "high", "cve_ids": ["CVE-2024-5001", "CVE-2024-5002"], "ecosystem": "rpm:rhel:9", "distro": "rhel:9", "package_name": "python3", "range_type": "RPM", "fixed_version": "3.9.18-3.el9_3", "status": "fixed"},
+        {"advisory_row_id": "r2", "advisory_id": "CVE-2024-5002", "advisory_source": "nvd", "title": "Python CVE-2 upstream", "severity": "high", "cve_ids": ["CVE-2024-5002"], "ecosystem": "generic", "package_name": "python3", "range_type": "SEMVER", "fixed_version": "3.12.2", "status": "fixed"}
+      ],
+      "expected": []
+    },
+    {
+      "id": "KA-54-rocky-wont-fix-blocks-upstream-fallback",
+      "description": "Rocky Linux wont_fix emits vendor wont_fix finding instead of duplicate upstream low-confidence hit",
+      "endpoint": {"asset_id": "asset-54", "os_family": "linux", "os_name": "Rocky Linux", "os_version": "9.3"},
+      "packages": [{"ecosystem": "rpm", "name": "tcpdump", "source": "tcpdump", "epoch": 14, "version": "4.99.0", "release": "7.el9"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-6001", "advisory_source": "rocky", "title": "tcpdump wont fix", "severity": "low", "cve_ids": ["CVE-2024-6001"], "ecosystem": "rpm:rocky:9", "distro": "rocky:9", "package_name": "tcpdump", "range_type": "RPM", "status": "wont_fix"},
+        {"advisory_row_id": "r2", "advisory_id": "CVE-2024-6001", "advisory_source": "nvd", "title": "tcpdump NVD", "severity": "medium", "cve_ids": ["CVE-2024-6001"], "ecosystem": "generic", "package_name": "tcpdump", "range_type": "SEMVER", "fixed_version": "4.99.4", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-6001", "confidence": "high", "data_source": "rocky", "wont_fix": true}]
+    },
+    {
+      "id": "KA-55-kev-metadata-propagates-to-decision",
+      "description": "CISA KEV and EPSS metadata propagate onto MatchDecision cleanly",
+      "endpoint": {"asset_id": "asset-55", "os_family": "linux", "os_name": "Alpine Linux", "os_version": "3.19"},
+      "packages": [{"ecosystem": "apk", "name": "xz-libs", "source": "xz", "version": "5.6.0-r0"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-3094", "advisory_source": "alpine", "title": "XZ Utils backdoor", "severity": "critical", "cvss_score": 10.0, "epss_score": 0.96, "is_kev": true, "kev_due_date": "2024-04-15", "cve_ids": ["CVE-2024-3094"], "ecosystem": "apk:alpine:3.19", "distro": "alpine:3.19", "package_name": "xz", "range_type": "APK", "fixed_version": "5.6.1-r0", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-3094", "confidence": "high", "severity": "critical", "is_kev": true}]
+    },
+    {
+      "id": "KA-56-alpine-running-kernel-lts-match",
+      "description": "Alpine linux-lts running kernel 6.6.32-0-lts vs vulnerable < 6.6.34-r0 is_running_kernel=True",
+      "endpoint": {"asset_id": "asset-56", "os_family": "linux", "os_name": "Alpine Linux", "os_version": "3.19", "kernel_release": "6.6.32-0-lts"},
+      "packages": [{"ecosystem": "apk", "name": "linux-lts", "source": "linux-lts", "version": "6.6.32-r0"}],
+      "ranges": [
+        {"advisory_row_id": "r1", "advisory_id": "CVE-2024-7001", "advisory_source": "alpine", "title": "Alpine LTS kernel", "severity": "high", "cve_ids": ["CVE-2024-7001"], "ecosystem": "apk:alpine:3.19", "distro": "alpine:3.19", "package_name": "linux-lts", "range_type": "APK", "fixed_version": "6.6.34-r0", "status": "fixed"}
+      ],
+      "expected": [{"canonical_id": "CVE-2024-7001", "confidence": "high", "is_running_kernel": true}]
+    }
+  ]
+}

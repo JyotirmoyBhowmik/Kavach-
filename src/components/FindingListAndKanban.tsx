@@ -260,6 +260,19 @@ export function FindingListView({
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600">
                     <span>{item.seen_by_label}</span>
+                    {item.match_confidence && (
+                      <p
+                        className={`font-mono ${
+                          item.match_confidence === 'low' ? 'text-amber-700' : 'text-slate-500'
+                        }`}
+                      >
+                        {item.match_confidence} confidence
+                        {item.vex_suppression_id ? ' · VEX suppressed' : ''}
+                      </p>
+                    )}
+                    {!item.match_confidence && item.vex_suppression_id && (
+                      <p className="font-mono text-emerald-700">VEX suppressed</p>
+                    )}
                     {item.has_source_conflict && (
                       <p className="font-medium text-amber-700">Source conflict</p>
                     )}
@@ -342,6 +355,7 @@ export function FindingKanbanBoard({
                             <span className={SEVERITY_TEXT_STYLES[item.severity]}>
                               {item.severity}
                             </span>
+                            {item.match_confidence ? ` · ${item.match_confidence} conf` : ''}
                           </p>
                           <p
                             className={`font-mono text-xs tabular-nums ${SLA_TEXT_STYLES[item.sla_status] ?? 'text-slate-500'}`}

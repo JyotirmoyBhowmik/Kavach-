@@ -104,6 +104,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ],
         expose_headers=[
             "ETag",
+            "Content-Disposition",
+            "X-Content-SHA256",
+            "X-Assessment-Snapshot-SHA256",
             API_VERSION_HEADER,
             "Deprecation",
             "Sunset",

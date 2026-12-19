@@ -17,12 +17,14 @@ from app.models.reporting import ReportType
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.reporting_repository import ReportingRepository
 from app.schemas.reporting import (
+    AgentCoverageResponse,
     ConnectorHealthResponse,
     DashboardMetricsResponse,
     FindingsByGroupResponse,
     MttrBySeverityResponse,
     OpenFindingsBySeverityResponse,
     OpenKevResponse,
+    ReopenRateResponse,
     ReportExportCreateRequest,
     ReportExportListResponse,
     ReportExportSummary,
@@ -226,6 +228,40 @@ async def get_connector_health(
     service: ReportingService = Depends(get_reporting_service),
 ) -> ConnectorHealthResponse:
     return await service.get_connector_health(principal=principal, refresh=refresh)
+
+
+@reporting_v1_router.get(
+    "/dashboards/reopen-rate",
+    response_model=ReopenRateResponse,
+    dependencies=[
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("dashboards:read",))),
+        Depends(rate_limit_tenant("dashboards_read")),
+    ],
+    summary="Closed-loop regression and reopen rate metrics (Redis-cached, keyed by tenant)",
+)
+async def get_reopen_rate(
+    refresh: bool = Query(default=False),
+    principal: Principal = Depends(require_scope("dashboards:read")),
+    service: ReportingService = Depends(get_reporting_service),
+) -> ReopenRateResponse:
+    return await service.get_reopen_rate(principal=principal, refresh=refresh)
+
+
+@reporting_v1_router.get(
+    "/dashboards/agent-coverage",
+    response_model=AgentCoverageResponse,
+    dependencies=[
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("dashboards:read",))),
+        Depends(rate_limit_tenant("dashboards_read")),
+    ],
+    summary="Asset coverage with and without enrolled Kavach endpoint agents (Redis-cached, keyed by tenant)",
+)
+async def get_agent_coverage(
+    refresh: bool = Query(default=False),
+    principal: Principal = Depends(require_scope("dashboards:read")),
+    service: ReportingService = Depends(get_reporting_service),
+) -> AgentCoverageResponse:
+    return await service.get_agent_coverage(principal=principal, refresh=refresh)
 
 
 @reporting_v1_router.get(

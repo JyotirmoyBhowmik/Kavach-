@@ -79,6 +79,25 @@ class FindingActivityResponse(BaseModel):
     created_at: datetime
 
 
+class FindingVerificationResponse(BaseModel):
+    id: UUID
+    tenant_id: UUID
+    finding_id: UUID
+    asset_id: UUID
+    method: str
+    status: str
+    target_summary: str
+    scan_job_id: UUID | None = None
+    agent_id: UUID | None = None
+    triggered_by_user_id: UUID | None = None
+    triggered_by_email: str | None = None
+    scheduled_at: datetime
+    completed_at: datetime | None = None
+    evidence: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+    updated_at: datetime
+
+
 class FindingExceptionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -208,6 +227,14 @@ class FindingListItemResponse(BaseModel):
     attachments_count: int = 0
     pending_exceptions_count: int = 0
     allowed_transitions: list[str] = Field(default_factory=list)
+    match_confidence: str | None = None
+    vex_suppression_id: UUID | None = None
+    verification_status: str = "none"
+    verification_method: str | None = None
+    verification_scheduled_at: datetime | None = None
+    verification_completed_at: datetime | None = None
+    verification_scan_job_id: UUID | None = None
+    verification_evidence: dict[str, Any] | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -227,12 +254,15 @@ class FindingDetailResponse(FindingListItemResponse):
     references: list[str] = Field(default_factory=list)
     kev_due_date: date | None = None
     evidence: str | None = None
+    match_explanation: str | None = None
+    match_evidence: dict[str, Any] | None = None
     risk_breakdown: RiskScoreBreakdownResponse | None = None
     sources: list[FindingSourceSummaryResponse] = Field(default_factory=list)
     comments: list[FindingCommentResponse] = Field(default_factory=list)
     attachments: list[FindingAttachmentResponse] = Field(default_factory=list)
     exceptions: list[FindingExceptionResponse] = Field(default_factory=list)
     activities: list[FindingActivityResponse] = Field(default_factory=list)
+    verifications: list[FindingVerificationResponse] = Field(default_factory=list)
     can_comment: bool = False
     can_assign: bool = False
     can_request_exception: bool = False

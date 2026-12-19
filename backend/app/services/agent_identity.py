@@ -6,6 +6,7 @@ from uuid import UUID
 
 from app.connectors.base import NormalizedAsset, NormalizedAssetIdentifier
 from app.core.agent_auth import sign_agent_config_ed25519
+from app.core.agent_release_signing import compare_semver, parse_semver
 from app.core.config import Settings
 from app.core.logging import request_id_ctx
 from app.core.redis import get_redis_client
@@ -34,6 +35,14 @@ def build_signed_config(
     agent: Agent, *, settings: Settings, now: datetime
 ) -> SignedAgentConfigEnvelope:
     policy = AgentPolicyConfig.model_validate(agent.config or {})
+    if settings.agent_min_supported_version:
+        floor = settings.agent_min_supported_version.strip().lstrip("v")
+        try:
+            parse_semver(floor)
+            if not policy.min_agent_version or compare_semver(policy.min_agent_version, floor) < 0:
+                policy.min_agent_version = floor
+        except Exception:
+            pass
     cfg_dict = policy.model_dump(mode="json")
     issued = now.replace(microsecond=0)
     expires = issued + timedelta(hours=24)

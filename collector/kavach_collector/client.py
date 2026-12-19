@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
@@ -352,6 +353,42 @@ class CollectorClient:
             except Exception as exc:
                 logger.warning("Automatic credential rotation deferred: %s", exc)
         return data
+
+    def poll_scan_jobs(self) -> dict[str, Any]:
+        """Poll signed agentless scan jobs for this collector using HMAC-authenticated request."""
+        response = self._signed_post("/api/v1/collectors/jobs/poll", b"{}")
+        if response.status_code in (401, 403):
+            self._check_revoked(response)
+            response.raise_for_status()
+        response.raise_for_status()
+        return response.json()
+
+    def queue_scan_job_result(
+        self,
+        *,
+        job_id: str,
+        status: str,
+        output_format: str | None = None,
+        raw_bytes: bytes | None = None,
+        rejection_reason: str | None = None,
+        error_message: str | None = None,
+    ) -> bool:
+        """Persist signed scan-job outcome (completed output or refusal) into durable disk spool."""
+        payload_dict: dict[str, Any] = {
+            "status": status,
+            "output_format": output_format,
+            "content_base64": (
+                base64.b64encode(raw_bytes).decode("ascii") if raw_bytes is not None else None
+            ),
+            "rejection_reason": rejection_reason[:1000] if rejection_reason else None,
+            "error_message": error_message[:2000] if error_message else None,
+        }
+        payload_bytes = json.dumps(payload_dict, separators=(",", ":")).encode("utf-8")
+        return self._buffer.enqueue(
+            endpoint=f"/api/v1/collectors/jobs/{job_id}/result",
+            idempotency_key=f"jobres:{job_id}:{status}",
+            payload_bytes=payload_bytes,
+        )
 
     def flush_buffer_once(self, *, limit: int = 20) -> tuple[int, int]:
         """Deliver due buffered items. Returns (acknowledged_count, retried_count)."""

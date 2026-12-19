@@ -385,6 +385,16 @@ class Settings(BaseSettings):
     agent_offline_threshold_seconds: int = Field(default=300, ge=60, le=3600)
     agent_max_retained_snapshots: int = Field(default=5, ge=1, le=50)
     agent_config_signing_key: SecretStr | None = Field(default=None)
+    agent_release_signing_private_key: SecretStr | None = Field(default=None)
+    agent_release_signing_public_keys: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    agent_release_allowed_download_hosts: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: [
+            "github.com",
+            "objects.githubusercontent.com",
+            "releases.kavach.jyotirmoyb.com",
+        ]
+    )
+    agent_min_supported_version: str | None = Field(default=None)
 
     # Serverless sync scheduler (/internal/jobs/run) settings (no Celery required)
     internal_job_secret: SecretStr | None = Field(default=None)
@@ -401,6 +411,38 @@ class Settings(BaseSettings):
     enrichment_nvd_sync_interval_hours: int = Field(default=6, ge=1, le=168)
     enrichment_kev_sync_interval_hours: int = Field(default=12, ge=1, le=168)
     enrichment_epss_sync_interval_hours: int = Field(default=24, ge=1, le=168)
+
+    # Vulnerability Knowledge Base (KB) multi-source ingestion settings
+    kb_auto_discover_from_inventory: bool = Field(default=True)
+    kb_enabled_sources: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: [
+            "osv",
+            "nvd",
+            "cisa_kev",
+            "epss",
+            "debian",
+            "ubuntu",
+            "redhat",
+            "rocky",
+            "alpine",
+            "msrc",
+        ]
+    )
+    kb_enabled_ecosystems: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    kb_enabled_distros: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    kb_prune_unused_ranges: bool = Field(default=True)
+    kb_epss_store_all: bool = Field(default=False)
+    kb_failure_alert_threshold: int = Field(default=3, ge=1, le=20)
+    kb_osv_sync_interval_hours: int = Field(default=2, ge=1, le=168)
+    kb_distro_sync_interval_hours: int = Field(default=6, ge=1, le=168)
+    kb_msrc_sync_interval_hours: int = Field(default=12, ge=1, le=168)
+    kb_max_download_bytes: int = Field(default=32 * 1024 * 1024, ge=1024 * 1024, le=128 * 1024 * 1024)
+    kb_max_decompressed_bytes: int = Field(default=96 * 1024 * 1024, ge=1024 * 1024, le=256 * 1024 * 1024)
+
+    # Vulnerability matching engine incremental budgets
+    matching_invocation_budget_seconds: float = Field(default=8.0, ge=0.5, le=45.0)
+    matching_asset_batch_size: int = Field(default=25, ge=1, le=200)
+    matching_auto_match_on_ingest: bool = Field(default=True)
 
     # Remediation workflow attachments & outbound email notifications (optional SMTP)
     remediation_attachment_max_bytes: int = Field(
@@ -462,6 +504,7 @@ class Settings(BaseSettings):
         "oidc_authorize_url",
         "oidc_token_url",
         "aws_kavach_principal_arn",
+        "agent_min_supported_version",
         "smtp_host",
         "smtp_username",
         "sentry_environment",
@@ -479,7 +522,16 @@ class Settings(BaseSettings):
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
         return parse_and_validate_cors_origins(value)
 
-    @field_validator("oidc_redirect_uris", "encryption_previous_keys", mode="before")
+    @field_validator(
+        "oidc_redirect_uris",
+        "encryption_previous_keys",
+        "agent_release_signing_public_keys",
+        "agent_release_allowed_download_hosts",
+        "kb_enabled_sources",
+        "kb_enabled_ecosystems",
+        "kb_enabled_distros",
+        mode="before",
+    )
     @classmethod
     def parse_comma_separated_list(cls, value: str | list[str] | None) -> list[str]:
         if value is None:
@@ -506,6 +558,7 @@ class Settings(BaseSettings):
         "trusted_mtls_proxy_secret",
         "collector_config_signing_key",
         "agent_config_signing_key",
+        "agent_release_signing_private_key",
         "internal_job_secret",
         "nvd_api_key",
         "smtp_password",

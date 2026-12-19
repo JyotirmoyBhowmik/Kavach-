@@ -1,0 +1,149 @@
+name: Kavach Agent Release
+
+on:
+  push:
+    tags:
+      - "agent-v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (without leading v, e.g. 1.2.0)"
+        required: true
+      channel:
+        description: "Default manifest rollout channel (canary|early|stable)"
+        required: false
+        default: "canary"
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  test-and-vet:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - run: go test -race -v ./...
+      - run: go vet ./...
+      - run: GOOS=windows GOARCH=amd64 go vet ./...
+
+  windows-msi:
+    needs: test-and-vet
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: Resolve Version
+        id: meta
+        shell: pwsh
+        run: |
+          $raw = if ("${{ inputs.version }}") { "${{ inputs.version }}" } else { "${{ github.ref_name }}" -replace '^agent-v', '' }
+          $ver = $raw.TrimStart('v')
+          $commitDate = (& git log -1 --format=%cI).Trim()
+          "version=$ver" >> $env:GITHUB_OUTPUT
+          "commit_date=$commitDate" >> $env:GITHUB_OUTPUT
+      - name: Install WiX Toolset v4
+        shell: pwsh
+        run: dotnet tool install --global wix --version 4.*
+      - name: Build Reproducible Windows Binary & MSI (amd64)
+        shell: pwsh
+        run: |
+          cd agent/packaging/windows
+          .\build-msi.ps1 -Version "${{ steps.meta.outputs.version }}" -Arch amd64 -OutDir "..\..\dist-win" `
+            -BuildDate "${{ steps.meta.outputs.commit_date }}" `
+            -ReleaseKeyID "${{ vars.KAVACH_RELEASE_KEY_ID }}" `
+            -ReleasePublicKeyB64 "${{ vars.KAVACH_RELEASE_PUBLIC_KEY_B64 }}"
+      - name: Authenticode Sign Windows Binary & MSI (when PFX secret configured)
+        if: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 != '' }}
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
+          PFX_PASS: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "kavach-codesign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:PFX_B64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "signtool.exe not found" }
+          $exe = "agent\dist-win\kavach-agent-amd64.exe"
+          $msi = "agent\dist-win\kavach-agent-${{ steps.meta.outputs.version }}-amd64.msi"
+          & $signtool sign /fd SHA256 /f $pfxPath /p $env:PFX_PASS /tr http://timestamp.digicert.com /td SHA256 $exe
+          # Re-build MSI embedding the Authenticode-signed exe, then Authenticode-sign the MSI itself
+          cd agent\packaging\windows
+          .\build-msi.ps1 -Version "${{ steps.meta.outputs.version }}" -Arch amd64 -OutDir "..\..\dist-win" -PrebuiltExe "..\..\dist-win\kavach-agent-amd64.exe"
+          cd ..\..\..
+          & $signtool sign /fd SHA256 /f $pfxPath /p $env:PFX_PASS /tr http://timestamp.digicert.com /td SHA256 $msi
+          Remove-Item -Force $pfxPath
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-msi
+          path: agent/dist-win/*.msi
+
+  goreleaser-and-sign:
+    needs: windows-msi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install cryptography
+      - uses: anchore/sbom-action/download-syft@v0
+      - uses: sigstore/cosign-installer@v3
+      - name: Export Reproducible SOURCE_DATE_EPOCH
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: Run GoReleaser (Linux deb/rpm/tar.gz, Windows zip, SBOM, Checksums, Cosign)
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "~> 2"
+          workdir: agent
+          args: release --clean --skip=publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KAVACH_RELEASE_KEY_ID: ${{ vars.KAVACH_RELEASE_KEY_ID }}
+          KAVACH_RELEASE_PUBLIC_KEY_B64: ${{ vars.KAVACH_RELEASE_PUBLIC_KEY_B64 }}
+      - name: Merge Windows MSI, Checksums, Cosign Bundle, and Signed Update Manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KAVACH_RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.KAVACH_RELEASE_SIGNING_PRIVATE_KEY }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          VER="${TAG#agent-v}"
+          if [ -n "${{ inputs.version }}" ]; then VER="${{ inputs.version#v }}"; fi
+          mkdir -p agent/dist
+          find agent/dist -maxdepth 1 -type f
+          # Download MSI artifact and merge into checksums.txt + cosign sign it
+          gh run download "${{ github.run_id }}" -n windows-msi -D agent/dist || true
+          (cd agent/dist && for f in *.msi; do [ -f "$f" ] && sha256sum "$f" >> checksums.txt && cosign sign-blob --bundle="${f}.sigstore.json" --yes "$f"; done)
+          cosign sign-blob --bundle="agent/dist/checksums.txt.sigstore.json" --yes "agent/dist/checksums.txt"
+          if [ -n "${KAVACH_RELEASE_SIGNING_PRIVATE_KEY:-}" ]; then
+            python3 agent/scripts/sign-release-manifest.py \
+              --version "$VER" \
+              --channel "${{ inputs.channel || 'canary' }}" \
+              --dist-dir agent/dist \
+              --download-base-url "https://github.com/${{ github.repository }}/releases/download/${TAG}"
+          fi
+      - name: Upload Release Assets
+        if: startsWith(github.ref, 'refs/tags/agent-v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ github.ref_name }}" agent/dist/*.tar.gz agent/dist/*.zip agent/dist/*.deb agent/dist/*.rpm agent/dist/*.msi agent/dist/*.sbom.spdx.json agent/dist/checksums.txt agent/dist/*.sigstore.json agent/dist/release-manifest-*.json \
+            --title "Kavach Agent ${GITHUB_REF_NAME}" \
+            --generate-notes \
+            --clobber || gh release upload "${{ github.ref_name }}" agent/dist/*.tar.gz agent/dist/*.zip agent/dist/*.deb agent/dist/*.rpm agent/dist/*.msi agent/dist/*.sbom.spdx.json agent/dist/checksums.txt agent/dist/*.sigstore.json agent/dist/release-manifest-*.json --clobber

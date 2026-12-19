@@ -8,6 +8,7 @@ from uuid import UUID
 
 from app.models.scan import FindingStatus, Severity
 from app.schemas.reporting import (
+    AgentCoverageResponse,
     CollectorHealthItem,
     ConnectorHealthItem,
     ConnectorHealthResponse,
@@ -18,6 +19,7 @@ from app.schemas.reporting import (
     OpenFindingsBySeverityResponse,
     OpenKevItem,
     OpenKevResponse,
+    ReopenRateResponse,
     RiskyAssetItem,
     SeverityCountItem,
     SlaComplianceResponse,
@@ -25,6 +27,10 @@ from app.schemas.reporting import (
     SourceCoverageResponse,
     Trend90dResponse,
     TrendPoint,
+)
+from app.services.remediation_loop import (
+    compute_agent_coverage,
+    compute_reopen_metrics,
 )
 from app.services.risk_scoring import CLOSED_SLA_STATUSES
 
@@ -100,6 +106,7 @@ class MetricFindingRecord:
     scanner: str = "manual"
     seen_sources: tuple[str, ...] = ()
     assigned_to_group_id: UUID | None = None
+    reopened_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -133,6 +140,13 @@ class MetricCollectorRecord:
 
 
 @dataclass(frozen=True)
+class MetricAgentRecord:
+    id: UUID
+    asset_id: UUID
+    status: str
+
+
+@dataclass(frozen=True)
 class DashboardMetricSnapshotInput:
     tenant_id: UUID
     scope_key: str
@@ -142,6 +156,7 @@ class DashboardMetricSnapshotInput:
     source_links: Sequence[MetricSourceLinkRecord] = field(default_factory=tuple)
     connectors: Sequence[MetricConnectorRecord] = field(default_factory=tuple)
     collectors: Sequence[MetricCollectorRecord] = field(default_factory=tuple)
+    agents: Sequence[MetricAgentRecord] = field(default_factory=tuple)
 
 
 def compute_dashboard_metrics(
@@ -536,6 +551,32 @@ def compute_dashboard_metrics(
         generated_at=current_time,
     )
 
+    # 10. Closed-loop reopen rate & endpoint agent coverage
+    reopen_raw = compute_reopen_metrics((f.status, f.reopened_count) for f in snapshot.findings)
+    reopen_response = ReopenRateResponse(
+        ever_resolved_count=reopen_raw.ever_resolved_count,
+        reopened_findings_count=reopen_raw.reopened_findings_count,
+        total_reopened_events=reopen_raw.total_reopened_events,
+        reopen_rate_pct=reopen_raw.reopen_rate_pct,
+        cache_hit=cache_hit,
+        generated_at=current_time,
+    )
+
+    cov_raw = compute_agent_coverage(
+        (str(a.id) for a in snapshot.assets),
+        ((str(ag.asset_id), ag.status) for ag in snapshot.agents),
+    )
+    agent_coverage_response = AgentCoverageResponse(
+        total_assets=cov_raw.total_assets,
+        assets_with_agent=cov_raw.assets_with_agent,
+        assets_without_agent=cov_raw.assets_without_agent,
+        active_agents=cov_raw.active_agents,
+        offline_agents=cov_raw.offline_agents,
+        coverage_pct=cov_raw.coverage_pct,
+        cache_hit=cache_hit,
+        generated_at=current_time,
+    )
+
     return DashboardMetricsResponse(
         tenant_id=snapshot.tenant_id,
         scope_key=snapshot.scope_key,
@@ -550,4 +591,6 @@ def compute_dashboard_metrics(
         findings_by_group=group_items,
         coverage_by_source=coverage_response,
         connector_health=connector_health_response,
+        reopen_metrics=reopen_response,
+        agent_coverage=agent_coverage_response,
     )

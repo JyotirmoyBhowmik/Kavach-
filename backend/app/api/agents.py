@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import json
+import logging
 
-from fastapi import APIRouter, Depends, Header, Request, Response, status
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent_auth import decompress_agent_payload
 from app.core.config import Settings, get_settings
-from app.core.database import get_auth_db_session
+from app.core.database import get_auth_db_session, set_rls_context
 from app.core.errors import ErrorCode, ErrorEnvelope, KavachError
 from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import (
@@ -18,10 +21,13 @@ from app.core.rate_limit import (
     rate_limit_ip,
 )
 from app.repositories.agent_inventory_repository import AgentInventoryRepository
+from app.repositories.agent_release_repository import AgentReleaseRepository
 from app.repositories.agent_repository import AgentRepository
 from app.repositories.agent_snapshot_repository import AgentSnapshotRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.connector_repository import ConnectorRepository
+from app.repositories.iam_repository import IamRepository
+from app.repositories.matching_repository import MatchingRepository
 from app.schemas.agent import (
     AgentEnrollRequest,
     AgentEnrollResponse,
@@ -30,10 +36,15 @@ from app.schemas.agent import (
     AgentInventoryIngestResponse,
     AgentRotateRequest,
     AgentRotateResponse,
+    AgentUpdateManifestPollResponse,
     SignedAgentConfigEnvelope,
 )
 from app.services.agent_inventory_service import AgentInventoryService
+from app.services.agent_release_service import AgentReleaseService
 from app.services.agent_service import AgentService
+from app.services.matching_service import MatchingService
+
+logger = logging.getLogger("kavach.api.agents")
 
 MAX_ENROLL_WIRE_BYTES = 32 * 1024
 MAX_HEARTBEAT_WIRE_BYTES = 64 * 1024
@@ -68,6 +79,18 @@ def get_agent_inventory_machine_service(
         agent_repo=AgentRepository(session),
         inventory_repo=AgentInventoryRepository(session),
         snapshot_repo=AgentSnapshotRepository(session),
+        audit_repo=AuditRepository(session),
+        settings=settings,
+    )
+
+
+def get_agent_release_machine_service(
+    session: AsyncSession = Depends(get_auth_db_session),
+    settings: Settings = Depends(get_settings),
+) -> AgentReleaseService:
+    return AgentReleaseService(
+        release_repo=AgentReleaseRepository(session),
+        iam_repo=IamRepository(session),
         audit_repo=AuditRepository(session),
         settings=settings,
     )
@@ -108,6 +131,44 @@ def _parse_json_model(raw_bytes: bytes, model_cls: type):  # type: ignore[type-a
             status_code=422,
             details=details,
         ) from exc
+
+
+async def _run_inline_inventory_matching(
+    *,
+    session: AsyncSession,
+    settings: Settings,
+    agent: object,
+    result: AgentInventoryIngestResponse,
+) -> None:
+    if (
+        not settings.matching_auto_match_on_ingest
+        or result.deduplicated
+        or result.replayed
+    ):
+        return
+    try:
+        async with session.begin_nested():
+            await set_rls_context(
+                session,
+                tenant_id=agent.tenant_id,  # type: ignore[attr-defined]
+                bypass_rls=False,
+                auth_lookup=True,
+            )
+            matcher = MatchingService(
+                matching_repo=MatchingRepository(session),
+                audit_repo=AuditRepository(session),
+                settings=settings,
+            )
+            await matcher.match_asset_inline(
+                tenant_id=agent.tenant_id,  # type: ignore[attr-defined]
+                asset_id=agent.asset_id,  # type: ignore[attr-defined]
+            )
+    except Exception:
+        logger.warning(
+            "Inline vulnerability matching after agent ingest failed; deferring to scheduler",
+            extra={"agent_id": str(getattr(agent, "id", "")), "asset_id": str(result.asset_id)},
+            exc_info=True,
+        )
 
 
 @agent_machine_v1_router.post(
@@ -269,6 +330,9 @@ async def agent_ingest_inventory(
         raw_bytes=uncompressed,
         ip_address=extract_client_ip(request, settings),
     )
+    await _run_inline_inventory_matching(
+        session=session, settings=settings, agent=agent, result=result
+    )
     await session.commit()
     return result
 
@@ -316,6 +380,9 @@ async def agent_ingest_inventory_delta(
         raw_bytes=uncompressed,
         ip_address=extract_client_ip(request, settings),
     )
+    await _run_inline_inventory_matching(
+        session=session, settings=settings, agent=agent, result=result
+    )
     await session.commit()
     return result
 
@@ -354,3 +421,53 @@ async def agent_get_config(
         {"agent_id": str(agent.id), "config_version": envelope.config_version, "config": envelope.config.model_dump(mode="json")},
     )
     return maybe_304 if maybe_304 is not None else envelope
+
+
+@agent_machine_v1_router.get(
+    "/update-manifest",
+    response_model=AgentUpdateManifestPollResponse,
+    responses={
+        304: {"description": "Not Modified (ETag matched If-None-Match)"},
+        401: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
+    },
+    summary="Fetch Ed25519-signed agent update manifest and staged rollout eligibility",
+)
+async def agent_get_update_manifest(
+    request: Request,
+    response: Response,
+    os_family: Literal["linux", "windows"] | None = Query(default=None, alias="os"),
+    arch: Literal["amd64", "arm64"] | None = Query(default=None),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_agent_id: str | None = Header(default=None, alias="X-Kavach-Agent-Id"),
+    session: AsyncSession = Depends(get_auth_db_session),
+    auth_service: AgentService = Depends(get_agent_machine_service),
+    release_service: AgentReleaseService = Depends(get_agent_release_machine_service),
+) -> AgentUpdateManifestPollResponse | Response:
+    agent = await auth_service.authenticate_agent_request(
+        client_cert_sha256=x_client_cert_sha256,
+        agent_id_header=x_kavach_agent_id,
+        authorization_header=authorization,
+        method="GET",
+        path=request.url.path,
+        raw_body=b"",
+        rate_limit_scope="update_manifest",
+        max_requests=30,
+        window_seconds=3600,
+    )
+    target_os = os_family or (agent.os_family if agent.os_family in ("linux", "windows") else "linux")
+    target_arch = arch or (agent.os_arch if agent.os_arch in ("amd64", "arm64") else "amd64")
+    poll_resp = await release_service.poll_update_manifest(
+        agent=agent,
+        target_os=target_os,
+        target_arch=target_arch,
+    )
+    await session.commit()
+    maybe_304 = apply_etag_or_304(
+        request,
+        response,
+        poll_resp.model_dump(mode="json"),
+    )
+    return maybe_304 if maybe_304 is not None else poll_resp

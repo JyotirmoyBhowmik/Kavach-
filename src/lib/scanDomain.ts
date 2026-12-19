@@ -14,7 +14,12 @@ export {
   type ParsedScanOutput,
   type ScannerOptionSpec,
 } from './scanValidation';
-export { parseGenericCsvScan, parseNessusXmlScan, parseTrivyJsonScan } from './scanParsers';
+export {
+  parseGenericCsvScan,
+  parseNessusXmlScan,
+  parseNmapXmlScan,
+  parseTrivyJsonScan,
+} from './scanParsers';
 export { parseNucleiScan, parseSarifScan, parseScanContent } from './scanParsersExt';
 export {
   ingestParsedScan,

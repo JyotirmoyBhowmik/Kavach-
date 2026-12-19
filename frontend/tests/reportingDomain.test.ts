@@ -8,6 +8,7 @@ import {
   sanitizeCsvCellClient,
 } from '../src/lib/reportingDomain';
 import type {
+  AgentSummary,
   AssetRecord,
   CollectorRecord,
   ConnectorAlertRecord,
@@ -113,6 +114,8 @@ test('computeDashboardMetricsClient calculates all 10 metrics deterministically'
       is_kev: true,
       epss_score: 0.9,
       cvss_score: 9.8,
+      match_confidence: null,
+      vex_suppression_id: null,
       comments_count: 0,
       attachments_count: 0,
       pending_exceptions_count: 0,
@@ -162,6 +165,8 @@ test('computeDashboardMetricsClient calculates all 10 metrics deterministically'
       is_kev: false,
       epss_score: 0.4,
       cvss_score: 8.1,
+      match_confidence: null,
+      vex_suppression_id: null,
       comments_count: 0,
       attachments_count: 0,
       pending_exceptions_count: 0,
@@ -218,6 +223,10 @@ test('computeDashboardMetricsClient calculates all 10 metrics deterministically'
     },
   ];
 
+  const agents: Pick<AgentSummary, 'id' | 'asset_id' | 'status'>[] = [
+    { id: 'ag1', asset_id: 'a1', status: 'active' },
+  ];
+
   const metrics = computeDashboardMetricsClient({
     tenantId: 'org1',
     scopeKey: 'tenant',
@@ -227,6 +236,7 @@ test('computeDashboardMetricsClient calculates all 10 metrics deterministically'
     connectors,
     connectorAlerts: alerts,
     collectors,
+    agents,
     now: NOW,
   });
 
@@ -244,6 +254,11 @@ test('computeDashboardMetricsClient calculates all 10 metrics deterministically'
   assert.equal(metrics.coverage_by_source.covered_assets, 2);
   assert.equal(metrics.connector_health.healthy_count, 1);
   assert.equal(metrics.connector_health.collectors_online, 1);
+  assert.equal(metrics.reopen_metrics.ever_resolved_count, 1);
+  assert.equal(metrics.reopen_metrics.reopen_rate_pct, 0);
+  assert.equal(metrics.agent_coverage.assets_with_agent, 1);
+  assert.equal(metrics.agent_coverage.assets_without_agent, 1);
+  assert.equal(metrics.agent_coverage.coverage_pct, 50);
 
   assert.equal(sanitizeCsvCellClient('=CMD()'), "'=CMD()");
   assert.equal(sanitizeCsvCellClient('  +1+1'), "'  +1+1");
@@ -252,6 +267,8 @@ test('computeDashboardMetricsClient calculates all 10 metrics deterministically'
   const csv = buildDashboardCsvStringClient(metrics, 'executive');
   assert.match(csv, /edge-gw-01/);
   assert.match(csv, /sla_compliance_pct=50/);
+  assert.match(csv, /reopen_rate/);
+  assert.match(csv, /agent_coverage/);
   assert.match(csv, /trend_90d/);
   assert.match(csv, /connector_health/);
 

@@ -6,6 +6,7 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -209,6 +210,10 @@ class Agent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     last_snapshot_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     last_inventory_sequence: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_state_digest_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    update_status: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    update_reported_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     offline_alerted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -217,6 +222,64 @@ class Agent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         PG_UUID(as_uuid=True), nullable=True
     )
     revoked_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AgentReleaseChannel(StrEnum):
+    """Release rollout channels for signed endpoint agent auto-updates."""
+
+    CANARY = "canary"
+    EARLY = "early"
+    STABLE = "stable"
+
+
+class AgentRelease(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Signed endpoint agent release manifest with tenant-scoped staged rollout and min-version policy."""
+
+    __tablename__ = "agent_releases"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_agent_releases_tenant_id"),
+        UniqueConstraint("tenant_id", "version", name="uq_agent_releases_tenant_version"),
+        ForeignKeyConstraint(
+            ["tenant_id", "created_by_user_id"],
+            ["users.tenant_id", "users.id"],
+            name="fk_agent_releases_created_by",
+        ),
+        CheckConstraint(
+            "channel IN ('canary', 'early', 'stable')",
+            name="ck_agent_releases_channel_valid",
+        ),
+        CheckConstraint(
+            "rollout_percent >= 0 AND rollout_percent <= 100",
+            name="ck_agent_releases_rollout_range",
+        ),
+        Index("ix_agent_releases_tenant_id", "tenant_id"),
+        Index("ix_agent_releases_tenant_active", "tenant_id", "is_active", "channel"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    version: Mapped[str] = mapped_column(String(64), nullable=False)
+    channel: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=AgentReleaseChannel.STABLE.value
+    )
+    rollout_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    target_group_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    min_supported_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    artifacts: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    key_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    signature: Mapped[str] = mapped_column(String(256), nullable=False)
+    release_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    halted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    halted_reason: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
 
 
 class AgentIngestRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):

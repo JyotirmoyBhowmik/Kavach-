@@ -8,8 +8,10 @@ export type AppRouteId =
   | 'scans'
   | 'findings'
   | 'vulnerabilities'
+  | 'assessments'
   | 'connectors'
   | 'collectors'
+  | 'agentless'
   | 'agents'
   | 'integrations'
   | 'users-teams'
@@ -33,7 +35,7 @@ export type AssetSortField =
 
 export type SortDirection = 'asc' | 'desc';
 
-export type ScannerType = 'csv' | 'nessus' | 'trivy' | 'nuclei' | 'sarif';
+export type ScannerType = 'csv' | 'nessus' | 'trivy' | 'nuclei' | 'sarif' | 'nmap';
 
 export type ScanType = 'full' | 'incremental';
 
