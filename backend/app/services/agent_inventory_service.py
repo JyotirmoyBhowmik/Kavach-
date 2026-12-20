@@ -13,7 +13,8 @@ from app.core.config import Settings
 from app.core.encoding import validate_json_depth
 from app.core.errors import ConflictError, ErrorCode, KavachError
 from app.core.logging import request_id_ctx
-from app.models.agent import Agent, AgentStatus, InventorySnapshot
+from app.models.agent import Agent, AgentStatus
+from app.models.agent_inventory import InventorySnapshot
 from app.repositories.agent_inventory_repository import AgentInventoryRepository
 from app.repositories.agent_repository import AgentRepository
 from app.repositories.agent_snapshot_repository import AgentSnapshotRepository

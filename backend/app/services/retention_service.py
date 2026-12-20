@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from app.core.errors import AppError
+from app.core.errors import ErrorCode, KavachError
 from app.core.security import Principal
 from app.models.retention import TenantRetentionPolicy
 from app.repositories.audit_repository import AuditRepository
@@ -87,9 +87,9 @@ class RetentionService:
         try:
             validated = validate_retention_bounds(raw_updates)
         except ValueError as exc:
-            raise AppError(
+            raise KavachError(
                 status_code=422,
-                code="invalid_retention_policy",
+                code=ErrorCode.VALIDATION_ERROR,
                 message=str(exc),
             ) from exc
 
