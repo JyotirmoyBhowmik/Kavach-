@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { KavachApiClient } from '../api/client';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import {
@@ -119,6 +119,9 @@ export function useReportingActions(args: ReportingHookArgs) {
     );
   }, [demoReportExports, isDemoMode, liveReportExports, user]);
 
+  const fallbackRef = useRef({ demoDashboardMetrics, reportExports });
+  fallbackRef.current = { demoDashboardMetrics, reportExports };
+
   const refreshDashboardMetrics = useCallback(
     async (refresh = false): Promise<DashboardMetricsResponse | null> => {
       if (!user) return null;
@@ -129,9 +132,9 @@ export function useReportingActions(args: ReportingHookArgs) {
         setLiveDashboardMetrics(res);
         return res;
       }
-      return demoDashboardMetrics;
+      return fallbackRef.current.demoDashboardMetrics;
     },
-    [apiBase, apiClient, demoDashboardMetrics, isDemoMode, setLiveDashboardMetrics, user],
+    [apiBase, apiClient, isDemoMode, setLiveDashboardMetrics, user],
   );
 
   const refreshMyReports = useCallback(async (): Promise<ReportExportRecord[]> => {
@@ -143,8 +146,8 @@ export function useReportingActions(args: ReportingHookArgs) {
       setLiveReportExports(res.items);
       return res.items;
     }
-    return reportExports;
-  }, [apiBase, apiClient, isDemoMode, reportExports, setLiveReportExports, user]);
+    return fallbackRef.current.reportExports;
+  }, [apiBase, apiClient, isDemoMode, setLiveReportExports, user]);
 
   const generateReportExport = useCallback(
     async (input: ReportExportCreateInput): Promise<ReportExportRecord> => {

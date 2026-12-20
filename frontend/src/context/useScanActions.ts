@@ -1,4 +1,4 @@
-import { useCallback, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { KavachApiClient } from '../api/client';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import {
@@ -45,16 +45,19 @@ export function useScanActions(args: ScanHookArgs) {
     appendAudit,
   } = args;
 
+  const scansRef = useRef(scans);
+  scansRef.current = scans;
+
   const refreshScans = useCallback(async (): Promise<ScanRecord[]> => {
     if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
-      return scans;
+      return scansRef.current;
     }
     const resp = await apiClient.requestJson<{ items: ScanRecord[]; total: number }>(
       '/api/v1/scans?page=1&page_size=100',
     );
     setScans(resp.items);
     return resp.items;
-  }, [apiBase, apiClient, scans, setScans]);
+  }, [apiBase, apiClient, setScans]);
 
   const listScanFindings = useCallback(
     async (scanId: string): Promise<IngestedFindingSummary[]> => {

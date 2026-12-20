@@ -1,4 +1,4 @@
-import { useCallback, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { KavachApiClient } from '../api/client';
 import {
   computeOfflineCollectorAlerts,
@@ -27,6 +27,9 @@ export interface CollectorHookArgs {
 export function useCollectorActions(args: CollectorHookArgs) {
   const { apiClient, user, collectors, setCollectors, setCollectorAlerts, appendAudit } = args;
 
+  const collectorsRef = useRef(collectors);
+  collectorsRef.current = collectors;
+
   const refreshCollectors = useCallback(async () => {
     if (!user) return;
     if (import.meta.env.VITE_DEMO_MODE !== 'true') {
@@ -38,8 +41,8 @@ export function useCollectorActions(args: CollectorHookArgs) {
       setCollectorAlerts(alertData.items);
       return;
     }
-    setCollectorAlerts(computeOfflineCollectorAlerts(collectors));
-  }, [apiClient, collectors, setCollectorAlerts, setCollectors, user]);
+    setCollectorAlerts(computeOfflineCollectorAlerts(collectorsRef.current));
+  }, [apiClient, setCollectorAlerts, setCollectors, user]);
 
   const createCollector = useCallback(
     async (values: CollectorFormValues): Promise<CollectorCreateResponse> => {

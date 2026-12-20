@@ -1,4 +1,4 @@
-import { useCallback, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { KavachApiClient } from '../api/client';
 import {
   canMutateAssetForTeam,
@@ -29,16 +29,19 @@ export interface AssetHookArgs {
 export function useAssetActions(args: AssetHookArgs) {
   const { apiClient, apiBase, user, teams, assets, setAssets, appendAudit } = args;
 
+  const assetsRef = useRef(assets);
+  assetsRef.current = assets;
+
   const refreshAssets = useCallback(async (): Promise<AssetRecord[]> => {
     if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
-      return assets;
+      return assetsRef.current;
     }
     const resp = await apiClient.requestJson<{ items: AssetRecord[]; total: number }>(
       '/api/v1/assets?page=1&page_size=100',
     );
     setAssets(resp.items);
     return resp.items;
-  }, [apiBase, apiClient, assets, setAssets]);
+  }, [apiBase, apiClient, setAssets]);
 
   const getAssetDetail = useCallback(
     async (assetId: string): Promise<AssetRecord> => {

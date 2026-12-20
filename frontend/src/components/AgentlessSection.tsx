@@ -142,8 +142,8 @@ export function AgentlessSection() {
   const [savingDenylist, setSavingDenylist] = useState(false);
 
   const previewInitRef = useRef(false);
-  const refreshRefs = useRef({ refreshTeams, refreshCollectors });
-  refreshRefs.current = { refreshTeams, refreshCollectors };
+  const refreshRefs = useRef({ refreshTeams, refreshCollectors, teams, collectors });
+  refreshRefs.current = { refreshTeams, refreshCollectors, teams, collectors };
 
   const loadAgentlessData = useCallback(async () => {
     setLoading(true);
@@ -154,8 +154,8 @@ export function AgentlessSection() {
         if (!previewInitRef.current) {
           const seed = createInitialPreviewAgentlessState(
             tenant?.id ?? user?.tenant_id ?? 'tenant-default',
-            teams[0]?.id ?? 'group-platform',
-            collectors[0]?.id ?? 'collector-vpc-01',
+            refreshRefs.current.teams[0]?.id ?? 'group-platform',
+            refreshRefs.current.collectors[0]?.id ?? 'collector-vpc-01',
             user?.email ?? 'security.admin@northstar.internal',
           );
           setControls(seed.controls);
@@ -186,7 +186,7 @@ export function AgentlessSection() {
     } finally {
       setLoading(false);
     }
-  }, [apiClient, collectors, isDemo, teams, tenant?.id, user?.email, user?.tenant_id]);
+  }, [apiClient, isDemo, tenant?.id, user?.email, user?.tenant_id]);
 
   useEffect(() => {
     void loadAgentlessData();

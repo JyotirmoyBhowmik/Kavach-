@@ -1,4 +1,4 @@
-import { useCallback, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { KavachApiClient } from '../api/client';
 import type {
   DomainListResponse,
@@ -38,14 +38,17 @@ export function useTenantGovernanceActions(args: TenantGovernanceHookArgs) {
     setGroups,
   } = args;
 
+  const stateRef = useRef({ tenantSettings, domains, groups });
+  stateRef.current = { tenantSettings, domains, groups };
+
   const refreshTenantSettings = useCallback(async (): Promise<TenantResponse | null> => {
     if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
-      return tenantSettings;
+      return stateRef.current.tenantSettings;
     }
     const resp = await apiClient.requestJson<TenantResponse>('/api/v1/tenants/current/settings');
     setTenantSettings(resp);
     return resp;
-  }, [apiBase, apiClient, setTenantSettings, tenantSettings]);
+  }, [apiBase, apiClient, setTenantSettings]);
 
   const updateTenantSettings = useCallback(
     async (payload: Partial<TenantSettings>): Promise<TenantResponse> => {
@@ -110,12 +113,12 @@ export function useTenantGovernanceActions(args: TenantGovernanceHookArgs) {
 
   const refreshDomains = useCallback(async (): Promise<DomainRecord[]> => {
     if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
-      return domains;
+      return stateRef.current.domains;
     }
     const resp = await apiClient.requestJson<DomainListResponse>('/api/v1/domains');
     setDomains(resp.items);
     return resp.items;
-  }, [apiBase, apiClient, domains, setDomains]);
+  }, [apiBase, apiClient, setDomains]);
 
   const createDomain = useCallback(
     async (input: { name: string; slug: string; description?: string }): Promise<DomainRecord> => {
@@ -174,14 +177,14 @@ export function useTenantGovernanceActions(args: TenantGovernanceHookArgs) {
   const refreshGroups = useCallback(
     async (domainId?: string): Promise<GroupRecord[]> => {
       if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
-        return groups;
+        return stateRef.current.groups;
       }
       const qs = domainId ? `?domain_id=${encodeURIComponent(domainId)}` : '';
       const resp = await apiClient.requestJson<GroupListResponse>(`/api/v1/groups${qs}`);
       setGroups(resp.items);
       return resp.items;
     },
-    [apiBase, apiClient, groups, setGroups],
+    [apiBase, apiClient, setGroups],
   );
 
   const createGroup = useCallback(

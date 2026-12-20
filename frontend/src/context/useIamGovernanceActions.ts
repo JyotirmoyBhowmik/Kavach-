@@ -1,4 +1,4 @@
-import { useCallback, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { KavachApiClient } from '../api/client';
 import { normalizeUserSummary } from '../lib/authDomain';
 import type {
@@ -46,9 +46,12 @@ export function useIamGovernanceActions(args: IamHookArgs) {
     appendAudit,
   } = args;
 
+  const stateRef = useRef({ users, teams, auditLogs });
+  stateRef.current = { users, teams, auditLogs };
+
   const refreshUsers = useCallback(async (): Promise<UserSummary[]> => {
     if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
-      return users;
+      return stateRef.current.users;
     }
     const resp = await apiClient.requestJson<{ items: UserSummary[]; total: number }>(
       '/api/v1/users',
@@ -56,18 +59,18 @@ export function useIamGovernanceActions(args: IamHookArgs) {
     const normalized = resp.items.map(normalizeUserSummary);
     setUsers(normalized);
     return normalized;
-  }, [apiBase, apiClient, setUsers, users]);
+  }, [apiBase, apiClient, setUsers]);
 
   const refreshTeams = useCallback(async (): Promise<TeamRecord[]> => {
     if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
-      return teams;
+      return stateRef.current.teams;
     }
     const resp = await apiClient.requestJson<{ items: TeamRecord[]; total: number }>(
       '/api/v1/teams',
     );
     setTeams(resp.items);
     return resp.items;
-  }, [apiBase, apiClient, setTeams, teams]);
+  }, [apiBase, apiClient, setTeams]);
 
   const createUser = useCallback(
     async (input: {
@@ -261,9 +264,10 @@ export function useIamGovernanceActions(args: IamHookArgs) {
   const refreshAuditLogs = useCallback(
     async (options: AuditLogQueryOptions = {}): Promise<AuditLogListResponse> => {
       if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
+        const currentAuditLogs = stateRef.current.auditLogs;
         return {
-          items: auditLogs,
-          total: auditLogs.length,
+          items: currentAuditLogs,
+          total: currentAuditLogs.length,
           limit: options.limit ?? 50,
           next_cursor: null,
           has_more: false,
@@ -289,7 +293,6 @@ export function useIamGovernanceActions(args: IamHookArgs) {
     [
       apiBase,
       apiClient,
-      auditLogs,
       setAuditLogs,
       setAuditLogsHasMore,
       setAuditLogsNextCursor,
