@@ -83,7 +83,7 @@ jobs:
           cd ..\..\..
           & $signtool sign /fd SHA256 /f $pfxPath /p $env:PFX_PASS /tr http://timestamp.digicert.com /td SHA256 $msi
           Remove-Item -Force $pfxPath
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-msi
           path: agent/dist-win/*.msi
