@@ -19,7 +19,7 @@ from app.models.connector import (
     SyncRun,
     SyncRunStatus,
 )
-from app.models.iam import User
+from app.models.iam import RoleModel, User
 
 
 def connector_advisory_lock_key(connector_id: UUID) -> int:
@@ -223,10 +223,11 @@ class SchedulerRepository:
         """Return active tenant admin email addresses for repeated-failure alerting."""
         stmt = (
             select(User.email)
+            .join(RoleModel, User.role_id == RoleModel.id)
             .where(
                 User.tenant_id == tenant_id,
                 User.is_active.is_(True),
-                User.role.in_([Role.TENANT_ADMIN.value, Role.PLATFORM_ADMIN.value]),
+                RoleModel.name.in_([Role.TENANT_ADMIN.value, Role.PLATFORM_ADMIN.value]),
             )
             .order_by(User.email.asc())
         )
@@ -238,6 +239,7 @@ class SchedulerRepository:
         *,
         tenant_id: UUID,
         connector_id: UUID,
+        owner_group_id: UUID,
         alert_type: ConnectorAlertType,
         consecutive_failures: int,
         message: str,
@@ -262,8 +264,8 @@ class SchedulerRepository:
         if existing is not None:
             existing.consecutive_failures = consecutive_failures
             existing.message = message[:1000]
-            existing.notified_emails = list(notified_emails)
-            existing.last_triggered_at = now
+            existing.notified_admin_emails = list(notified_emails)
+            existing.updated_at = now
             self._session.add(existing)
             await self._session.flush()
             return existing, False
@@ -271,13 +273,14 @@ class SchedulerRepository:
         alert = ConnectorAlert(
             tenant_id=tenant_id,
             connector_id=connector_id,
+            owner_group_id=owner_group_id,
             alert_type=alert_type.value,
             status=ConnectorAlertStatus.OPEN.value,
             consecutive_failures=consecutive_failures,
             message=message[:1000],
-            notified_emails=list(notified_emails),
-            first_triggered_at=now,
-            last_triggered_at=now,
+            notified_admin_emails=list(notified_emails),
+            created_at=now,
+            updated_at=now,
         )
         self._session.add(alert)
         await self._session.flush()
@@ -348,7 +351,7 @@ class SchedulerRepository:
         total_stmt = select(func.count()).select_from(filtered_stmt.subquery())
         total = int((await self._session.execute(total_stmt)).scalar() or 0)
 
-        rows_stmt = filtered_stmt.order_by(ConnectorAlert.last_triggered_at.desc()).limit(limit)
+        rows_stmt = filtered_stmt.order_by(ConnectorAlert.updated_at.desc()).limit(limit)
         rows = [(row[0], row[1]) for row in (await self._session.execute(rows_stmt)).all()]
         return rows, total, open_count
 

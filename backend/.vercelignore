@@ -1,0 +1,18 @@
+# Exclude non-runtime files from Vercel serverless deployment bundles.
+# Keep app/ (except tests), api/, alembic/, alembic.ini, scripts/ (used by vercel_migrate.py),
+# pyproject.toml, and requirements.txt.
+
+app/tests/
+docs/
+openapi.json
+Dockerfile
+.dockerignore
+.env.example
+*.egg-info/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+tests/

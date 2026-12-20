@@ -796,13 +796,14 @@ class FakeConnectorAlertRecord:
     id: UUID
     tenant_id: UUID
     connector_id: UUID
-    alert_type: str
+    owner_group_id: UUID | None = None
+    alert_type: str = ConnectorAlertType.REPEATED_FAILURE.value
+    severity: str = "critical"
     status: str = ConnectorAlertStatus.OPEN.value
     consecutive_failures: int = 1
     message: str = ""
-    notified_emails: list[str] = field(default_factory=list)
-    first_triggered_at: datetime = field(default_factory=lambda: datetime.now(UTC))
-    last_triggered_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    last_error: str | None = None
+    notified_admin_emails: list[str] = field(default_factory=list)
     acknowledged_at: datetime | None = None
     acknowledged_by_user_id: UUID | None = None
     resolved_at: datetime | None = None
@@ -2042,6 +2043,7 @@ class FakeSchedulerRepository:
         *,
         tenant_id: UUID,
         connector_id: UUID,
+        owner_group_id: UUID,
         alert_type: ConnectorAlertType,
         consecutive_failures: int,
         message: str,
@@ -2057,8 +2059,7 @@ class FakeSchedulerRepository:
             ):
                 existing.consecutive_failures = consecutive_failures
                 existing.message = message[:1000]
-                existing.notified_emails = list(notified_emails)
-                existing.last_triggered_at = now
+                existing.notified_admin_emails = list(notified_emails)
                 existing.updated_at = now
                 return existing, False
 
@@ -2066,13 +2067,12 @@ class FakeSchedulerRepository:
             id=uuid4(),
             tenant_id=tenant_id,
             connector_id=connector_id,
+            owner_group_id=owner_group_id,
             alert_type=alert_type.value,
             status=ConnectorAlertStatus.OPEN.value,
             consecutive_failures=consecutive_failures,
             message=message[:1000],
-            notified_emails=list(notified_emails),
-            first_triggered_at=now,
-            last_triggered_at=now,
+            notified_admin_emails=list(notified_emails),
             created_at=now,
             updated_at=now,
         )
@@ -2131,7 +2131,7 @@ class FakeSchedulerRepository:
         )
         if status_filter is not None:
             matched = [(a, name) for a, name in matched if a.status == status_filter.value]
-        matched.sort(key=lambda pair: pair[0].last_triggered_at, reverse=True)
+        matched.sort(key=lambda pair: pair[0].updated_at, reverse=True)
         return matched[:limit], len(matched), open_count
 
     async def get_alert_by_id(

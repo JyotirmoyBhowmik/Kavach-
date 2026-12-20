@@ -1,22 +1,124 @@
-name: Cleanup Neon Preview Branch
+name: Cleanup Neon Preview Branches
 
 on:
   pull_request:
-    types: [closed]
+    types: [opened, synchronize, reopened, closed]
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: neon-preview-branch-cleanup
+  cancel-in-progress: false
+
 jobs:
-  delete-neon-preview-branch:
-    name: Delete Ephemeral Neon PR Branch
+  prune-neon-preview-branches:
+    name: Keep Only 2 Newest Neon Preview Branches
     runs-on: ubuntu-latest
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      MAX_PREVIEW_BRANCHES: "2"
+      PR_EVENT_ACTION: ${{ github.event.action }}
+      PR_NUMBER: ${{ github.event.number }}
+      PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
     steps:
-      - name: Delete Neon branch preview/pr-${{ github.event.number }}
-        uses: neondatabase/delete-branch-action@v3
-        continue-on-error: true
-        with:
-          project_id: ${{ secrets.NEON_PROJECT_ID }}
-          branch: preview/pr-${{ github.event.number }}
-          api_key: ${{ secrets.NEON_API_KEY }}
+      - name: Delete closed PR branch and prune old preview branches beyond limit
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          project_id = os.environ.get("NEON_PROJECT_ID", "").strip()
+          api_key = os.environ.get("NEON_API_KEY", "").strip()
+          if not project_id or not api_key:
+              print("Skipping Neon cleanup: NEON_PROJECT_ID or NEON_API_KEY secret is not configured.")
+              sys.exit(0)
+
+          max_keep = max(0, int(os.environ.get("MAX_PREVIEW_BRANCHES", "2")))
+          pr_action = os.environ.get("PR_EVENT_ACTION", "")
+          pr_number = os.environ.get("PR_NUMBER", "").strip()
+          pr_head_ref = os.environ.get("PR_HEAD_REF", "").strip()
+
+          base_url = f"https://console.neon.tech/api/v2/projects/{urllib.parse.quote(project_id, safe='')}"
+          headers = {
+              "Authorization": f"Bearer {api_key}",
+              "Accept": "application/json",
+              "User-Agent": "kavach-neon-preview-cleanup",
+          }
+
+          def neon_request(method: str, path: str) -> dict:
+              req = urllib.request.Request(f"{base_url}{path}", headers=headers, method=method)
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  raw = resp.read().decode("utf-8")
+                  return json.loads(raw) if raw else {}
+
+          def delete_branch(branch: dict, reason: str) -> None:
+              branch_id = branch.get("id", "")
+              branch_name = branch.get("name", "")
+              if not branch_id:
+                  return
+              try:
+                  neon_request("DELETE", f"/branches/{urllib.parse.quote(branch_id, safe='')}")
+                  print(f"Deleted Neon branch '{branch_name}' ({branch_id}): {reason}")
+              except urllib.error.HTTPError as exc:
+                  if exc.code == 404:
+                      print(f"Neon branch '{branch_name}' already deleted.")
+                  else:
+                      body = exc.read().decode("utf-8", errors="replace")
+                      print(f"Failed deleting '{branch_name}' ({exc.code}): {body}", file=sys.stderr)
+                      raise
+
+          branches = neon_request("GET", "/branches").get("branches", [])
+
+          def is_protected(branch: dict) -> bool:
+              name = branch.get("name", "")
+              return (
+                  bool(branch.get("default"))
+                  or bool(branch.get("primary"))
+                  or bool(branch.get("protected"))
+                  or name in {"production", "main", "vercel-dev"}
+              )
+
+          # 1. If a PR was just closed, delete its matching preview branch(es) immediately.
+          closed_targets: set[str] = set()
+          if pr_action == "closed":
+              if pr_number:
+                  closed_targets.add(f"preview/pr-{pr_number}")
+              if pr_head_ref:
+                  closed_targets.add(f"preview/{pr_head_ref}")
+
+          remaining_previews: list[dict] = []
+          for branch in branches:
+              name = branch.get("name", "")
+              if is_protected(branch):
+                  continue
+              if not name.startswith("preview/"):
+                  continue
+              if name in closed_targets:
+                  delete_branch(branch, "PR closed")
+              else:
+                  remaining_previews.append(branch)
+
+          # 2. Enforce the max preview branch cap, keeping only the newest N.
+          remaining_previews.sort(
+              key=lambda b: b.get("updated_at") or b.get("created_at") or "",
+              reverse=True,
+          )
+          kept = remaining_previews[:max_keep]
+          stale = remaining_previews[max_keep:]
+
+          print(f"Keeping {len(kept)} preview branch(es): {[b.get('name') for b in kept]}")
+          for branch in stale:
+              delete_branch(branch, f"exceeded max {max_keep} preview branches")
+          PY

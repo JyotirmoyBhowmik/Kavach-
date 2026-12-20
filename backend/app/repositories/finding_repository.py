@@ -385,7 +385,7 @@ class FindingRepository(TenantScopedRepository):
                 await self._session.execute(
                     select(FindingSource)
                     .where(FindingSource.tenant_id == tid, FindingSource.finding_id == finding.id)
-                    .order_by(FindingSource.last_seen_at.desc())
+                    .order_by(FindingSource.last_seen.desc())
                 )
             )
             .scalars()

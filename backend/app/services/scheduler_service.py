@@ -147,9 +147,9 @@ def _alert_to_response(
         status=ConnectorAlertStatus(alert.status),
         consecutive_failures=alert.consecutive_failures,
         message=alert.message,
-        notified_emails=list(alert.notified_emails or []),
-        first_triggered_at=alert.first_triggered_at,
-        last_triggered_at=alert.last_triggered_at,
+        notified_emails=list(alert.notified_admin_emails or []),
+        first_triggered_at=alert.created_at,
+        last_triggered_at=alert.updated_at,
         acknowledged_at=alert.acknowledged_at,
         acknowledged_by_user_id=alert.acknowledged_by_user_id,
         resolved_at=alert.resolved_at,
@@ -720,6 +720,7 @@ class SchedulerService:
             alert, is_new = await ctx.scheduler_repo.upsert_open_alert(
                 tenant_id=tenant_id,
                 connector_id=connector.id,
+                owner_group_id=connector.owner_group_id,
                 alert_type=ConnectorAlertType.STUCK_RUN,
                 consecutive_failures=next_failures,
                 message=(
@@ -923,6 +924,7 @@ class SchedulerService:
                     alert, is_new = await ctx.scheduler_repo.upsert_open_alert(
                         tenant_id=tenant_id,
                         connector_id=connector.id,
+                        owner_group_id=connector.owner_group_id,
                         alert_type=ConnectorAlertType.REPEATED_FAILURE,
                         consecutive_failures=next_failures,
                         message=(
