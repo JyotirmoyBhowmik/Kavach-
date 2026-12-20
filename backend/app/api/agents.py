@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 
 from typing import Literal
 
@@ -9,11 +10,13 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.agent_auth import decompress_agent_payload
+from app.core.agent_auth import decompress_agent_payload, reject_if_user_jwt_presented
 from app.core.config import Settings, get_settings
 from app.core.database import get_auth_db_session, set_rls_context
-from app.core.errors import ErrorCode, ErrorEnvelope, KavachError
+from app.core.errors import AuthenticationError, ErrorCode, ErrorEnvelope, KavachError
 from app.core.etag import apply_etag_or_304
+from app.core.logging import tenant_id_ctx
+from app.core.metrics import metrics_registry
 from app.core.rate_limit import (
     AuthRateLimiter,
     extract_client_ip,
@@ -146,13 +149,14 @@ async def _run_inline_inventory_matching(
         or result.replayed
     ):
         return
+    match_start = time.perf_counter()
     try:
         async with session.begin_nested():
             await set_rls_context(
                 session,
                 tenant_id=agent.tenant_id,  # type: ignore[attr-defined]
                 bypass_rls=False,
-                auth_lookup=True,
+                auth_lookup=False,
             )
             matcher = MatchingService(
                 matching_repo=MatchingRepository(session),
@@ -163,7 +167,17 @@ async def _run_inline_inventory_matching(
                 tenant_id=agent.tenant_id,  # type: ignore[attr-defined]
                 asset_id=agent.asset_id,  # type: ignore[attr-defined]
             )
+        metrics_registry.record_matching_run(
+            trigger="inline_ingest",
+            outcome="success",
+            duration_seconds=time.perf_counter() - match_start,
+        )
     except Exception:
+        metrics_registry.record_matching_run(
+            trigger="inline_ingest",
+            outcome="failed",
+            duration_seconds=time.perf_counter() - match_start,
+        )
         logger.warning(
             "Inline vulnerability matching after agent ingest failed; deferring to scheduler",
             extra={"agent_id": str(getattr(agent, "id", "")), "asset_id": str(result.asset_id)},
@@ -203,22 +217,51 @@ async def agent_enroll(
     return result
 
 
+def _precheck_agent_auth_headers(
+    *,
+    client_cert_sha256: str | None,
+    agent_id_header: str | None,
+    authorization_header: str | None,
+) -> None:
+    """Cheap pre-decompression guard rejecting anonymous or human-JWT requests before zlib/zstd."""
+    reject_if_user_jwt_presented(authorization_header)
+    if not client_cert_sha256 and not (agent_id_header and authorization_header):
+        raise AuthenticationError(
+            "Missing or unrecognized agent credential.",
+            code=ErrorCode.AGENT_CERT_INVALID,
+        )
+
+
 @agent_machine_v1_router.post(
     "/rotate",
     response_model=AgentRotateResponse,
-    responses={401: {"model": ErrorEnvelope}, 413: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
+    dependencies=[Depends(rate_limit_ip("agent_rotate", max_requests_override=30, window_seconds_override=60))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 413: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
     summary="Rotate endpoint agent mTLS client certificate with grace window",
 )
 async def agent_rotate(
     request: Request,
     authorization: str | None = Header(default=None, alias="Authorization"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_proxy_secret: str | None = Header(default=None, alias="X-Kavach-Proxy-Secret"),
     x_kavach_agent_id: str | None = Header(default=None, alias="X-Kavach-Agent-Id"),
     content_encoding: str | None = Header(default=None, alias="Content-Encoding"),
     session: AsyncSession = Depends(get_auth_db_session),
     settings: Settings = Depends(get_settings),
     service: AgentService = Depends(get_agent_machine_service),
 ) -> AgentRotateResponse:
+    _precheck_agent_auth_headers(
+        client_cert_sha256=x_client_cert_sha256,
+        agent_id_header=x_kavach_agent_id,
+        authorization_header=authorization,
+    )
+    mtls_agent = await service.preflight_mtls_auth(
+        client_cert_sha256=x_client_cert_sha256,
+        proxy_auth_header=x_kavach_proxy_secret,
+        rate_limit_scope="rotate",
+        max_requests=6,
+        window_seconds=3600,
+    )
     raw = await request.body()
     uncompressed = decompress_agent_payload(
         raw_bytes=raw,
@@ -226,10 +269,11 @@ async def agent_rotate(
         max_wire_bytes=MAX_ENROLL_WIRE_BYTES,
         max_decompressed_bytes=MAX_ENROLL_WIRE_BYTES,
     )
-    agent = await service.authenticate_agent_request(
+    agent = mtls_agent or await service.authenticate_agent_request(
         client_cert_sha256=x_client_cert_sha256,
         agent_id_header=x_kavach_agent_id,
         authorization_header=authorization,
+        proxy_auth_header=x_kavach_proxy_secret,
         method="POST",
         path=request.url.path,
         raw_body=uncompressed,
@@ -248,19 +292,33 @@ async def agent_rotate(
 @agent_machine_v1_router.post(
     "/heartbeat",
     response_model=AgentHeartbeatResponse,
-    responses={400: {"model": ErrorEnvelope}, 401: {"model": ErrorEnvelope}, 413: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
+    dependencies=[Depends(rate_limit_ip("agent_heartbeat", max_requests_override=120, window_seconds_override=60))],
+    responses={400: {"model": ErrorEnvelope}, 401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 413: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
     summary="Report agent liveness, resource use, and collector health",
 )
 async def agent_heartbeat(
     request: Request,
     authorization: str | None = Header(default=None, alias="Authorization"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_proxy_secret: str | None = Header(default=None, alias="X-Kavach-Proxy-Secret"),
     x_kavach_agent_id: str | None = Header(default=None, alias="X-Kavach-Agent-Id"),
     content_encoding: str | None = Header(default=None, alias="Content-Encoding"),
     session: AsyncSession = Depends(get_auth_db_session),
     settings: Settings = Depends(get_settings),
     service: AgentService = Depends(get_agent_machine_service),
 ) -> AgentHeartbeatResponse:
+    _precheck_agent_auth_headers(
+        client_cert_sha256=x_client_cert_sha256,
+        agent_id_header=x_kavach_agent_id,
+        authorization_header=authorization,
+    )
+    mtls_agent = await service.preflight_mtls_auth(
+        client_cert_sha256=x_client_cert_sha256,
+        proxy_auth_header=x_kavach_proxy_secret,
+        rate_limit_scope="heartbeat",
+        max_requests=4,
+        window_seconds=60,
+    )
     raw = await request.body()
     uncompressed = decompress_agent_payload(
         raw_bytes=raw,
@@ -268,10 +326,11 @@ async def agent_heartbeat(
         max_wire_bytes=MAX_HEARTBEAT_WIRE_BYTES,
         max_decompressed_bytes=MAX_HEARTBEAT_RAW_BYTES,
     )
-    agent = await service.authenticate_agent_request(
+    agent = mtls_agent or await service.authenticate_agent_request(
         client_cert_sha256=x_client_cert_sha256,
         agent_id_header=x_kavach_agent_id,
         authorization_header=authorization,
+        proxy_auth_header=x_kavach_proxy_secret,
         method="POST",
         path=request.url.path,
         raw_body=uncompressed,
@@ -279,11 +338,18 @@ async def agent_heartbeat(
         max_requests=4,
         window_seconds=60,
     )
+    tenant_id_ctx.set(str(agent.tenant_id))
+    hb_start = time.perf_counter()
     payload = _parse_json_model(uncompressed, AgentHeartbeatRequest)
     result = await service.heartbeat(
         agent=agent, payload=payload, ip_address=extract_client_ip(request, settings)
     )
     await session.commit()
+    metrics_registry.record_ingest_event(
+        kind="heartbeat",
+        outcome="accepted",
+        lag_seconds=time.perf_counter() - hb_start,
+    )
     return result
 
 
@@ -291,13 +357,15 @@ async def agent_heartbeat(
     "/inventory",
     response_model=AgentInventoryIngestResponse,
     status_code=status.HTTP_202_ACCEPTED,
-    responses={400: {"model": ErrorEnvelope}, 401: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}, 413: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
+    dependencies=[Depends(rate_limit_ip("agent_inventory", max_requests_override=60, window_seconds_override=60))],
+    responses={400: {"model": ErrorEnvelope}, 401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}, 413: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
     summary="Ingest full or delta endpoint inventory (OS, kernel, packages, ports, services, config checks)",
 )
 async def agent_ingest_inventory(
     request: Request,
     authorization: str | None = Header(default=None, alias="Authorization"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_proxy_secret: str | None = Header(default=None, alias="X-Kavach-Proxy-Secret"),
     x_kavach_agent_id: str | None = Header(default=None, alias="X-Kavach-Agent-Id"),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     content_encoding: str | None = Header(default=None, alias="Content-Encoding"),
@@ -306,6 +374,18 @@ async def agent_ingest_inventory(
     auth_service: AgentService = Depends(get_agent_machine_service),
     inv_service: AgentInventoryService = Depends(get_agent_inventory_machine_service),
 ) -> AgentInventoryIngestResponse:
+    _precheck_agent_auth_headers(
+        client_cert_sha256=x_client_cert_sha256,
+        agent_id_header=x_kavach_agent_id,
+        authorization_header=authorization,
+    )
+    mtls_agent = await auth_service.preflight_mtls_auth(
+        client_cert_sha256=x_client_cert_sha256,
+        proxy_auth_header=x_kavach_proxy_secret,
+        rate_limit_scope="inventory",
+        max_requests=30,
+        window_seconds=3600,
+    )
     raw = await request.body()
     uncompressed = decompress_agent_payload(
         raw_bytes=raw,
@@ -313,10 +393,11 @@ async def agent_ingest_inventory(
         max_wire_bytes=MAX_SNAPSHOT_WIRE_BYTES,
         max_decompressed_bytes=MAX_SNAPSHOT_RAW_BYTES,
     )
-    agent = await auth_service.authenticate_agent_request(
+    agent = mtls_agent or await auth_service.authenticate_agent_request(
         client_cert_sha256=x_client_cert_sha256,
         agent_id_header=x_kavach_agent_id,
         authorization_header=authorization,
+        proxy_auth_header=x_kavach_proxy_secret,
         method="POST",
         path=request.url.path,
         raw_body=uncompressed,
@@ -324,6 +405,8 @@ async def agent_ingest_inventory(
         max_requests=30,
         window_seconds=3600,
     )
+    tenant_id_ctx.set(str(agent.tenant_id))
+    inv_start = time.perf_counter()
     result = await inv_service.ingest_inventory(
         agent=agent,
         idempotency_key_header=idempotency_key,
@@ -334,6 +417,12 @@ async def agent_ingest_inventory(
         session=session, settings=settings, agent=agent, result=result
     )
     await session.commit()
+    outcome = "replayed" if result.replayed else ("deduplicated" if result.deduplicated else "accepted")
+    metrics_registry.record_ingest_event(
+        kind="inventory",
+        outcome=outcome,
+        lag_seconds=time.perf_counter() - inv_start,
+    )
     return result
 
 
@@ -341,13 +430,15 @@ async def agent_ingest_inventory(
     "/inventory/delta",
     response_model=AgentInventoryIngestResponse,
     status_code=status.HTTP_202_ACCEPTED,
-    responses={400: {"model": ErrorEnvelope}, 401: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}, 413: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
+    dependencies=[Depends(rate_limit_ip("agent_inventory_delta", max_requests_override=60, window_seconds_override=60))],
+    responses={400: {"model": ErrorEnvelope}, 401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}, 413: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
     summary="Ingest compact incremental endpoint inventory delta",
 )
 async def agent_ingest_inventory_delta(
     request: Request,
     authorization: str | None = Header(default=None, alias="Authorization"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_proxy_secret: str | None = Header(default=None, alias="X-Kavach-Proxy-Secret"),
     x_kavach_agent_id: str | None = Header(default=None, alias="X-Kavach-Agent-Id"),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     content_encoding: str | None = Header(default=None, alias="Content-Encoding"),
@@ -356,6 +447,18 @@ async def agent_ingest_inventory_delta(
     auth_service: AgentService = Depends(get_agent_machine_service),
     inv_service: AgentInventoryService = Depends(get_agent_inventory_machine_service),
 ) -> AgentInventoryIngestResponse:
+    _precheck_agent_auth_headers(
+        client_cert_sha256=x_client_cert_sha256,
+        agent_id_header=x_kavach_agent_id,
+        authorization_header=authorization,
+    )
+    mtls_agent = await auth_service.preflight_mtls_auth(
+        client_cert_sha256=x_client_cert_sha256,
+        proxy_auth_header=x_kavach_proxy_secret,
+        rate_limit_scope="inventory_delta",
+        max_requests=30,
+        window_seconds=3600,
+    )
     raw = await request.body()
     uncompressed = decompress_agent_payload(
         raw_bytes=raw,
@@ -363,10 +466,11 @@ async def agent_ingest_inventory_delta(
         max_wire_bytes=MAX_DELTA_WIRE_BYTES,
         max_decompressed_bytes=MAX_DELTA_RAW_BYTES,
     )
-    agent = await auth_service.authenticate_agent_request(
+    agent = mtls_agent or await auth_service.authenticate_agent_request(
         client_cert_sha256=x_client_cert_sha256,
         agent_id_header=x_kavach_agent_id,
         authorization_header=authorization,
+        proxy_auth_header=x_kavach_proxy_secret,
         method="POST",
         path=request.url.path,
         raw_body=uncompressed,
@@ -374,6 +478,8 @@ async def agent_ingest_inventory_delta(
         max_requests=30,
         window_seconds=3600,
     )
+    tenant_id_ctx.set(str(agent.tenant_id))
+    delta_start = time.perf_counter()
     result = await inv_service.ingest_inventory(
         agent=agent,
         idempotency_key_header=idempotency_key,
@@ -384,13 +490,20 @@ async def agent_ingest_inventory_delta(
         session=session, settings=settings, agent=agent, result=result
     )
     await session.commit()
+    outcome = "replayed" if result.replayed else ("deduplicated" if result.deduplicated else "accepted")
+    metrics_registry.record_ingest_event(
+        kind="inventory_delta",
+        outcome=outcome,
+        lag_seconds=time.perf_counter() - delta_start,
+    )
     return result
 
 
 @agent_machine_v1_router.get(
     "/config",
     response_model=SignedAgentConfigEnvelope,
-    responses={304: {"description": "Not Modified (ETag matched If-None-Match)"}, 401: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
+    dependencies=[Depends(rate_limit_ip("agent_config", max_requests_override=120, window_seconds_override=60))],
+    responses={304: {"description": "Not Modified (ETag matched If-None-Match)"}, 401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
     summary="Fetch Ed25519-signed read-only configuration policy for the authenticated agent",
 )
 async def agent_get_config(
@@ -398,6 +511,7 @@ async def agent_get_config(
     response: Response,
     authorization: str | None = Header(default=None, alias="Authorization"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_proxy_secret: str | None = Header(default=None, alias="X-Kavach-Proxy-Secret"),
     x_kavach_agent_id: str | None = Header(default=None, alias="X-Kavach-Agent-Id"),
     session: AsyncSession = Depends(get_auth_db_session),
     service: AgentService = Depends(get_agent_machine_service),
@@ -406,6 +520,7 @@ async def agent_get_config(
         client_cert_sha256=x_client_cert_sha256,
         agent_id_header=x_kavach_agent_id,
         authorization_header=authorization,
+        proxy_auth_header=x_kavach_proxy_secret,
         method="GET",
         path=request.url.path,
         raw_body=b"",
@@ -426,9 +541,11 @@ async def agent_get_config(
 @agent_machine_v1_router.get(
     "/update-manifest",
     response_model=AgentUpdateManifestPollResponse,
+    dependencies=[Depends(rate_limit_ip("agent_update_manifest", max_requests_override=60, window_seconds_override=60))],
     responses={
         304: {"description": "Not Modified (ETag matched If-None-Match)"},
         401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
         422: {"model": ErrorEnvelope},
         429: {"model": ErrorEnvelope},
     },
@@ -441,6 +558,7 @@ async def agent_get_update_manifest(
     arch: Literal["amd64", "arm64"] | None = Query(default=None),
     authorization: str | None = Header(default=None, alias="Authorization"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_proxy_secret: str | None = Header(default=None, alias="X-Kavach-Proxy-Secret"),
     x_kavach_agent_id: str | None = Header(default=None, alias="X-Kavach-Agent-Id"),
     session: AsyncSession = Depends(get_auth_db_session),
     auth_service: AgentService = Depends(get_agent_machine_service),
@@ -450,6 +568,7 @@ async def agent_get_update_manifest(
         client_cert_sha256=x_client_cert_sha256,
         agent_id_header=x_kavach_agent_id,
         authorization_header=authorization,
+        proxy_auth_header=x_kavach_proxy_secret,
         method="GET",
         path=request.url.path,
         raw_body=b"",

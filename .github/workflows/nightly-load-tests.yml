@@ -1,0 +1,94 @@
+name: Nightly k6 Load Tests (Staging Gate)
+
+on:
+  schedule:
+    # Run nightly at 02:30 UTC (before the 03:15 UTC backup window).
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Load profile (smoke or full)"
+        required: false
+        default: "full"
+        type: choice
+        options:
+          - smoke
+          - full
+      package_count:
+        description: "Packages per host snapshot for large inventory test"
+        required: false
+        default: "1000"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kavach-nightly-load-tests
+  cancel-in-progress: false
+
+jobs:
+  k6-staging-load:
+    name: 10k Agent Check-In & Large Inventory Ingest
+    runs-on: ubuntu-latest
+    environment: staging-loadtest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Guard against accidentally targeting production
+        env:
+          TARGET_URL: ${{ vars.STAGING_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TARGET_URL" ]; then
+            echo "::error::STAGING_API_BASE_URL is not configured."
+            exit 1
+          fi
+          case "$TARGET_URL" in
+            *prod*|*PROD*)
+              echo "::error::Refusing to run nightly load tests against a production-looking URL."
+              exit 1
+              ;;
+          esac
+          echo "Target staging URL validated."
+
+      - name: Check staging /health before starting load test
+        env:
+          TARGET_URL: ${{ vars.STAGING_API_BASE_URL }}
+        run: curl -fsS --retry 3 --retry-delay 5 "${TARGET_URL%/}/health"
+
+      - name: Run 10,000-agent heartbeat check-in test
+        uses: grafana/k6-action@v0.3.1
+        with:
+          filename: loadtests/k6/agents_10k_checkin.js
+          flags: --summary-export=loadtest-results/agents-10k-summary.json
+        env:
+          KAVACH_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
+          KAVACH_PROXY_SECRET: ${{ secrets.STAGING_TRUSTED_MTLS_PROXY_SECRET }}
+          AGENT_CREDENTIALS_JSON: ${{ secrets.STAGING_LOADTEST_AGENT_CREDENTIALS_JSON }}
+          K6_MODE: ${{ inputs.mode || 'full' }}
+          AGENT_COUNT: "10000"
+          DURATION_SECONDS: "60"
+
+      - name: Run large inventory ingest test
+        uses: grafana/k6-action@v0.3.1
+        with:
+          filename: loadtests/k6/large_inventory_ingest.js
+          flags: --summary-export=loadtest-results/large-inventory-summary.json
+        env:
+          KAVACH_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
+          KAVACH_PROXY_SECRET: ${{ secrets.STAGING_TRUSTED_MTLS_PROXY_SECRET }}
+          AGENT_CREDENTIALS_JSON: ${{ secrets.STAGING_LOADTEST_AGENT_CREDENTIALS_JSON }}
+          K6_MODE: ${{ inputs.mode || 'full' }}
+          PACKAGE_COUNT: ${{ inputs.package_count || '1000' }}
+
+      - name: Upload k6 summary reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-k6-summaries-${{ github.run_id }}
+          path: loadtest-results/*.json
+          retention-days: 30

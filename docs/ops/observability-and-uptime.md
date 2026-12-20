@@ -84,3 +84,31 @@ Use **UptimeRobot Free** (50 monitors, 5-minute interval) or **Better Stack Upti
 ### Alert Routing
 1. Connect UptimeRobot / Better Stack to your **#kavach-ops** Slack channel and on-call email.
 2. Configure a **Heartbeat / Dead-Man's Switch** monitor (Better Stack Heartbeat or Healthchecks.io free tier) pinged at the end of `.github/workflows/nightly-db-backup.yml` (expected every 24h, grace 2h) so a silently disabled backup cron alerts immediately.
+
+---
+
+## 5. Production Observability Stack (Prometheus, Tracing, Grafana & Alerts)
+
+### Prometheus Metrics (`GET /metrics`)
+- Served by `backend/app/api/metrics.py` using the thread-safe, bounded-cardinality registry in `backend/app/core/metrics.py`.
+- Protected via constant-time token verification (`METRICS_AUTH_TOKEN` via `Authorization: Bearer <token>` or `X-Metrics-Token`). Fails closed in production (`503` if unset, `403` if invalid).
+- Key metrics: `kavach_http_requests_total`, `kavach_http_request_duration_seconds`, `kavach_ingest_events_total`, `kavach_ingest_lag_seconds`, `kavach_matching_runs_total`, `kavach_matching_duration_seconds`, `kavach_matching_findings_processed_total`, `kavach_sync_runs_total`, `kavach_queue_depth`, `kavach_agents_total`, `kavach_agents_online`, `kavach_agents_offline`, `kavach_db_pool_size`, `kavach_db_pool_checked_out`, and `kavach_tls_cert_expiry_seconds`.
+
+### Distributed Tracing
+- `backend/app/core/tracing.py` validates and propagates W3C `traceparent` headers on every request, attaching `trace_id` and `span_id` to structured JSON logs, response headers, and Sentry tags.
+- Set `OTEL_EXPORTER_OTLP_ENDPOINT` (and install OpenTelemetry exporter packages) to export full OTLP traces to Tempo, Jaeger, Honeycomb, Datadog, or Grafana Cloud.
+
+### Dashboards & Alert Rules
+- **Grafana dashboards** (`infra/monitoring/grafana/dashboards/`):
+  - `api-health.json` — uptime, RPS, 5xx rate, p50/p95/p99 latency, DB pool saturation, slowest routes.
+  - `ingest-pipeline.json` — throughput and lag p95 by kind, deduplicated/replayed rates, queue depth, 413/429 rejections.
+  - `matching-engine.json` — matching runs/min, p95 duration, findings processed, connector & KB sync failures.
+  - `agent-fleet.json` — total/online/offline agents, endpoint p95 latency, TLS and agent CA expiry countdown.
+- **Prometheus alerts** (`infra/monitoring/prometheus/alerts.yml`) + **Alertmanager routing** (`infra/monitoring/alertmanager/alertmanager.yml`):
+  - API error rate (`>1%` SEV-2, `>5%` SEV-1) & latency p95 (`>500ms` SEV-3)
+  - Ingest lag (`>30s` SEV-2, `>120s` SEV-1)
+  - Connector sync & matching failures (SEV-2)
+  - Bulk offline agents (`>10%` drop in 10m SEV-2, `>25%` SEV-1)
+  - Queue depth (`>500` SEV-2, `>2000` SEV-1)
+  - Database pool saturation (`>80%` SEV-2, `>95%` SEV-1) & Postgres down (SEV-1)
+  - Certificate expiry (`<30d` SEV-3, `<14d` SEV-1, agent mTLS `<14d` SEV-2)

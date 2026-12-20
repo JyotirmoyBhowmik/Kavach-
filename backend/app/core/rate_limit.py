@@ -17,12 +17,43 @@ from app.core.security import Principal, get_current_principal
 logger = logging.getLogger("kavach.ratelimit")
 
 
+MAX_MEMORY_BUCKETS: int = 10_000
+MAX_MEMORY_NONCES: int = 20_000
+
+
 class AuthRateLimiter:
-    """Sliding-window rate limiter backed by Redis with an in-memory fallback and tenant isolation."""
+    """Sliding-window rate limiter backed by Redis with a bounded in-memory fallback and tenant isolation."""
 
     def __init__(self, *, redis_client: Redis | None = None) -> None:
         self._redis = redis_client
         self._memory_buckets: dict[str, deque[float]] = defaultdict(deque)
+        self._memory_nonces: dict[str, float] = {}
+
+    def _evict_memory_buckets(self, *, now: float, window_seconds: int) -> None:
+        if len(self._memory_buckets) < MAX_MEMORY_BUCKETS:
+            return
+        cutoff = now - window_seconds
+        expired_keys = [
+            k for k, dq in self._memory_buckets.items() if not dq or dq[-1] <= cutoff
+        ]
+        for k in expired_keys:
+            self._memory_buckets.pop(k, None)
+        if len(self._memory_buckets) >= MAX_MEMORY_BUCKETS:
+            # Drop oldest entries first so attacker-churned IPs cannot exhaust worker RAM
+            excess = len(self._memory_buckets) - MAX_MEMORY_BUCKETS + 1
+            for k in list(self._memory_buckets.keys())[:excess]:
+                self._memory_buckets.pop(k, None)
+
+    def _evict_memory_nonces(self, *, now: float) -> None:
+        if len(self._memory_nonces) < MAX_MEMORY_NONCES:
+            return
+        expired = [k for k, exp in self._memory_nonces.items() if exp <= now]
+        for k in expired:
+            self._memory_nonces.pop(k, None)
+        if len(self._memory_nonces) >= MAX_MEMORY_NONCES:
+            excess = len(self._memory_nonces) - MAX_MEMORY_NONCES + 1
+            for k in list(self._memory_nonces.keys())[:excess]:
+                self._memory_nonces.pop(k, None)
 
     async def check(
         self,
@@ -50,6 +81,8 @@ class AuthRateLimiter:
                 logger.warning("Redis rate limiter unavailable; falling back to local memory bucket")
 
         now = time.monotonic()
+        if scoped_key not in self._memory_buckets:
+            self._evict_memory_buckets(now=now, window_seconds=window_seconds)
         bucket = self._memory_buckets[scoped_key]
         cutoff = now - window_seconds
         while bucket and bucket[0] <= cutoff:
@@ -61,8 +94,30 @@ class AuthRateLimiter:
 
         bucket.append(now)
 
+    async def claim_nonce(self, *, key: str, ttl_seconds: int) -> bool:
+        """Atomically record a single-use nonce (e.g. PoP-JWT jti). Returns False on replay."""
+        safe_ttl = max(1, int(ttl_seconds))
+        if self._redis is not None:
+            try:
+                redis_key = f"kavach:nonce:{key}"
+                claimed = await self._redis.set(redis_key, "1", ex=safe_ttl, nx=True)
+                return bool(claimed)
+            except Exception:
+                logger.warning("Redis nonce store unavailable; falling back to bounded local memory cache")
+
+        now = time.monotonic()
+        existing_exp = self._memory_nonces.get(key)
+        if existing_exp is not None:
+            if existing_exp > now:
+                return False
+            self._memory_nonces.pop(key, None)
+        self._evict_memory_nonces(now=now)
+        self._memory_nonces[key] = now + safe_ttl
+        return True
+
     def reset_memory(self) -> None:
         self._memory_buckets.clear()
+        self._memory_nonces.clear()
 
 
 _default_limiter: AuthRateLimiter | None = None

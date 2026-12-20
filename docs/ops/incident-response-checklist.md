@@ -2,12 +2,12 @@
 
 ## 1. Severity Classification
 
-| Severity | Definition | Response Target | Examples |
-| --- | --- | --- | --- |
-| **SEV-1 (Critical)** | Active security breach, cross-tenant data exposure, credential leak, or full production outage | Immediate (< 15 min) | Suspected RLS bypass, leaked `ENCRYPTION_KEY`/`DATABASE_URL`, `/health` down > 5 min |
-| **SEV-2 (High)** | Degraded core functionality, backup failure > 48h, or single-tenant credential compromise | < 1 hour | Upstash outage causing rate-limit errors, failed connector syncs across tenants, compromised tenant API key |
-| **SEV-3 (Medium)** | Non-critical feature defect, elevated p95 latency (> 300 ms), preview CI failure | Next business day | Report PDF export timeout, slow query regression |
-| **SEV-4 (Low)** | Minor UI issue, documentation drift, single noisy alert | Planned sprint | Non-breaking deprecation warning |
+| Severity | Definition | Ack Target | Status Update Cadence | Paging / Channel | Escalation | Examples |
+| --- | --- | --- | --- | --- | --- | --- |
+| **SEV-1 (Critical)** | Active security breach, cross-tenant data exposure, credential leak, or full production outage | **< 15 min** | Every **30 min** until resolved | PagerDuty (phone + SMS) + `#inc-*` | Engineering Lead + Security Lead + Exec | Suspected RLS bypass, leaked `ENCRYPTION_KEY`/`DATABASE_URL`, `/health` down > 5 min, 5xx > 5%, > 25% agents offline |
+| **SEV-2 (High)** | Degraded core functionality, backup failure > 48h, or single-tenant credential compromise | **< 1 hour** | Every **2 hours** | PagerDuty (push) + `#kavach-ops` | On-call SRE + Service Owner | Redis outage, ingest lag > 30s, queue depth > 500, sync failure spike, DB pool > 80% |
+| **SEV-3 (Medium)** | Non-critical feature defect, elevated p95 latency (> 500 ms), cert < 30 days | **Next business day** | Daily until closed | `#kavach-ops` Slack | Owning Team | Report PDF export timeout, slow query regression, cert warning |
+| **SEV-4 (Low)** | Minor UI issue, documentation drift, single noisy alert | **Planned sprint** | Ticket update | Issue tracker | Backlog triage | Non-breaking deprecation warning |
 
 ---
 

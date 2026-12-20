@@ -422,12 +422,31 @@ async def test_internal_job_secret_str_verification_and_replay_rejection() -> No
 
     seen_nonces: set[str] = set()
 
-    class _FakeSessionProvider:
-        async def record_nonce(self, *, nonce: str, endpoint: str, expires_at: datetime) -> bool:
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    class _FakeSchedulerRepo:
+        async def record_nonce_if_unused(
+            self,
+            *,
+            nonce: str,
+            endpoint: str,
+            now: datetime,
+            expires_at: datetime,
+        ) -> bool:
             if nonce in seen_nonces:
                 return False
             seen_nonces.add(nonce)
             return True
+
+    class _FakeSessionProvider:
+        @asynccontextmanager
+        async def open_system_session(self):  # type: ignore[no-untyped-def]
+            yield SimpleNamespace(
+                scheduler_repo=_FakeSchedulerRepo(),
+                commit=AsyncMock(),
+                rollback=AsyncMock(),
+            )
 
     svc = SchedulerService(settings=settings, session_provider=_FakeSessionProvider())  # type: ignore[arg-type]
     raw_body = b'{"max_connectors": 1}'

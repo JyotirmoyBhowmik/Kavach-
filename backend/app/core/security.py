@@ -15,7 +15,8 @@ from app.core.config import Settings, get_settings
 from app.core.crypto import hash_opaque_token
 from app.core.errors import AuthenticationError, AuthorizationError
 from app.core.identity_provider import get_identity_provider
-from app.core.logging import actor_id_ctx, request_id_ctx
+from app.core.logging import actor_id_ctx, request_id_ctx, tenant_id_ctx
+from app.core.observability import bind_observability_context
 
 logger = logging.getLogger("kavach.security")
 
@@ -250,6 +251,11 @@ async def get_current_principal(
     if raw_api_key is not None:
         principal = await api_key_auth(raw_api_key, client_ip)
         actor_id_ctx.set(str(principal.user_id))
+        tenant_id_ctx.set(str(principal.tenant_id))
+        bind_observability_context(
+            tenant_id=str(principal.tenant_id),
+            actor_id=str(principal.user_id),
+        )
         request.state.principal = principal
         return principal
 
@@ -283,6 +289,11 @@ async def get_current_principal(
         auth_method="jwt",
     )
     actor_id_ctx.set(str(principal.user_id))
+    tenant_id_ctx.set(str(principal.tenant_id))
+    bind_observability_context(
+        tenant_id=str(principal.tenant_id),
+        actor_id=str(principal.user_id),
+    )
     request.state.principal = principal
     return principal
 
@@ -345,6 +356,11 @@ def require_role(
         record_denial: AuditDenialCallback = Depends(get_denial_audit_recorder),
     ) -> Principal:
         actor_id_ctx.set(str(principal.user_id))
+        tenant_id_ctx.set(str(principal.tenant_id))
+        bind_observability_context(
+            tenant_id=str(principal.tenant_id),
+            actor_id=str(principal.user_id),
+        )
         if principal.role not in allowed:
             reason = f"Role '{principal.role.value}' is not authorized to perform this action."
             logger.warning(

@@ -35,7 +35,7 @@ _CHANNEL_ALLOWED: dict[str, frozenset[str]] = {
     "canary": frozenset({"canary", "early", "stable"}),
     "early": frozenset({"early", "stable"}),
     "stable": frozenset({"stable"}),
-    "pinned": frozenset({"canary", "early", "stable"}),
+    "pinned": frozenset({"stable"}),
 }
 
 
@@ -318,7 +318,11 @@ class AgentReleaseService:
             tenant_id=agent.tenant_id, now=current_time
         )
 
-        effective_min = self._resolve_min_supported_version(policy, active_releases)
+        agent_channel = policy.update_policy.channel
+        allowed_channels = _CHANNEL_ALLOWED.get(agent_channel, frozenset({"stable"}))
+        effective_min = self._resolve_min_supported_version(
+            policy, active_releases, allowed_channels=allowed_channels
+        )
         update_required = False
         if effective_min is not None:
             try:
@@ -326,8 +330,6 @@ class AgentReleaseService:
             except KavachError:
                 update_required = False
 
-        agent_channel = policy.update_policy.channel
-        allowed_channels = _CHANNEL_ALLOWED.get(agent_channel, frozenset({"stable"}))
         pinned_ver = (
             policy.update_policy.pinned_version.strip().lstrip("v")
             if policy.update_policy.pinned_version
@@ -348,11 +350,11 @@ class AgentReleaseService:
             except KavachError:
                 continue
 
+            if rel.channel not in allowed_channels:
+                continue
             if agent_channel == "pinned" and not update_required:
                 if not pinned_ver or rel.version != pinned_ver:
                     continue
-            elif rel.channel not in allowed_channels and not update_required:
-                continue
 
             if rel.target_group_ids and str(agent.owner_group_id) not in rel.target_group_ids:
                 if not update_required:
@@ -408,13 +410,22 @@ class AgentReleaseService:
         )
 
     def _resolve_min_supported_version(
-        self, policy: AgentPolicyConfig, active_releases: list[AgentRelease]
+        self,
+        policy: AgentPolicyConfig,
+        active_releases: list[AgentRelease],
+        *,
+        allowed_channels: frozenset[str] | None = None,
     ) -> str | None:
         floors: list[str] = []
+        release_floors = [
+            r.min_supported_version
+            for r in active_releases
+            if allowed_channels is None or r.channel in allowed_channels
+        ]
         for raw in (
             self._settings.agent_min_supported_version,
             policy.min_agent_version,
-            *(r.min_supported_version for r in active_releases),
+            *release_floors,
         ):
             if raw and raw.strip():
                 cleaned = raw.strip().lstrip("v")

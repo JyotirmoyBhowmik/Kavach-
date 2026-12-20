@@ -275,9 +275,10 @@ async def accept_invite(
     payload: AcceptInviteRequest,
     request: Request,
     session: AsyncSession = Depends(get_auth_db_session),
+    settings: Settings = Depends(get_settings),
     service: TenantService = Depends(get_invite_acceptance_service),
 ) -> UserSummary:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     result = await service.accept_invite(payload=payload, ip_address=client_ip)
     await session.commit()
     return result
@@ -302,7 +303,7 @@ async def login(
     settings: Settings = Depends(get_settings),
     service: AuthService = Depends(get_auth_service),
 ) -> LoginResponse:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     client_type, device_name, device_os, app_version, user_agent = _resolve_client_context(
         request,
         explicit_client_type=payload.client_type,

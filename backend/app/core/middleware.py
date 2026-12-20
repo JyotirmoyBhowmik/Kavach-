@@ -12,8 +12,10 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.core.errors import ErrorCode, build_problem_response
-from app.core.logging import actor_id_ctx, request_id_ctx, tenant_id_ctx
+from app.core.logging import actor_id_ctx, request_id_ctx, span_id_ctx, tenant_id_ctx, trace_id_ctx
+from app.core.metrics import metrics_registry
 from app.core.observability import bind_observability_context
+from app.core.tracing import TRACEPARENT_HEADER, parse_or_generate_traceparent
 
 logger = logging.getLogger("kavach.http")
 
@@ -71,11 +73,17 @@ class RequestContextLoggingMiddleware(BaseHTTPMiddleware):
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         req_id = sanitize_request_id(request.headers.get(REQUEST_ID_HEADER))
+        trace_id, _parent_span_id, active_span_id, resp_traceparent = parse_or_generate_traceparent(
+            request.headers.get(TRACEPARENT_HEADER)
+        )
         req_token = request_id_ctx.set(req_id)
         actor_token = actor_id_ctx.set(None)
         tenant_token = tenant_id_ctx.set(None)
+        trace_token = trace_id_ctx.set(trace_id)
+        span_token = span_id_ctx.set(active_span_id)
         request.state.request_id = req_id
-        bind_observability_context(request_id=req_id)
+        request.state.trace_id = trace_id
+        bind_observability_context(request_id=req_id, trace_id=trace_id)
 
         start = time.perf_counter()
         status_code = 500
@@ -83,13 +91,26 @@ class RequestContextLoggingMiddleware(BaseHTTPMiddleware):
             response = await call_next(request)
             status_code = response.status_code
             response.headers[REQUEST_ID_HEADER] = req_id
+            response.headers[TRACEPARENT_HEADER] = resp_traceparent
             return response
         finally:
-            duration_ms = round((time.perf_counter() - start) * 1000, 2)
+            duration_s = max(0.0, time.perf_counter() - start)
+            duration_ms = round(duration_s * 1000, 2)
+            route_obj = request.scope.get("route")
+            route_template = getattr(route_obj, "path", None) or request.url.path
+            if request.url.path != "/metrics":
+                metrics_registry.record_http_request(
+                    method=request.method,
+                    route=str(route_template),
+                    status_code=status_code,
+                    duration_seconds=duration_s,
+                )
             logger.info(
                 "HTTP request completed",
                 extra={
                     "request_id": req_id,
+                    "trace_id": trace_id,
+                    "span_id": active_span_id,
                     "method": request.method,
                     "path": request.url.path,
                     "status_code": status_code,
@@ -100,6 +121,8 @@ class RequestContextLoggingMiddleware(BaseHTTPMiddleware):
             request_id_ctx.reset(req_token)
             actor_id_ctx.reset(actor_token)
             tenant_id_ctx.reset(tenant_token)
+            trace_id_ctx.reset(trace_token)
+            span_id_ctx.reset(span_token)
 
 
 class RequestBodyLimitMiddleware:

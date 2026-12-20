@@ -198,7 +198,7 @@ def decode_jwt_token(
             settings.secret_key.get_secret_value(),
             algorithms=["HS256"],
             issuer=settings.jwt_issuer,
-            options={"require": ["exp", "iat", "sub", "tenant_id", "type"]},
+            options={"require": ["exp", "iat", "sub", "tenant_id", "type", "jti"]},
         )
     except jwt.ExpiredSignatureError as exc:
         raise AuthenticationError("Token has expired.") from exc

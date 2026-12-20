@@ -467,6 +467,11 @@ class Settings(BaseSettings):
     sentry_release: str | None = Field(default=None)
     sentry_traces_sample_rate: float = Field(default=0.05, ge=0.0, le=1.0)
     sentry_profiles_sample_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    metrics_enabled: bool = Field(default=True)
+    metrics_auth_token: SecretStr | None = Field(default=None)
+    otel_exporter_otlp_endpoint: str | None = Field(default=None)
+    otel_service_name: str = Field(default="kavach-api")
+    otel_traces_sample_rate: float = Field(default=0.05, ge=0.0, le=1.0)
 
     @field_validator("database_url", "migration_database_url", mode="before")
     @classmethod
@@ -509,6 +514,7 @@ class Settings(BaseSettings):
         "smtp_username",
         "sentry_environment",
         "sentry_release",
+        "otel_exporter_otlp_endpoint",
         mode="before",
     )
     @classmethod
@@ -563,6 +569,7 @@ class Settings(BaseSettings):
         "nvd_api_key",
         "smtp_password",
         "sentry_dsn",
+        "metrics_auth_token",
         mode="before",
     )
     @classmethod

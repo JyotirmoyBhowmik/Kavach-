@@ -1,6 +1,19 @@
 # Kavach VMS Disaster Recovery (DR) Runbook
 
-## 1. Recovery Objectives (Free-Tier Baseline)
+## 1. Recovery Objectives (RPO & RTO Targets)
+
+### Production (AWS ECS Fargate + RDS PostgreSQL 16 Multi-AZ + ElastiCache Redis 7)
+
+| Failure Scenario | Primary Recovery Mechanism | Target RPO | Target RTO |
+| --- | --- | --- | --- |
+| Bad application deployment | One-click `.github/workflows/rollback.yml` or ECS circuit-breaker auto-rollback | **0** | **< 3 minutes** |
+| Single AZ outage | Automatic RDS Multi-AZ + ElastiCache failover + multi-AZ ECS tasks | **0 (synchronous)** | **< 2 minutes** |
+| Bad Alembic migration / accidental deletion | RDS Point-in-Time Recovery (35-day WAL retention) to new instance + secret swap | **<= 5 minutes** | **< 25 minutes** |
+| Corruption discovered > 35d / cross-account loss | Off-site `age`-encrypted `pg_dump` restore from S3/R2 (`scripts/backup_and_restore.sh`) | **<= 24 hours** | **< 60 minutes** |
+| Redis outage | Graceful fallback on `/health`; automatic failover or fresh replication group swap | **0 (cache/rate-limit)** | **< 10 minutes** |
+| Primary AWS region outage | Recreate via `infra/terraform/environments/production` in DR region + restore encrypted off-site backup | **<= 24 hours** | **< 90 minutes** |
+
+### Development / Pilot Baseline (Free Tier)
 
 | Failure Scenario | Primary Recovery Mechanism | Target RPO | Target RTO |
 | --- | --- | --- | --- |

@@ -140,6 +140,7 @@ from app.models.reporting import (
     ReportFormat,
     ReportType,
 )
+from app.models.retention import TenantRetentionPolicy
 from app.models.scan import (
     EnrichmentFeed,
     EnrichmentSyncState,
@@ -266,6 +267,7 @@ __all__ = [
     "TenantInvite",
     "TenantKbConfig",
     "TenantNotificationChannel",
+    "TenantRetentionPolicy",
     "TenantRiskScoringConfig",
     "TenantScanControl",
     "TenantSlaPolicy",

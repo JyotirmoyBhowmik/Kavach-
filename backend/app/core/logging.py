@@ -11,6 +11,8 @@ from typing import Any
 request_id_ctx: ContextVar[str | None] = ContextVar("request_id", default=None)
 actor_id_ctx: ContextVar[str | None] = ContextVar("actor_id", default=None)
 tenant_id_ctx: ContextVar[str | None] = ContextVar("tenant_id", default=None)
+trace_id_ctx: ContextVar[str | None] = ContextVar("trace_id", default=None)
+span_id_ctx: ContextVar[str | None] = ContextVar("span_id", default=None)
 
 _SENSITIVE_KEY_TOKENS: tuple[str, ...] = (
     "password",
@@ -27,6 +29,17 @@ _SENSITIVE_KEY_TOKENS: tuple[str, ...] = (
     "redis_url",
     "credential",
     "passphrase",
+    "proxy_secret",
+    "enrollment_token",
+    "agent_token",
+    "access_token",
+    "refresh_token",
+    "session_token",
+    "totp",
+    "mfa_code",
+    "csrf",
+    "hmac",
+    "signature",
 )
 
 _CREDENTIAL_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -72,6 +85,10 @@ class ContextFilter(logging.Filter):
             record.actor_id = actor_id_ctx.get()
         if not hasattr(record, "tenant_id") or record.tenant_id is None:
             record.tenant_id = tenant_id_ctx.get()
+        if not hasattr(record, "trace_id") or record.trace_id is None:
+            record.trace_id = trace_id_ctx.get()
+        if not hasattr(record, "span_id") or record.span_id is None:
+            record.span_id = span_id_ctx.get()
         return True
 
 
@@ -106,6 +123,8 @@ class JsonLogFormatter(logging.Formatter):
             "request_id",
             "actor_id",
             "tenant_id",
+            "trace_id",
+            "span_id",
         }
     )
 
@@ -125,6 +144,8 @@ class JsonLogFormatter(logging.Formatter):
             "request_id": getattr(record, "request_id", request_id_ctx.get()),
             "tenant_id": getattr(record, "tenant_id", tenant_id_ctx.get()),
             "actor_id": getattr(record, "actor_id", actor_id_ctx.get()),
+            "trace_id": getattr(record, "trace_id", trace_id_ctx.get()),
+            "span_id": getattr(record, "span_id", span_id_ctx.get()),
         }
 
         for key, value in record.__dict__.items():

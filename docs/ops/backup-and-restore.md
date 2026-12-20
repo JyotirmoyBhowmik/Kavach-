@@ -102,3 +102,21 @@ Every **Sunday at 04:30 UTC** (and on demand via `workflow_dispatch` with `run_r
 2. Downloads `LATEST` from R2/S3, verifies its `.sha256` checksum, and decrypts with `age`.
 3. Runs `pg_restore --exit-on-error`.
 4. Asserts `alembic_version` exists, prints row counts for `tenants`, `users`, `assets`, `findings`, and `audit_logs`, and **fails the workflow** if any critical tenant table lacks `ENABLE` + `FORCE ROW LEVEL SECURITY`.
+
+---
+
+## 5. Rehearsed Restore Log
+
+Record every quarterly live DR rehearsal (and any actual restore event) here to satisfy SOC 2 / ISO 27001 backup-verification audits:
+
+| Date (UTC) | Environment | Operator | Source Archive / PITR Timestamp | Restore Elapsed (RTO) | RLS + Schema Verified | Notes / Follow-ups |
+| --- | --- | --- | --- | --- | --- | --- |
+| *YYYY-MM-DD* | *Staging / Ephemeral* | *Name* | *`kavach-prod-...dump.age` or PITR UTC* | *XXm YYs* | *PASS / FAIL* | *Initial baseline rehearsal pending first live production cluster* |
+
+**Rehearsal Pass Criteria:**
+1. Archive SHA-256 checksum matches before decryption.
+2. `pg_restore --exit-on-error` completes with zero errors.
+3. `alembic_version` matches the target release head.
+4. `FORCE ROW LEVEL SECURITY` verified active on all tenant-scoped tables.
+5. Synthetic cross-tenant isolation check confirms Tenant A cannot read Tenant B rows.
+6. Elapsed wall-clock time is within target RTO (≤ 25 min PITR / ≤ 60 min encrypted dump restore).

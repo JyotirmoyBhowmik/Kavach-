@@ -24,22 +24,28 @@ Kavach intentionally avoids storing end-consumer PII. The only personal data pro
 - [x] **Explicit Consent & Notice (Sections 5–6)**: For non-employment direct signups or optional notification preferences (email/push/Slack), clear purpose notice is presented at onboarding (`tenant_invites` acceptance) and notification channels can be toggled/withdrawn per user (`PATCH /api/v1/notifications/preferences`).
 - [x] **Purpose Limitation**: Personal data in `users` and `audit_logs` is used strictly for authentication, authorization, vulnerability assignment, notifications, and compliance auditing—never for advertising, profiling, or third-party data brokerage.
 - [x] **No Children's Data (Section 9)**: Kavach is strictly a B2B enterprise security tool; accounts are provisioned only by authorized organization administrators.
-- [x] **Data Processor Agreement (DPA)**: Execute a DPDP-aligned Data Processing Addendum with each enterprise tenant defining Neon, Vercel, Upstash, Sentry, and Cloudflare R2 as sub-processors.
+- [x] **Data Processor Agreement (DPA)**: Execute a DPDP-aligned Data Processing Addendum using the [DPA Template Outline](dpa-template.md) referencing the current [Subprocessors List](subprocessors.md) (production AWS/Vercel/Sentry/SMTP/GitHub; dev-only Neon/Upstash/R2) and [Agent Data Collection Transparency](data-collection-transparency.md).
 
 ---
 
 ## 3. Data Retention & Erasure Schedule (Section 8(7))
 
-| Data Asset | Retention Period | Automated / Operational Enforcement |
+Per-tenant retention windows, legal holds, and purge execution are **enforced in code** via `tenant_retention_policies` (`GET / PUT /api/v1/settings/retention` and `POST /api/v1/settings/retention/run`; `dry_run=true` by default). All retention updates and purge runs are audit-logged (`retention.policy_updated`, `retention.purge_executed`), and statutory minimums prevent unsafe truncation of audit logs.
+
+| Data Asset | Default / Configurable Window | Automated / Operational Enforcement |
 | --- | --- | --- |
 | **Active User Accounts (`users`)** | Duration of employment / tenant subscription | Deactivated immediately upon offboarding (`is_active = false`); anonymized or deleted upon tenant offboarding or verified erasure request |
-| **Refresh Tokens (`refresh_tokens`)** | 7 days (`REFRESH_TOKEN_EXPIRE_DAYS`) | Revoked on logout/rotation; expired rows pruned |
+| **Agent Inventory Snapshots (`inventory_snapshots`)** | **90 days** (`agent_snapshots_days`, `7–730`) | Per-tenant retention policy purge (`is_latest = false` only); blocked automatically when `legal_hold_enabled = true` |
+| **Scan Raw Artifacts (`collector_batches`)** | **90 days** (`scan_raw_artifacts_days`, `7–730`) | Per-tenant retention policy purge; canonical deduplicated findings remain intact |
+| **Connector Sync Runs (`sync_runs`)** | **90 days** (`sync_runs_days`, `14–730`) | Per-tenant retention policy purge |
+| **Notifications (`in_app_notifications`)** | **90 days** (`notifications_days`, `7–365`) | Per-tenant retention policy purge |
+| **Revoked Sessions & Refresh Tokens (`refresh_tokens`)** | **30 days** (`revoked_sessions_days`, `7–365`; active token TTL 7 days) | Revoked on logout/rotation; expired/revoked rows pruned per tenant policy |
 | **Tenant Invites (`tenant_invites`)** | 48 hours (`TENANT_INVITE_EXPIRE_HOURS`) | Single-use hashed tokens; invalid immediately upon acceptance or expiry |
-| **Report Exports (`report_exports`)** | 7 days (`REPORT_EXPORT_TTL_HOURS=168`) | Requester-only downloads; expired exports purged |
-| **Immutable Audit Logs (`audit_logs`)** | **12–36 months** (configurable per compliance policy) | Retained for legal/regulatory security audit obligations (e.g., CERT-In / ISO 27001 / SOC 2); pseudonymize `actor_email` after user erasure if legal retention applies |
+| **Report Exports (`report_exports`)** | **7 days** (`report_exports_days`, `1–365`) | Requester-only downloads; expired exports purged per tenant policy |
+| **Immutable Audit Logs (`audit_logs`)** | **365 days** (`audit_logs_days`, `90–3650`, hard minimum 90 days) | Retained for legal/regulatory security audit obligations (e.g., CERT-In / ISO 27001 / SOC 2); `pseudonymize_erased_users = true` pseudonymizes `actor_email` after erasure while keeping audit integrity |
 | **Vercel Runtime Logs** | **1 hour** (Vercel Hobby) / 30 days if drained | Sensitive headers, tokens, passwords, and DB URIs automatically redacted in `JsonLogFormatter` |
 | **Sentry Error Events** | **30 days** (Sentry Developer) | `send_default_pii=False`; emails, IPs, cookies, and auth headers scrubbed in `sanitize_sentry_event()` |
-| **Nightly Encrypted DB Backups (R2/S3)** | **30 days** (bucket lifecycle expiration) | `age`-encrypted off-vendor archives automatically expire after 30 days |
+| **Nightly Encrypted DB Backups (R2/S3)** | **30 days** (bucket lifecycle expiration) | `age`-encrypted / KMS-encrypted off-vendor archives automatically expire after 30 days |
 
 ---
 

@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.agents import agent_machine_v1_router
 from app.api.health import probe_router
 from app.api.internal_jobs import internal_jobs_router
+from app.api.metrics import metrics_router
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.database import dispose_engine, get_session_factory, set_rls_context
@@ -27,6 +28,7 @@ from app.core.observability import init_sentry
 from app.core.openapi import OPENAPI_TAGS, configure_openapi, generate_stable_operation_id
 from app.core.redis import close_redis_client
 from app.core.security import AuditDenialCallback, get_denial_audit_recorder
+from app.core.tracing import init_opentelemetry
 from app.repositories.audit_repository import AuditRepository
 
 
@@ -124,9 +126,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.dependency_overrides[get_denial_audit_recorder] = _build_db_denial_recorder
 
     application.include_router(probe_router)
+    application.include_router(metrics_router)
     application.include_router(internal_jobs_router)
     application.include_router(agent_machine_v1_router)
     application.include_router(api_v1_router, prefix=cfg.api_v1_prefix)
+    init_opentelemetry(cfg, application)
     if expose_docs:
         configure_openapi(application, cfg)
 

@@ -1,0 +1,102 @@
+name: One-Click Rollback (ECS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment to roll back"
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+      service:
+        description: "Service(s) to roll back"
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - api
+          - worker
+          - scheduler
+      task_definition_revision:
+        description: "Optional explicit revision number (leave blank to roll back to previous ACTIVE revision)"
+        required: false
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: kavach-rollback-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-southeast-1
+
+jobs:
+  rollback:
+    name: Roll back ${{ inputs.environment }} (${{ inputs.service }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 15
+
+    steps:
+      - name: Configure AWS credentials via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.environment == 'production' && secrets.AWS_PROD_DEPLOY_ROLE_ARN || secrets.AWS_STAGING_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Re-point ECS service(s) to previous known-good task definition (no destructive DB downgrade)
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+          TARGET_SERVICE: ${{ inputs.service }}
+          TARGET_REV: ${{ inputs.task_definition_revision }}
+        run: |
+          set -euo pipefail
+          if [ "$TARGET_ENV" = "production" ]; then
+            PREFIX="kavach-prod"
+          else
+            PREFIX="kavach-staging"
+          fi
+          CLUSTER="${PREFIX}-cluster"
+
+          if [ "$TARGET_SERVICE" = "all" ]; then
+            SERVICES="${PREFIX}-api ${PREFIX}-worker ${PREFIX}-scheduler"
+          else
+            SERVICES="${PREFIX}-${TARGET_SERVICE}"
+          fi
+
+          for SVC in $SERVICES; do
+            CURRENT_ARN=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SVC" \
+              --query 'services[0].taskDefinition' --output text)
+            if [ -n "$TARGET_REV" ]; then
+              ROLLBACK_ARN="${SVC}:${TARGET_REV}"
+            else
+              PREV_ARN=$(aws ecs list-task-definitions --family-prefix "$SVC" --status ACTIVE --sort DESC \
+                --query "taskDefinitionArns[?@ != '${CURRENT_ARN}'] | [0]" --output text)
+              if [ -z "$PREV_ARN" ] || [ "$PREV_ARN" = "None" ]; then
+                echo "::error::No previous ACTIVE task definition found for $SVC."
+                exit 1
+              fi
+              ROLLBACK_ARN="$PREV_ARN"
+            fi
+
+            echo "Rolling back $SVC: $CURRENT_ARN -> $ROLLBACK_ARN"
+            aws ecs update-service --cluster "$CLUSTER" --service "$SVC" --task-definition "$ROLLBACK_ARN" >/dev/null
+          done
+
+          aws ecs wait services-stable --cluster "$CLUSTER" --services $SERVICES
+
+      - name: Post-rollback smoke test (/health and /ready)
+        env:
+          API_BASE_URL: ${{ inputs.environment == 'production' && vars.PROD_API_BASE_URL || vars.STAGING_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 8 --retry-delay 5 --retry-connrefused "${API_BASE_URL%/}/health"
+          echo ""
+          curl -fsS --retry 8 --retry-delay 5 --retry-connrefused "${API_BASE_URL%/}/ready"
+          echo ""

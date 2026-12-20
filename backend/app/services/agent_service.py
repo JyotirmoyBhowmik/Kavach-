@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -11,10 +12,11 @@ from app.core.agent_auth import (
     issue_agent_mtls_certificate,
     normalize_cert_fingerprint,
     reject_if_user_jwt_presented,
-    verify_agent_pop_jwt,
+    validate_agent_pop_jwk,
+    verify_agent_pop_jwt_claims,
 )
 from app.core.config import Settings
-from app.core.errors import AuthenticationError, AuthorizationError, ErrorCode
+from app.core.errors import AuthenticationError, AuthorizationError, ErrorCode, KavachError
 from app.core.logging import request_id_ctx
 from app.core.rate_limit import AuthRateLimiter
 from app.models.agent import Agent, AgentStatus
@@ -105,6 +107,7 @@ class AgentService:
                 code=ErrorCode.AGENT_ENROLLMENT_INVALID,
             )
 
+        validated_pop_jwk = validate_agent_pop_jwk(payload.pop_public_key_jwk)
         agent_id = uuid4()
         secret = get_config_signing_secret(self._settings)
         cert_pem, ca_pem, cert_sha256, cert_expires_at = issue_agent_mtls_certificate(
@@ -147,7 +150,7 @@ class AgentService:
             last_seen=now,
             credential_fingerprint=cert_sha256,
             credential_expires_at=cert_expires_at,
-            pop_public_key_jwk=payload.pop_public_key_jwk,
+            pop_public_key_jwk=validated_pop_jwk,
             config_version=1,
             config=default_cfg,
         )
@@ -176,6 +179,73 @@ class AgentService:
             signed_config=build_signed_config(agent, settings=self._settings, now=now),
         )
 
+    def _verify_mtls_proxy_secret(self, proxy_auth_header: str | None) -> None:
+        """Fail-closed check ensuring X-Client-Cert-SHA256 originates from the trusted mTLS proxy."""
+        expected_secret = self._settings.trusted_mtls_proxy_secret
+        secret_value = expected_secret.get_secret_value().strip() if expected_secret is not None else ""
+        if secret_value:
+            provided = (proxy_auth_header or "").strip()
+            if not provided or not hmac.compare_digest(provided, secret_value):
+                raise KavachError(
+                    code=ErrorCode.FORBIDDEN,
+                    message="Untrusted mTLS client certificate header; valid proxy secret required.",
+                    status_code=403,
+                )
+        elif self._settings.app_env == "production":
+            raise KavachError(
+                code=ErrorCode.FORBIDDEN,
+                message="mTLS header authentication requires TRUSTED_MTLS_PROXY_SECRET in production.",
+                status_code=403,
+            )
+
+    async def _enforce_agent_rate_limits(
+        self,
+        *,
+        agent: Agent,
+        rate_limit_scope: str,
+        max_requests: int,
+        window_seconds: int,
+    ) -> None:
+        await self._rate_limiter.check(
+            key=f"agent:{agent.id}:{rate_limit_scope}",
+            tenant_id=agent.tenant_id,
+            max_requests=max_requests,
+            window_seconds=window_seconds,
+        )
+        tenant_cap = max(max_requests * 20, self._settings.tenant_api_rate_limit_requests)
+        await self._rate_limiter.check(
+            key=f"agent_tenant:{rate_limit_scope}",
+            tenant_id=agent.tenant_id,
+            max_requests=tenant_cap,
+            window_seconds=window_seconds,
+        )
+
+    async def preflight_mtls_auth(
+        self,
+        *,
+        client_cert_sha256: str | None,
+        proxy_auth_header: str | None = None,
+        rate_limit_scope: str,
+        max_requests: int,
+        window_seconds: int = 60,
+    ) -> Agent | None:
+        """Authenticate mTLS-presented requests BEFORE decompressing large request bodies."""
+        fp = normalize_cert_fingerprint(client_cert_sha256)
+        if not fp:
+            return None
+        return await self.authenticate_agent_request(
+            client_cert_sha256=client_cert_sha256,
+            agent_id_header=None,
+            authorization_header=None,
+            proxy_auth_header=proxy_auth_header,
+            method="",
+            path="",
+            raw_body=b"",
+            rate_limit_scope=rate_limit_scope,
+            max_requests=max_requests,
+            window_seconds=window_seconds,
+        )
+
     async def authenticate_agent_request(
         self,
         *,
@@ -188,6 +258,8 @@ class AgentService:
         rate_limit_scope: str,
         max_requests: int,
         window_seconds: int = 60,
+        proxy_auth_header: str | None = None,
+        skip_rate_limit: bool = False,
     ) -> Agent:
         reject_if_user_jwt_presented(authorization_header)
         fp = normalize_cert_fingerprint(client_cert_sha256)
@@ -195,6 +267,7 @@ class AgentService:
 
         agent: Agent | None = None
         if fp:
+            self._verify_mtls_proxy_secret(proxy_auth_header)
             if await is_fingerprint_blocklisted(self._settings, fp):
                 raise AuthenticationError(
                     "Agent certificate has been revoked.",
@@ -214,7 +287,7 @@ class AgentService:
             agent = await self._repo.get_agent_by_id_for_auth(parsed_id)
             if agent is not None:
                 await self._repo.bind_tenant_rls(agent.tenant_id)
-                ok = verify_agent_pop_jwt(
+                claims = verify_agent_pop_jwt_claims(
                     authorization_header=authorization_header,
                     pop_public_key_jwk=agent.pop_public_key_jwk,
                     expected_agent_id=agent.id,
@@ -223,8 +296,21 @@ class AgentService:
                     expected_path=path,
                     raw_body=raw_body,
                 )
-                if not ok:
+                if claims is None:
                     agent = None
+                else:
+                    jti = str(claims["jti"]).strip()
+                    exp_ts = int(claims["exp"])
+                    ttl = max(60, min(600, exp_ts - int(now.timestamp()) + 60))
+                    fresh = await self._rate_limiter.claim_nonce(
+                        key=f"agent_pop_jti:{agent.tenant_id}:{agent.id}:{jti}",
+                        ttl_seconds=ttl,
+                    )
+                    if not fresh:
+                        raise AuthenticationError(
+                            "Replayed agent PoP-JWT detected.",
+                            code=ErrorCode.AGENT_CERT_INVALID,
+                        )
 
         if agent is None:
             raise AuthenticationError(
@@ -257,12 +343,13 @@ class AgentService:
                     "Agent certificate fingerprint mismatch.", code=ErrorCode.AGENT_CERT_INVALID
                 )
 
-        await self._rate_limiter.check(
-            key=f"agent:{agent.id}:{rate_limit_scope}",
-            tenant_id=agent.tenant_id,
-            max_requests=max_requests,
-            window_seconds=window_seconds,
-        )
+        if not skip_rate_limit:
+            await self._enforce_agent_rate_limits(
+                agent=agent,
+                rate_limit_scope=rate_limit_scope,
+                max_requests=max_requests,
+                window_seconds=window_seconds,
+            )
         return agent
 
     async def rotate(
@@ -291,7 +378,7 @@ class AgentService:
         agent.credential_fingerprint = cert_sha256
         agent.credential_expires_at = cert_expires_at
         if payload.pop_public_key_jwk is not None:
-            agent.pop_public_key_jwk = payload.pop_public_key_jwk
+            agent.pop_public_key_jwk = validate_agent_pop_jwk(payload.pop_public_key_jwk)
         await self._repo.save_agent(agent)
         await self._audit(
             tenant_id=agent.tenant_id,

@@ -1,0 +1,10 @@
+aws_region                    = "ap-southeast-1"
+availability_zones             = ["ap-southeast-1a", "ap-southeast-1b"]
+vpc_cidr                       = "10.10.0.0/16"
+api_domain_name                = "api.kavach.example.com"
+frontend_url                   = "https://app.kavach.example.com"
+cors_origins                   = "https://app.kavach.example.com"
+alb_acm_certificate_arn        = "arn:aws:acm:ap-southeast-1:444455556666:certificate/REPLACE_ME"
+cloudfront_acm_certificate_arn = "arn:aws:acm:us-east-1:444455556666:certificate/REPLACE_ME"
+image_tag                      = "initial"
+# NEVER put origin_proxy_secret in tfvars! Export TF_VAR_origin_proxy_secret from Secrets Manager / CI.

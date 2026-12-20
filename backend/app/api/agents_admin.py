@@ -9,7 +9,7 @@ from app.core.config import Settings, get_settings
 from app.core.database import get_tenant_db_session
 from app.core.errors import ErrorEnvelope
 from app.core.etag import apply_etag_or_304
-from app.core.rate_limit import rate_limit_tenant
+from app.core.rate_limit import extract_client_ip, rate_limit_tenant
 from app.core.security import Principal, Role, require_roles
 from app.models.agent import AgentStatus
 from app.repositories.agent_release_repository import AgentReleaseRepository
@@ -75,12 +75,13 @@ async def create_agent_enrollment_token(
     request: Request,
     principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
     session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
     service: AgentAdminService = Depends(get_agent_admin_service),
 ) -> EnrollmentTokenCreateResponse:
     result = await service.create_enrollment_token(
         payload=payload,
         principal=principal,
-        ip_address=request.client.host if request.client else None,
+        ip_address=extract_client_ip(request, settings),
     )
     await session.commit()
     return result
@@ -115,12 +116,13 @@ async def revoke_agent_enrollment_token(
     request: Request,
     principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
     session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
     service: AgentAdminService = Depends(get_agent_admin_service),
 ) -> EnrollmentTokenResponse:
     result = await service.revoke_enrollment_token(
         token_id=token_id,
         principal=principal,
-        ip_address=request.client.host if request.client else None,
+        ip_address=extract_client_ip(request, settings),
     )
     await session.commit()
     return result
@@ -181,12 +183,13 @@ async def create_agent_release(
     request: Request,
     principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
     session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
     service: AgentReleaseService = Depends(get_agent_release_admin_service),
 ) -> AgentReleaseResponse:
     result = await service.create_release(
         payload=payload,
         principal=principal,
-        ip_address=request.client.host if request.client else None,
+        ip_address=extract_client_ip(request, settings),
     )
     await session.commit()
     return result
@@ -225,13 +228,14 @@ async def update_agent_release(
     request: Request,
     principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
     session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
     service: AgentReleaseService = Depends(get_agent_release_admin_service),
 ) -> AgentReleaseResponse:
     result = await service.update_release(
         release_id=release_id,
         payload=payload,
         principal=principal,
-        ip_address=request.client.host if request.client else None,
+        ip_address=extract_client_ip(request, settings),
     )
     await session.commit()
     return result
@@ -250,13 +254,14 @@ async def halt_agent_release(
     request: Request,
     principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
     session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
     service: AgentReleaseService = Depends(get_agent_release_admin_service),
 ) -> AgentReleaseResponse:
     result = await service.halt_release(
         release_id=release_id,
         reason=payload.reason,
         principal=principal,
-        ip_address=request.client.host if request.client else None,
+        ip_address=extract_client_ip(request, settings),
     )
     await session.commit()
     return result
@@ -274,12 +279,13 @@ async def get_agent(
     request: Request,
     principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR)),
     session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
     service: AgentAdminService = Depends(get_agent_admin_service),
 ) -> AgentSummaryResponse:
     result = await service.get_agent(
         agent_id=agent_id,
         principal=principal,
-        ip_address=request.client.host if request.client else None,
+        ip_address=extract_client_ip(request, settings),
     )
     await session.commit()
     return result
@@ -298,13 +304,14 @@ async def update_agent(
     request: Request,
     principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
     session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
     service: AgentAdminService = Depends(get_agent_admin_service),
 ) -> AgentSummaryResponse:
     result = await service.update_agent(
         agent_id=agent_id,
         payload=payload,
         principal=principal,
-        ip_address=request.client.host if request.client else None,
+        ip_address=extract_client_ip(request, settings),
     )
     await session.commit()
     return result
@@ -323,13 +330,14 @@ async def revoke_agent(
     payload: AgentRevokeRequest | None = Body(default=None),
     principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
     session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
     service: AgentAdminService = Depends(get_agent_admin_service),
 ) -> AgentSummaryResponse:
     result = await service.revoke_agent(
         agent_id=agent_id,
         principal=principal,
         reason=payload.reason if payload else None,
-        ip_address=request.client.host if request.client else None,
+        ip_address=extract_client_ip(request, settings),
     )
     await session.commit()
     return result

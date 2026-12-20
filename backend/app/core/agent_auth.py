@@ -15,7 +15,7 @@ from uuid import UUID
 import jwt
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, ed25519
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from app.core.errors import AuthenticationError, ErrorCode, KavachError
@@ -204,7 +204,63 @@ def reject_if_user_jwt_presented(authorization_header: str | None) -> None:
         )
 
 
-def verify_agent_pop_jwt(
+MAX_AGENT_POP_JWT_TTL_SECONDS: int = 300
+MAX_AGENT_POP_CLOCK_SKEW_SECONDS: int = 60
+_FORBIDDEN_JWK_PRIVATE_FIELDS = frozenset({"d", "p", "q", "dp", "dq", "qi", "oth", "k"})
+_ALLOWED_CSR_EC_CURVES = (ec.SECP256R1, ec.SECP384R1, ec.SECP521R1)
+
+
+def validate_agent_pop_jwk(jwk: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Validate that an agent PoP JWK is a public-only Ed25519 OKP key."""
+    if jwk is None:
+        return None
+    if not isinstance(jwk, dict):
+        raise KavachError(
+            code=ErrorCode.VALIDATION_ERROR,
+            message="pop_public_key_jwk must be a JSON object.",
+            status_code=422,
+        )
+    if any(field in jwk for field in _FORBIDDEN_JWK_PRIVATE_FIELDS):
+        raise KavachError(
+            code=ErrorCode.VALIDATION_ERROR,
+            message="pop_public_key_jwk must contain public key parameters only.",
+            status_code=422,
+        )
+    if jwk.get("kty") != "OKP" or jwk.get("crv") != "Ed25519":
+        raise KavachError(
+            code=ErrorCode.VALIDATION_ERROR,
+            message="pop_public_key_jwk must be an OKP Ed25519 public key.",
+            status_code=422,
+        )
+    raw_x = jwk.get("x")
+    if not isinstance(raw_x, str) or not raw_x.strip():
+        raise KavachError(
+            code=ErrorCode.VALIDATION_ERROR,
+            message="pop_public_key_jwk must include a base64url-encoded 'x' coordinate.",
+            status_code=422,
+        )
+    padded = raw_x.strip() + ("=" * ((4 - len(raw_x.strip()) % 4) % 4))
+    try:
+        key_bytes = base64.urlsafe_b64decode(padded.encode("ascii"))
+    except Exception as exc:
+        raise KavachError(
+            code=ErrorCode.VALIDATION_ERROR,
+            message="pop_public_key_jwk 'x' value is not valid base64url.",
+            status_code=422,
+        ) from exc
+    if len(key_bytes) != 32:
+        raise KavachError(
+            code=ErrorCode.VALIDATION_ERROR,
+            message="pop_public_key_jwk Ed25519 public key must be exactly 32 bytes.",
+            status_code=422,
+        )
+    normalized: dict[str, Any] = {"kty": "OKP", "crv": "Ed25519", "x": raw_x.strip()}
+    if isinstance(jwk.get("kid"), str) and jwk["kid"].strip():
+        normalized["kid"] = jwk["kid"].strip()[:64]
+    return normalized
+
+
+def verify_agent_pop_jwt_claims(
     *,
     authorization_header: str | None,
     pop_public_key_jwk: dict[str, Any] | None,
@@ -213,26 +269,35 @@ def verify_agent_pop_jwt(
     expected_method: str,
     expected_path: str,
     raw_body: bytes,
-) -> bool:
-    """Verify Ed25519 key-bound PoP JWT when mTLS cert fingerprint is absent."""
+    max_ttl_seconds: int = MAX_AGENT_POP_JWT_TTL_SECONDS,
+    clock_skew_seconds: int = MAX_AGENT_POP_CLOCK_SKEW_SECONDS,
+) -> dict[str, Any] | None:
+    """Verify Ed25519 key-bound PoP JWT with strict lifetime, method/path, and body-digest checks."""
     if not authorization_header or not pop_public_key_jwk:
-        return False
+        return None
     parts = authorization_header.strip().split(" ", 1)
     if len(parts) != 2 or parts[0].lower() != "bearer":
-        return False
+        return None
     token = parts[1].strip()
     if not token:
-        return False
+        return None
     try:
         header = jwt.get_unverified_header(token)
         if str(header.get("typ", "")).lower() != "kavach-agent-pop+jwt":
-            return False
-        pub_key = jwt.algorithms.OKPAlgorithm.from_jwk(json.dumps(pop_public_key_jwk))
+            return None
+        safe_jwk = validate_agent_pop_jwk(pop_public_key_jwk)
+        pub_key = jwt.algorithms.OKPAlgorithm.from_jwk(json.dumps(safe_jwk))
         claims = jwt.decode(
             token,
             pub_key,
             algorithms=["EdDSA"],
-            options={"require": ["sub", "tid", "jti", "exp", "iat", "ath"]},
+            leeway=clock_skew_seconds,
+            options={"require": ["sub", "tid", "jti", "exp", "iat", "ath", "htm", "htu"]},
+        )
+    except KavachError:
+        raise AuthenticationError(
+            "Agent PoP-JWT public key configuration is invalid.",
+            code=ErrorCode.AGENT_CERT_INVALID,
         )
     except Exception as exc:
         raise AuthenticationError(
@@ -245,15 +310,68 @@ def verify_agent_pop_jwt(
             "Agent PoP-JWT subject or tenant claim mismatch.",
             code=ErrorCode.AGENT_CERT_INVALID,
         )
-    if str(claims.get("htm", expected_method)).upper() != expected_method.upper():
+
+    jti = str(claims.get("jti", "")).strip()
+    if len(jti) < 16 or len(jti) > 128:
+        raise AuthenticationError(
+            "Agent PoP-JWT jti must be 16-128 characters.",
+            code=ErrorCode.AGENT_CERT_INVALID,
+        )
+
+    try:
+        iat_val = int(claims["iat"])
+        exp_val = int(claims["exp"])
+    except (TypeError, ValueError) as exc:
+        raise AuthenticationError(
+            "Agent PoP-JWT iat/exp claims must be integer timestamps.",
+            code=ErrorCode.AGENT_CERT_INVALID,
+        ) from exc
+    now_ts = int(datetime.now(UTC).timestamp())
+    if exp_val <= iat_val or (exp_val - iat_val) > max_ttl_seconds:
+        raise AuthenticationError(
+            f"Agent PoP-JWT lifetime exceeds maximum allowed {max_ttl_seconds}s.",
+            code=ErrorCode.AGENT_CERT_INVALID,
+        )
+    if iat_val > now_ts + clock_skew_seconds:
+        raise AuthenticationError(
+            "Agent PoP-JWT iat claim is too far in the future.",
+            code=ErrorCode.AGENT_CERT_INVALID,
+        )
+
+    if str(claims.get("htm", "")).upper() != expected_method.upper():
         raise AuthenticationError("Agent PoP-JWT HTTP method mismatch.", code=ErrorCode.AGENT_CERT_INVALID)
-    if claims.get("htu") and str(claims.get("htu")) != expected_path:
+    if str(claims.get("htu", "")) != expected_path:
         raise AuthenticationError("Agent PoP-JWT target path mismatch.", code=ErrorCode.AGENT_CERT_INVALID)
 
     expected_ath = hashlib.sha256(raw_body).hexdigest()
     if not hmac.compare_digest(str(claims.get("ath", "")).lower(), expected_ath):
         raise AuthenticationError("Agent PoP-JWT body digest mismatch.", code=ErrorCode.AGENT_CERT_INVALID)
-    return True
+    return dict(claims)
+
+
+def verify_agent_pop_jwt(
+    *,
+    authorization_header: str | None,
+    pop_public_key_jwk: dict[str, Any] | None,
+    expected_agent_id: UUID,
+    expected_tenant_id: UUID,
+    expected_method: str,
+    expected_path: str,
+    raw_body: bytes,
+) -> bool:
+    """Boolean compatibility wrapper around ``verify_agent_pop_jwt_claims``."""
+    return (
+        verify_agent_pop_jwt_claims(
+            authorization_header=authorization_header,
+            pop_public_key_jwk=pop_public_key_jwk,
+            expected_agent_id=expected_agent_id,
+            expected_tenant_id=expected_tenant_id,
+            expected_method=expected_method,
+            expected_path=expected_path,
+            raw_body=raw_body,
+        )
+        is not None
+    )
 
 
 def _derive_ed25519_signing_key(master_secret: str) -> tuple[ed25519.Ed25519PrivateKey, str, dict[str, str]]:
@@ -353,6 +471,28 @@ def issue_agent_mtls_certificate(
         raise KavachError(
             code=ErrorCode.AGENT_CERT_INVALID,
             message="CSR proof-of-possession signature is invalid.",
+            status_code=422,
+        )
+
+    csr_pub_key = csr.public_key()
+    if isinstance(csr_pub_key, rsa.RSAPublicKey):
+        if csr_pub_key.key_size < 2048:
+            raise KavachError(
+                code=ErrorCode.VALIDATION_ERROR,
+                message="CSR RSA public key must be at least 2048 bits.",
+                status_code=422,
+            )
+    elif isinstance(csr_pub_key, ec.EllipticCurvePublicKey):
+        if not isinstance(csr_pub_key.curve, _ALLOWED_CSR_EC_CURVES):
+            raise KavachError(
+                code=ErrorCode.VALIDATION_ERROR,
+                message="CSR EC public key must use P-256, P-384, or P-521.",
+                status_code=422,
+            )
+    elif not isinstance(csr_pub_key, ed25519.Ed25519PublicKey):
+        raise KavachError(
+            code=ErrorCode.VALIDATION_ERROR,
+            message="Unsupported CSR public key algorithm; use EC P-256+, Ed25519, or RSA-2048+.",
             status_code=422,
         )
 

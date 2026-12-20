@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from app.core.agent_auth import validate_agent_idempotency_key
 from app.core.config import Settings
+from app.core.encoding import validate_json_depth
 from app.core.errors import ConflictError, ErrorCode, KavachError
 from app.core.logging import request_id_ctx
 from app.models.agent import Agent, AgentStatus, InventorySnapshot
@@ -41,6 +42,8 @@ def parse_inventory_payload(raw_bytes: bytes) -> AgentInventorySnapshotPayload |
             message="Inventory payload must be a JSON object.",
             status_code=422,
         )
+
+    validate_json_depth(parsed, max_depth=16, max_nodes=100_000)
 
     schema_ver = str(parsed.get("schema_version", ""))
     if schema_ver and not schema_ver.startswith("1."):

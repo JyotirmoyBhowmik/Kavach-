@@ -123,6 +123,7 @@ async def ingest_aws_inspector_eventbridge_webhook(
     x_kavach_timestamp: str | None = Header(default=None, alias="X-Kavach-Timestamp"),
     x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
     session: AsyncSession = Depends(get_webhook_db_session),
+    settings: Settings = Depends(get_settings),
     service: ConnectorService = Depends(get_webhook_connector_service),
 ) -> AwsInspectorWebhookResponse:
     raw_body = await request.body()
@@ -133,7 +134,7 @@ async def ingest_aws_inspector_eventbridge_webhook(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
         )
 
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     result = await service.ingest_aws_inspector_webhook(
         tenant_id=tenant_id,
         connector_id=connector_id,
@@ -175,6 +176,7 @@ async def ingest_generic_connector_webhook(
     x_kavach_timestamp: str | None = Header(default=None, alias="X-Kavach-Timestamp"),
     x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
     session: AsyncSession = Depends(get_webhook_db_session),
+    settings: Settings = Depends(get_settings),
     service: ConnectorService = Depends(get_webhook_connector_service),
 ) -> GenericWebhookResponse:
     raw_body = await request.body()
@@ -185,7 +187,7 @@ async def ingest_generic_connector_webhook(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
         )
 
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     result = await service.ingest_generic_webhook(
         tenant_id=tenant_id,
         connector_id=connector_id,
@@ -222,6 +224,7 @@ async def receive_jira_ticketing_webhook(
     x_hub_signature_256: str | None = Header(default=None, alias="X-Hub-Signature-256"),
     x_jira_signature: str | None = Header(default=None, alias="X-Jira-Webhook-Signature"),
     session: AsyncSession = Depends(get_webhook_db_session),
+    settings: Settings = Depends(get_settings),
     deps: tuple[TicketingIntegrationService, FindingService] = Depends(
         get_webhook_ticketing_dependencies
     ),
@@ -235,7 +238,7 @@ async def receive_jira_ticketing_webhook(
         )
     ticketing_svc, finding_svc = deps
     signature = x_kavach_signature or x_hub_signature_256 or x_jira_signature
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     try:
         result = await ticketing_svc.process_inbound_webhook(
             tenant_id=tenant_id,
@@ -278,6 +281,7 @@ async def receive_servicenow_ticketing_webhook(
     x_servicenow_signature: str | None = Header(default=None, alias="X-ServiceNow-Signature"),
     x_hub_signature_256: str | None = Header(default=None, alias="X-Hub-Signature-256"),
     session: AsyncSession = Depends(get_webhook_db_session),
+    settings: Settings = Depends(get_settings),
     deps: tuple[TicketingIntegrationService, FindingService] = Depends(
         get_webhook_ticketing_dependencies
     ),
@@ -291,7 +295,7 @@ async def receive_servicenow_ticketing_webhook(
         )
     ticketing_svc, finding_svc = deps
     signature = x_kavach_signature or x_servicenow_signature or x_hub_signature_256
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     try:
         result = await ticketing_svc.process_inbound_webhook(
             tenant_id=tenant_id,

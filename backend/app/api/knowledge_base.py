@@ -2,14 +2,14 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_platform_db_session, get_tenant_db_session
 from app.core.errors import ErrorEnvelope
 from app.core.etag import apply_etag_or_304
-from app.core.rate_limit import rate_limit_tenant
+from app.core.rate_limit import extract_client_ip, rate_limit_tenant
 from app.core.security import Principal, Role, require_role
 from app.models.knowledge_base import KbAlertStatus
 from app.repositories.audit_repository import AuditRepository
@@ -108,7 +108,7 @@ async def list_kb_advisories(
     summary="Get a normalized KB advisory with affected package ranges, fixed versions, and provenance",
 )
 async def get_kb_advisory_detail(
-    advisory_id: str,
+    advisory_id: str = Path(..., min_length=1, max_length=128),
     _principal: Principal = Depends(
         require_role(
             Role.PLATFORM_ADMIN,
@@ -144,16 +144,17 @@ async def get_kb_config(
     response_model=KbIngestionConfigResponse,
     dependencies=[Depends(rate_limit_tenant("assets_write"))],
     responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
-    summary="Update KB ingestion enabled sources, target ecosystems/distros, and storage pruning settings (admin only)",
+    summary="Update global KB ingestion enabled sources, target ecosystems/distros, and storage pruning settings (platform admin only)",
 )
 async def update_kb_config(
     payload: KbIngestionConfigUpdateRequest,
     request: Request,
-    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
+    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN)),
     session: AsyncSession = Depends(get_platform_db_session),
+    settings: Settings = Depends(get_settings),
     service: KbQueryService = Depends(get_kb_query_service),
 ) -> KbIngestionConfigResponse:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     updated = await service.update_config(
         payload=payload,
         principal=principal,
@@ -191,9 +192,10 @@ async def update_tenant_kb_config(
     request: Request,
     principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
     session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
     service: KbQueryService = Depends(get_tenant_kb_query_service),
 ) -> TenantKbConfigResponse:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     updated = await service.update_tenant_config(
         payload=payload,
         principal=principal,
@@ -224,16 +226,17 @@ async def get_kb_sync_status(
     response_model=list[KbSyncStepResult],
     dependencies=[Depends(rate_limit_tenant("assets_write"))],
     responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
-    summary="Trigger idempotent scoped vulnerability KB sync across due or requested sources (admin only)",
+    summary="Trigger idempotent scoped vulnerability KB sync across due or requested sources (platform admin only)",
 )
 async def trigger_kb_sync(
     payload: KbSyncTriggerRequest,
     request: Request,
-    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
+    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN)),
     session: AsyncSession = Depends(get_platform_db_session),
+    settings: Settings = Depends(get_settings),
     service: KbQueryService = Depends(get_kb_query_service),
 ) -> list[KbSyncStepResult]:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     results = await service.trigger_sync(
         sources=payload.sources,
         force=payload.force,
@@ -268,16 +271,17 @@ async def list_kb_sync_alerts(
     response_model=KbSyncAlertResponse,
     dependencies=[Depends(rate_limit_tenant("assets_write"))],
     responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
-    summary="Acknowledge a KB feed sync failure alert (admin only)",
+    summary="Acknowledge a KB feed sync failure alert (platform admin only)",
 )
 async def acknowledge_kb_sync_alert(
     alert_id: UUID,
     request: Request,
-    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
+    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN)),
     session: AsyncSession = Depends(get_platform_db_session),
+    settings: Settings = Depends(get_settings),
     service: KbQueryService = Depends(get_kb_query_service),
 ) -> KbSyncAlertResponse:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     alert = await service.acknowledge_alert(
         alert_id=alert_id,
         principal=principal,

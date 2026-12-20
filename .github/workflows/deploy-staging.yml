@@ -1,0 +1,136 @@
+name: Deploy Staging (Zero-Downtime ECS)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "infra/terraform/**"
+      - "scripts/check_expand_contract.py"
+      - ".github/workflows/deploy-staging.yml"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: kavach-deploy-staging
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-southeast-1
+  ENVIRONMENT: staging
+  CLUSTER_NAME: kavach-staging-cluster
+  ECR_REPOSITORY: kavach-staging-backend
+  MIGRATIONS_FAMILY: kavach-staging-migrations
+  API_SERVICE: kavach-staging-api
+  WORKER_SERVICE: kavach-staging-worker
+  SCHEDULER_SERVICE: kavach-staging-scheduler
+
+jobs:
+  deploy:
+    name: Build, Migrate & Roll Out Staging
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check new Alembic migrations for expand/contract safety
+        run: |
+          CHANGED=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'backend/alembic/versions/*.py' || true)
+          if [ -n "$CHANGED" ]; then
+            echo "Checking changed migrations: $CHANGED"
+            python3 scripts/check_expand_contract.py $CHANGED
+          else
+            echo "No new or modified Alembic migrations in this commit."
+          fi
+
+      - name: Configure AWS credentials via GitHub OIDC (no static keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push immutable Docker image
+        id: build-image
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: git-${{ github.sha }}
+        run: |
+          docker build -t "$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" ./backend
+          docker push "$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          echo "image_uri=$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+          echo "image_tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Run one-shot Alembic migrations task and wait for exit code 0
+        env:
+          IMAGE_URI: ${{ steps.build-image.outputs.image_uri }}
+          SUBNET_IDS: ${{ vars.STAGING_PRIVATE_SUBNET_IDS }}
+          SECURITY_GROUP_ID: ${{ vars.STAGING_ECS_SECURITY_GROUP_ID }}
+        run: |
+          set -euo pipefail
+          TASK_DEF_JSON=$(aws ecs describe-task-definition \
+            --task-definition "$MIGRATIONS_FAMILY" \
+            --query 'taskDefinition | {family:family,networkMode:networkMode,requiresCompatibilities:requiresCompatibilities,cpu:cpu,memory:memory,executionRoleArn:executionRoleArn,taskRoleArn:taskRoleArn,volumes:volumes,containerDefinitions:containerDefinitions}')
+          NEW_TASK_DEF=$(echo "$TASK_DEF_JSON" | jq --arg IMG "$IMAGE_URI" '.containerDefinitions[0].image = $IMG')
+          REG_ARN=$(aws ecs register-task-definition --cli-input-json "$NEW_TASK_DEF" --query 'taskDefinition.taskDefinitionArn' --output text)
+
+          TASK_ARN=$(aws ecs run-task \
+            --cluster "$CLUSTER_NAME" \
+            --launch-type FARGATE \
+            --task-definition "$REG_ARN" \
+            --network-configuration "awsvpcConfiguration={subnets=[$SUBNET_IDS],securityGroups=[$SECURITY_GROUP_ID],assignPublicIp=DISABLED}" \
+            --query 'tasks[0].taskArn' --output text)
+
+          echo "Waiting for migration task $TASK_ARN ..."
+          aws ecs wait tasks-stopped --cluster "$CLUSTER_NAME" --tasks "$TASK_ARN"
+
+          EXIT_CODE=$(aws ecs describe-tasks --cluster "$CLUSTER_NAME" --tasks "$TASK_ARN" \
+            --query 'tasks[0].containers[0].exitCode' --output text)
+          if [ "$EXIT_CODE" != "0" ]; then
+            echo "::error::Migration task failed with exit code $EXIT_CODE. Aborting deployment."
+            exit 1
+          fi
+          echo "Migrations succeeded."
+
+      - name: Roll out API, worker, and scheduler services (circuit breaker enabled)
+        env:
+          IMAGE_URI: ${{ steps.build-image.outputs.image_uri }}
+          IMAGE_TAG: ${{ steps.build-image.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          for SVC in "$API_SERVICE" "$WORKER_SERVICE" "$SCHEDULER_SERVICE"; do
+            TASK_DEF_JSON=$(aws ecs describe-task-definition \
+              --task-definition "$SVC" \
+              --query 'taskDefinition | {family:family,networkMode:networkMode,requiresCompatibilities:requiresCompatibilities,cpu:cpu,memory:memory,executionRoleArn:executionRoleArn,taskRoleArn:taskRoleArn,volumes:volumes,containerDefinitions:containerDefinitions}')
+            UPDATED=$(echo "$TASK_DEF_JSON" | jq --arg IMG "$IMAGE_URI" --arg REL "$IMAGE_TAG" '
+              .containerDefinitions[0].image = $IMG |
+              .containerDefinitions[0].environment = (
+                (.containerDefinitions[0].environment // []) | map(if .name == "SENTRY_RELEASE" then .value = $REL else . end)
+              )')
+            NEW_ARN=$(aws ecs register-task-definition --cli-input-json "$UPDATED" --query 'taskDefinition.taskDefinitionArn' --output text)
+            echo "Updating $SVC -> $NEW_ARN"
+            aws ecs update-service --cluster "$CLUSTER_NAME" --service "$SVC" --task-definition "$NEW_ARN" >/dev/null
+          done
+
+          aws ecs wait services-stable --cluster "$CLUSTER_NAME" --services "$API_SERVICE" "$WORKER_SERVICE" "$SCHEDULER_SERVICE"
+
+      - name: Post-deploy smoke test (/health and /ready)
+        env:
+          API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 6 --retry-delay 5 --retry-connrefused "${API_BASE_URL%/}/health"
+          echo ""
+          curl -fsS --retry 6 --retry-delay 5 --retry-connrefused "${API_BASE_URL%/}/ready"
+          echo ""

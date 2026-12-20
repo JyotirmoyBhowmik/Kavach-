@@ -54,3 +54,24 @@ KAVACH_API_KEYS="kvk_t1,kvk_t2,kvk_t3,kvk_t4" \
 K6_PROFILE=production \
 k6 run loadtests/k6/list_endpoints_load.js
 ```
+
+### 4. 10,000-Agent Check-In Simulation (`p95 < 250 ms`, `< 1%` error)
+```bash
+KAVACH_API_BASE_URL=https://api-staging.kavach.example.com \
+KAVACH_PROXY_SECRET="$TRUSTED_MTLS_PROXY_SECRET" \
+AGENT_CREDENTIALS_JSON='[{"agent_id":"...","cert_sha256":"..."}]' \
+AGENT_COUNT=10000 \
+DURATION_SECONDS=60 \
+k6 run --summary-export=agents-10k-summary.json loadtests/k6/agents_10k_checkin.js
+```
+
+### 5. Large Inventory Ingest (`1,000 packages/host`, `p95 < 1500 ms`, `< 1%` error)
+```bash
+KAVACH_API_BASE_URL=https://api-staging.kavach.example.com \
+KAVACH_PROXY_SECRET="$TRUSTED_MTLS_PROXY_SECRET" \
+AGENT_CREDENTIALS_JSON='[{"agent_id":"...","cert_sha256":"..."}]' \
+PACKAGE_COUNT=1000 \
+k6 run --summary-export=large-inventory-summary.json loadtests/k6/large_inventory_ingest.js
+```
+
+> **Nightly CI Gate:** `.github/workflows/nightly-load-tests.yml` runs both agent/ingest load suites nightly at `02:30 UTC` against **staging only**, enforces pass/fail thresholds, and uploads JSON summaries as build artifacts.

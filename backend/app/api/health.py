@@ -3,6 +3,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
+from fastapi.responses import PlainTextResponse
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_engine
@@ -43,6 +44,28 @@ async def liveness_check(
 ) -> LivenessResponse:
     response.headers["Cache-Control"] = "no-store"
     return service.get_liveness()
+
+
+_SECURITY_TXT_BODY = (
+    "Contact: mailto:security@kavach.jyotirmoyb.com\n"
+    "Expires: 2027-12-20T00:00:00.000Z\n"
+    "Preferred-Languages: en\n"
+    "Canonical: https://api.kavach.jyotirmoyb.com/.well-known/security.txt\n"
+    "Policy: https://kavach.jyotirmoyb.com/.well-known/vulnerability-disclosure\n"
+)
+
+
+@probe_router.get(
+    "/.well-known/security.txt",
+    response_class=PlainTextResponse,
+    include_in_schema=False,
+)
+async def security_txt() -> PlainTextResponse:
+    return PlainTextResponse(
+        content=_SECURITY_TXT_BODY,
+        media_type="text/plain; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 @probe_router.get(

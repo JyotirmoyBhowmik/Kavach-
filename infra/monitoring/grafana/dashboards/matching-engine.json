@@ -1,0 +1,48 @@
+{
+  "title": "Kavach — Matching Engine & Syncs",
+  "uid": "kavach-matching-engine",
+  "tags": ["kavach", "matching", "sync"],
+  "timezone": "utc",
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "time": { "from": "now-24h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Matching Runs by Trigger & Outcome",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "sum by (trigger, outcome) (rate(kavach_matching_runs_total[5m])) * 60", "legendFormat": "{{trigger}} ({{outcome}})/min" }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Matching Engine Duration p95 (seconds)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le, trigger) (rate(kavach_matching_duration_seconds_bucket[10m])))", "legendFormat": "p95 {{trigger}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 3,
+      "title": "Findings Processed by Outcome",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        { "expr": "sum by (outcome) (rate(kavach_matching_findings_processed_total[15m])) * 60", "legendFormat": "{{outcome}}/min" }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Connector & KB Sync Runs by Outcome",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "expr": "sum by (connector_type, outcome) (increase(kavach_sync_runs_total[1h]))", "legendFormat": "{{connector_type}} ({{outcome}})" }
+      ]
+    }
+  ]
+}

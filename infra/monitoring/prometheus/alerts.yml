@@ -1,0 +1,232 @@
+groups:
+  - name: kavach-api-and-uptime
+    rules:
+      - alert: KavachEndpointDown
+        expr: probe_success{job="kavach-uptime-http"} == 0
+        for: 2m
+        labels:
+          severity: sev1
+          team: platform
+        annotations:
+          summary: "Kavach uptime probe failing for {{ $labels.instance }}"
+          description: "Blackbox probe returned non-2xx or timed out for > 2 minutes."
+          runbook: "docs/ops/incident-response-checklist.md"
+
+      - alert: KavachHighApiErrorRate
+        expr: |
+          (
+            sum(rate(kavach_http_requests_total{status_class="5xx"}[5m]))
+            / clamp_min(sum(rate(kavach_http_requests_total[5m])), 0.001)
+          ) > 0.01
+        for: 5m
+        labels:
+          severity: sev2
+          team: platform
+        annotations:
+          summary: "Kavach API 5xx error rate > 1% ({{ $value | humanizePercentage }})"
+          description: "Elevated HTTP 5xx error rate over the last 5 minutes."
+          runbook: "docs/ops/incident-response-checklist.md"
+
+      - alert: KavachCriticalApiErrorRate
+        expr: |
+          (
+            sum(rate(kavach_http_requests_total{status_class="5xx"}[5m]))
+            / clamp_min(sum(rate(kavach_http_requests_total[5m])), 0.001)
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: sev1
+          team: platform
+        annotations:
+          summary: "CRITICAL: Kavach API 5xx error rate > 5% ({{ $value | humanizePercentage }})"
+          description: "Sustained 5xx outage affecting users or agent fleet."
+          runbook: "docs/ops/disaster-recovery-runbook.md"
+
+      - alert: KavachHighApiLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(kavach_http_request_duration_seconds_bucket[5m]))
+          ) > 0.5
+        for: 10m
+        labels:
+          severity: sev3
+          team: platform
+        annotations:
+          summary: "Kavach API p95 latency > 500ms ({{ $value | humanizeDuration }})"
+          description: "Investigate slow DB queries, Redis misses, or CPU throttling."
+          runbook: "docs/ops/observability-and-uptime.md"
+
+  - name: kavach-ingest-and-sync
+    rules:
+      - alert: KavachIngestLagHigh
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, kind) (rate(kavach_ingest_lag_seconds_bucket[10m]))
+          ) > 30
+        for: 5m
+        labels:
+          severity: sev2
+          team: platform
+        annotations:
+          summary: "Ingest lag p95 > 30s for {{ $labels.kind }}"
+          description: "Agent or collector ingestion pipeline is falling behind."
+          runbook: "docs/ops/observability-and-uptime.md"
+
+      - alert: KavachIngestLagCritical
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, kind) (rate(kavach_ingest_lag_seconds_bucket[10m]))
+          ) > 120
+        for: 5m
+        labels:
+          severity: sev1
+          team: platform
+        annotations:
+          summary: "CRITICAL: Ingest lag p95 > 120s for {{ $labels.kind }}"
+          description: "Severe telemetry ingestion backlog; check API, worker, and DB saturation."
+          runbook: "docs/ops/incident-response-checklist.md"
+
+      - alert: KavachConnectorSyncFailures
+        expr: sum by (connector_type) (increase(kavach_sync_runs_total{outcome="failed"}[30m])) >= 3
+        for: 5m
+        labels:
+          severity: sev2
+          team: integrations
+        annotations:
+          summary: "Connector sync failures spike for {{ $labels.connector_type }}"
+          description: "At least 3 sync failures in 30 minutes. Check connector credentials or upstream rate limits."
+          runbook: "docs/ops/secrets-rotation-runbook.md"
+
+      - alert: KavachMatchingEngineFailures
+        expr: sum by (trigger) (increase(kavach_matching_runs_total{outcome="failed"}[15m])) >= 5
+        for: 5m
+        labels:
+          severity: sev2
+          team: secops
+        annotations:
+          summary: "Vulnerability matching engine failures spike ({{ $labels.trigger }})"
+          description: "Multiple matching runs failed within 15 minutes; findings freshness may be stale."
+          runbook: "docs/ops/observability-and-uptime.md"
+
+  - name: kavach-agents-and-queues
+    rules:
+      - alert: KavachAgentsOfflineSpike
+        expr: |
+          kavach_agents_total > 20
+          and (kavach_agents_online - (kavach_agents_online offset 10m))
+              / clamp_min(kavach_agents_online offset 10m, 1) < -0.10
+        for: 5m
+        labels:
+          severity: sev2
+          team: platform
+        annotations:
+          summary: "Bulk agent offline event: >10% online drop in 10 minutes"
+          description: "Check CloudFront/WAF, mTLS proxy secret, agent cert validity, or regional outage."
+          runbook: "docs/ops/incident-response-checklist.md"
+
+      - alert: KavachAgentsOfflineCritical
+        expr: |
+          kavach_agents_total > 20
+          and (kavach_agents_online - (kavach_agents_online offset 10m))
+              / clamp_min(kavach_agents_online offset 10m, 1) < -0.25
+        for: 3m
+        labels:
+          severity: sev1
+          team: platform
+        annotations:
+          summary: "CRITICAL: >25% of Kavach agents went offline within 10 minutes"
+          description: "Likely bad agent config/update, expired TLS/proxy secret, or ingest outage."
+          runbook: "docs/ops/disaster-recovery-runbook.md"
+
+      - alert: KavachQueueDepthHigh
+        expr: kavach_queue_depth > 500
+        for: 10m
+        labels:
+          severity: sev2
+          team: platform
+        annotations:
+          summary: "Queue depth high on {{ $labels.queue }} ({{ $value }} pending)"
+          description: "Scale worker service or inspect stuck jobs."
+          runbook: "docs/ops/observability-and-uptime.md"
+
+      - alert: KavachQueueDepthCritical
+        expr: kavach_queue_depth > 2000
+        for: 5m
+        labels:
+          severity: sev1
+          team: platform
+        annotations:
+          summary: "CRITICAL: Queue depth > 2000 on {{ $labels.queue }} ({{ $value }} pending)"
+          description: "Severe worker backlog risking SLA and data freshness."
+          runbook: "docs/ops/incident-response-checklist.md"
+
+  - name: kavach-database-and-certificates
+    rules:
+      - alert: KavachDbPoolSaturationWarning
+        expr: (kavach_db_pool_checked_out / clamp_min(kavach_db_pool_size, 1)) > 0.80
+        for: 5m
+        labels:
+          severity: sev2
+          team: platform
+        annotations:
+          summary: "Database connection pool > 80% utilized ({{ $value | humanizePercentage }})"
+          description: "Risk of connection starvation under traffic spikes."
+          runbook: "docs/ops/observability-and-uptime.md"
+
+      - alert: KavachDbPoolSaturationCritical
+        expr: (kavach_db_pool_checked_out / clamp_min(kavach_db_pool_size, 1)) > 0.95
+        for: 2m
+        labels:
+          severity: sev1
+          team: platform
+        annotations:
+          summary: "CRITICAL: Database connection pool > 95% utilized ({{ $value | humanizePercentage }})"
+          description: "Immediate DB saturation; check long-running transactions and scale RDS/pool."
+          runbook: "docs/ops/disaster-recovery-runbook.md"
+
+      - alert: KavachPostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: sev1
+          team: platform
+        annotations:
+          summary: "CRITICAL: PostgreSQL exporter reports database unreachable"
+          description: "Verify RDS Multi-AZ failover state and connectivity immediately."
+          runbook: "docs/ops/disaster-recovery-runbook.md"
+
+      - alert: KavachTlsCertExpiringSoon
+        expr: (probe_ssl_earliest_cert_expiry - time()) < 30 * 86400
+        for: 1h
+        labels:
+          severity: sev3
+          team: security
+        annotations:
+          summary: "TLS certificate for {{ $labels.instance }} expires in < 30 days"
+          description: "Verify ACM / Let's Encrypt auto-renewal."
+          runbook: "docs/ops/secrets-rotation-runbook.md"
+
+      - alert: KavachTlsCertExpiryCritical
+        expr: (probe_ssl_earliest_cert_expiry - time()) < 14 * 86400
+        for: 15m
+        labels:
+          severity: sev1
+          team: security
+        annotations:
+          summary: "CRITICAL: TLS certificate for {{ $labels.instance }} expires in < 14 days"
+          description: "Renew immediately to prevent API and agent fleet outage."
+          runbook: "docs/ops/secrets-rotation-runbook.md"
+
+      - alert: KavachAgentMtlsCertExpiringSoon
+        expr: kavach_tls_cert_expiry_seconds{cert="agent_ca"} < 14 * 86400
+        for: 1h
+        labels:
+          severity: sev2
+          team: security
+        annotations:
+          summary: "Agent mTLS CA/signing cert expires in < 14 days"
+          description: "Rotate agent certificate authority/leaf issuance promptly."
+          runbook: "docs/ops/secrets-rotation-runbook.md"

@@ -19,6 +19,9 @@ _SENSITIVE_HEADERS: frozenset[str] = frozenset(
         "x-internal-job-signature",
         "x-hub-signature-256",
         "x-kavach-signature",
+        "x-kavach-proxy-secret",
+        "x-kavach-nonce",
+        "x-metrics-token",
     }
 )
 
@@ -123,6 +126,7 @@ def bind_observability_context(
     request_id: str | None = None,
     tenant_id: str | None = None,
     actor_id: str | None = None,
+    trace_id: str | None = None,
 ) -> None:
     """Attach correlation tags to active Sentry scope when Sentry is enabled."""
     if not _sentry_initialized:
@@ -137,5 +141,7 @@ def bind_observability_context(
         scope.set_tag("request_id", request_id)
     if tenant_id:
         scope.set_tag("tenant_id", tenant_id)
+    if trace_id:
+        scope.set_tag("trace_id", trace_id)
     if actor_id:
         scope.set_user({"id": actor_id})
