@@ -444,6 +444,7 @@ class CollectorService:
         *,
         payload: CollectorEnrollRequest,
         client_cert_sha256: str | None = None,
+        proxy_auth_header: str | None = None,
         ip_address: str | None = None,
     ) -> CollectorEnrollResponse:
         token_hash = hash_collector_secret(payload.enrollment_token.strip())
@@ -477,7 +478,11 @@ class CollectorService:
                 code=ErrorCode.COLLECTOR_ENROLLMENT_INVALID,
             )
 
-        self._verify_optional_mtls(collector, client_cert_sha256)
+        self._verify_optional_mtls(
+            collector,
+            client_cert_sha256,
+            proxy_auth_header=proxy_auth_header,
+        )
 
         credential_id = f"cred_{secrets.token_hex(8)}"
         api_key = f"kvc_key_{secrets.token_urlsafe(36)}"
@@ -547,6 +552,7 @@ class CollectorService:
         signature_header: str | None,
         raw_body: bytes,
         client_cert_sha256: str | None = None,
+        proxy_auth_header: str | None = None,
         ip_address: str | None = None,
         now_epoch: float | None = None,
     ) -> CollectorRotateResponse:
@@ -558,6 +564,7 @@ class CollectorService:
             idempotency_key="",
             raw_body=raw_body,
             client_cert_sha256=client_cert_sha256,
+            proxy_auth_header=proxy_auth_header,
             ip_address=ip_address,
             now_epoch=now_epoch,
             enforce_rate_limit=True,
@@ -627,6 +634,7 @@ class CollectorService:
         signature_header: str | None,
         raw_body: bytes,
         client_cert_sha256: str | None = None,
+        proxy_auth_header: str | None = None,
         ip_address: str | None = None,
         now_epoch: float | None = None,
     ) -> CollectorHeartbeatResponse:
@@ -638,6 +646,7 @@ class CollectorService:
             idempotency_key="",
             raw_body=raw_body,
             client_cert_sha256=client_cert_sha256,
+            proxy_auth_header=proxy_auth_header,
             ip_address=ip_address,
             now_epoch=now_epoch,
             enforce_rate_limit=True,
@@ -702,6 +711,7 @@ class CollectorService:
         idempotency_key_header: str | None,
         raw_body: bytes,
         client_cert_sha256: str | None = None,
+        proxy_auth_header: str | None = None,
         ip_address: str | None = None,
         now_epoch: float | None = None,
     ) -> CollectorBatchIngestResponse:
@@ -722,6 +732,7 @@ class CollectorService:
             idempotency_key=idempotency_key,
             raw_body=raw_body,
             client_cert_sha256=client_cert_sha256,
+            proxy_auth_header=proxy_auth_header,
             ip_address=ip_address,
             now_epoch=now_epoch,
             enforce_rate_limit=True,
@@ -904,6 +915,7 @@ class CollectorService:
         idempotency_key_header: str | None,
         raw_body: bytes,
         client_cert_sha256: str | None = None,
+        proxy_auth_header: str | None = None,
         ip_address: str | None = None,
         now_epoch: float | None = None,
     ) -> CollectorScanIngestResponse:
@@ -924,6 +936,7 @@ class CollectorService:
             idempotency_key=idempotency_key,
             raw_body=raw_body,
             client_cert_sha256=client_cert_sha256,
+            proxy_auth_header=proxy_auth_header,
             ip_address=ip_address,
             now_epoch=now_epoch,
             enforce_rate_limit=True,
@@ -1063,6 +1076,7 @@ class CollectorService:
         signature_header: str | None,
         raw_body: bytes,
         client_cert_sha256: str | None = None,
+        proxy_auth_header: str | None = None,
         ip_address: str | None = None,
         now_epoch: float | None = None,
     ) -> CollectorPollJobsResponse:
@@ -1074,6 +1088,7 @@ class CollectorService:
             idempotency_key="",
             raw_body=raw_body,
             client_cert_sha256=client_cert_sha256,
+            proxy_auth_header=proxy_auth_header,
             ip_address=ip_address,
             now_epoch=now_epoch,
             enforce_rate_limit=True,
@@ -1100,6 +1115,7 @@ class CollectorService:
         idempotency_key_header: str | None,
         raw_body: bytes,
         client_cert_sha256: str | None = None,
+        proxy_auth_header: str | None = None,
         ip_address: str | None = None,
         now_epoch: float | None = None,
     ) -> CollectorJobResultResponse:
@@ -1122,6 +1138,7 @@ class CollectorService:
             idempotency_key=idempotency_key,
             raw_body=raw_body,
             client_cert_sha256=client_cert_sha256,
+            proxy_auth_header=proxy_auth_header,
             ip_address=ip_address,
             now_epoch=now_epoch,
             enforce_rate_limit=True,
@@ -1166,6 +1183,7 @@ class CollectorService:
         ip_address: str | None,
         now_epoch: float | None,
         enforce_rate_limit: bool,
+        proxy_auth_header: str | None = None,
     ) -> Collector:
         collector = await self._repo.get_by_id_for_auth(collector_id)
         if collector is None:
@@ -1188,7 +1206,11 @@ class CollectorService:
                 code=ErrorCode.COLLECTOR_REVOKED,
             )
 
-        self._verify_optional_mtls(collector, client_cert_sha256)
+        self._verify_optional_mtls(
+            collector,
+            client_cert_sha256,
+            proxy_auth_header=proxy_auth_header,
+        )
 
         token = self._extract_bearer_token(authorization_header)
         if not token:

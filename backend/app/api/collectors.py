@@ -143,13 +143,16 @@ async def enroll_collector(
     payload: CollectorEnrollRequest,
     request: Request,
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_proxy_secret: str | None = Header(default=None, alias="X-Kavach-Proxy-Secret"),
     session: AsyncSession = Depends(get_auth_db_session),
+    settings: Settings = Depends(get_settings),
     service: CollectorService = Depends(get_collector_machine_service),
 ) -> CollectorEnrollResponse:
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     result = await service.enroll(
         payload=payload,
         client_cert_sha256=x_client_cert_sha256,
+        proxy_auth_header=x_kavach_proxy_secret,
         ip_address=client_ip,
     )
     await session.commit()
@@ -176,6 +179,7 @@ async def rotate_collector_credentials(
     x_kavach_timestamp: str | None = Header(default=None, alias="X-Kavach-Timestamp"),
     x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_proxy_secret: str | None = Header(default=None, alias="X-Kavach-Proxy-Secret"),
     session: AsyncSession = Depends(get_auth_db_session),
     settings: Settings = Depends(get_settings),
     service: CollectorService = Depends(get_collector_machine_service),
@@ -196,6 +200,7 @@ async def rotate_collector_credentials(
         signature_header=x_kavach_signature,
         raw_body=raw_body,
         client_cert_sha256=x_client_cert_sha256,
+        proxy_auth_header=x_kavach_proxy_secret,
         ip_address=client_ip,
     )
     await session.commit()
@@ -223,6 +228,7 @@ async def collector_heartbeat(
     x_kavach_timestamp: str | None = Header(default=None, alias="X-Kavach-Timestamp"),
     x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_proxy_secret: str | None = Header(default=None, alias="X-Kavach-Proxy-Secret"),
     session: AsyncSession = Depends(get_auth_db_session),
     settings: Settings = Depends(get_settings),
     service: CollectorService = Depends(get_collector_machine_service),
@@ -243,6 +249,7 @@ async def collector_heartbeat(
         signature_header=x_kavach_signature,
         raw_body=raw_body,
         client_cert_sha256=x_client_cert_sha256,
+        proxy_auth_header=x_kavach_proxy_secret,
         ip_address=client_ip,
     )
     await session.commit()
@@ -272,7 +279,9 @@ async def collector_ingest_batch(
     x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_proxy_secret: str | None = Header(default=None, alias="X-Kavach-Proxy-Secret"),
     session: AsyncSession = Depends(get_auth_db_session),
+    settings: Settings = Depends(get_settings),
     service: CollectorService = Depends(get_collector_machine_service),
 ) -> CollectorBatchIngestResponse:
     collector_id = _parse_collector_id_header(x_kavach_collector_id)
@@ -283,7 +292,7 @@ async def collector_ingest_batch(
             message=f"Batch payload exceeds maximum allowed size of {MAX_COLLECTOR_BATCH_BYTES} bytes.",
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
         )
-    client_ip = extract_client_ip(request)
+    client_ip = extract_client_ip(request, settings)
     result = await service.ingest_signed_batch(
         collector_id=collector_id,
         authorization_header=authorization,
@@ -292,6 +301,7 @@ async def collector_ingest_batch(
         idempotency_key_header=idempotency_key,
         raw_body=raw_body,
         client_cert_sha256=x_client_cert_sha256,
+        proxy_auth_header=x_kavach_proxy_secret,
         ip_address=client_ip,
     )
     await session.commit()
@@ -321,7 +331,9 @@ async def collector_ingest_scan(
     x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_proxy_secret: str | None = Header(default=None, alias="X-Kavach-Proxy-Secret"),
     session: AsyncSession = Depends(get_auth_db_session),
+    settings: Settings = Depends(get_settings),
     service: CollectorService = Depends(get_collector_machine_service),
 ) -> CollectorScanIngestResponse:
     collector_id = _parse_collector_id_header(x_kavach_collector_id)
@@ -332,7 +344,7 @@ async def collector_ingest_scan(
             message=f"Scan payload exceeds maximum allowed size of {MAX_COLLECTOR_SCAN_BYTES} bytes.",
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
         )
-    client_ip = request.client.host if request.client else None
+    client_ip = extract_client_ip(request, settings)
     result = await service.ingest_signed_scan(
         collector_id=collector_id,
         authorization_header=authorization,
@@ -341,6 +353,7 @@ async def collector_ingest_scan(
         idempotency_key_header=idempotency_key,
         raw_body=raw_body,
         client_cert_sha256=x_client_cert_sha256,
+        proxy_auth_header=x_kavach_proxy_secret,
         ip_address=client_ip,
     )
     await session.commit()
@@ -367,6 +380,7 @@ async def poll_collector_scan_jobs(
     x_kavach_timestamp: str | None = Header(default=None, alias="X-Kavach-Timestamp"),
     x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_proxy_secret: str | None = Header(default=None, alias="X-Kavach-Proxy-Secret"),
     session: AsyncSession = Depends(get_auth_db_session),
     settings: Settings = Depends(get_settings),
     service: CollectorService = Depends(get_collector_machine_service),
@@ -387,6 +401,7 @@ async def poll_collector_scan_jobs(
         signature_header=x_kavach_signature,
         raw_body=raw_body,
         client_cert_sha256=x_client_cert_sha256,
+        proxy_auth_header=x_kavach_proxy_secret,
         ip_address=client_ip,
     )
     await session.commit()
@@ -417,6 +432,7 @@ async def submit_collector_scan_job_result(
     x_kavach_signature: str | None = Header(default=None, alias="X-Kavach-Signature"),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     x_client_cert_sha256: str | None = Header(default=None, alias="X-Client-Cert-SHA256"),
+    x_kavach_proxy_secret: str | None = Header(default=None, alias="X-Kavach-Proxy-Secret"),
     session: AsyncSession = Depends(get_auth_db_session),
     settings: Settings = Depends(get_settings),
     service: CollectorService = Depends(get_collector_machine_service),
@@ -439,6 +455,7 @@ async def submit_collector_scan_job_result(
         idempotency_key_header=idempotency_key,
         raw_body=raw_body,
         client_cert_sha256=x_client_cert_sha256,
+        proxy_auth_header=x_kavach_proxy_secret,
         ip_address=client_ip,
     )
     await session.commit()

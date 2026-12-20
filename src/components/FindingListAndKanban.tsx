@@ -1,6 +1,8 @@
 import {
   allowedTransitionsForRole,
   FINDING_STATUS_LABELS,
+  VERIFICATION_METHOD_LABELS,
+  VERIFICATION_STATUS_LABELS,
   WORKFLOW_KANBAN_STATUSES,
 } from '../lib/findingDomain';
 import type {
@@ -226,6 +228,14 @@ export function FindingListView({
                             <span className="font-medium text-amber-700">Exception pending</span>
                           </>
                         )}
+                        {item.reopened_count > 0 && (
+                          <>
+                            {' · '}
+                            <span className="rounded-xs border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-amber-800">
+                              Reopened {item.reopened_count}×
+                            </span>
+                          </>
+                        )}
                       </p>
                       <p className="mt-0.5 font-medium text-slate-900 group-hover:underline">
                         {item.title}
@@ -242,7 +252,23 @@ export function FindingListView({
                     </button>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-slate-900">
-                    {FINDING_STATUS_LABELS[item.status]}
+                    <p>{FINDING_STATUS_LABELS[item.status]}</p>
+                    {item.verification_status && item.verification_status !== 'none' && (
+                      <p
+                        className={`mt-1 inline-block rounded-xs border px-1.5 py-0.5 font-mono text-[11px] ${
+                          item.verification_status === 'verified'
+                            ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                            : item.verification_status === 'regressed'
+                              ? 'border-red-300 bg-red-50 text-red-800'
+                              : 'border-sky-300 bg-sky-50 text-sky-900'
+                        }`}
+                      >
+                        {VERIFICATION_STATUS_LABELS[item.verification_status]}
+                        {item.verification_method
+                          ? ` · ${VERIFICATION_METHOD_LABELS[item.verification_method]}`
+                          : ''}
+                      </p>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-700">
                     <p>{item.assigned_to_email ?? 'Unassigned'}</p>
@@ -302,7 +328,7 @@ export function FindingKanbanBoard({
 }: FindingKanbanBoardProps) {
   return (
     <div className="overflow-x-auto pb-2">
-      <div className="grid min-w-[1120px] grid-cols-7 items-start gap-3">
+      <div className="grid min-w-[1280px] grid-cols-8 items-start gap-3">
         {WORKFLOW_KANBAN_STATUSES.map((colStatus) => {
           const colItems = filteredFindings.filter((f) => f.status === colStatus);
           return (
@@ -362,6 +388,21 @@ export function FindingKanbanBoard({
                           >
                             {formatSlaCountdown(item)}
                           </p>
+                          {(item.reopened_count > 0 ||
+                            (item.verification_status && item.verification_status !== 'none')) && (
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {item.reopened_count > 0 && (
+                                <span className="rounded-xs border border-amber-300 bg-amber-50 px-1 py-0.5 font-mono text-[10px] text-amber-800">
+                                  Reopened {item.reopened_count}×
+                                </span>
+                              )}
+                              {item.verification_status && item.verification_status !== 'none' && (
+                                <span className="rounded-xs border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-[10px] text-slate-700">
+                                  {VERIFICATION_STATUS_LABELS[item.verification_status]}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </button>
 
                         {transitions.length > 0 && (

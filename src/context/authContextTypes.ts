@@ -1,5 +1,6 @@
 import type { KavachApiClient } from '../api/client';
 import type {
+  AgentSummary,
   ApiKeyCreatedResult,
   ApiKeyCreateInput,
   ApiKeyRecord,
@@ -134,6 +135,7 @@ export interface AuthContextValue {
   mappingTemplates: MappingTemplateRecord[];
   syncRuns: SyncRunRecord[];
   collectors: CollectorRecord[];
+  agents: AgentSummary[];
   collectorAlerts: CollectorOfflineAlert[];
   assetIdentifiers: AssetIdentifierItem[];
   matchCandidates: AssetMatchCandidateRecord[];
@@ -306,6 +308,11 @@ export interface AuthContextValue {
     findingId: string,
     status: FindingStatus,
     note?: string | null,
+  ) => Promise<FindingDetail>;
+  triggerFindingVerification: (findingId: string) => Promise<FindingDetail>;
+  simulateFindingVerificationOutcome: (
+    findingId: string,
+    outcome: 'verified' | 'regressed',
   ) => Promise<FindingDetail>;
   assignFinding: (
     findingId: string,

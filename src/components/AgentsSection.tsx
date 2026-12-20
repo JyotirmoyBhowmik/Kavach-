@@ -32,10 +32,11 @@ const STATUS_TABS: readonly { value: 'all' | AgentStatus; label: string }[] = [
 ];
 
 export function AgentsSection() {
-  const { user, teams, apiClient, refreshTeams } = useAuth();
+  const { authMode, agents: contextAgents, user, teams, apiClient, refreshTeams } = useAuth();
   const isAdmin = user?.role === 'admin';
+  const isDemoMode = authMode === 'demo';
 
-  const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const [agents, setAgents] = useState<AgentSummary[]>(() => (isDemoMode ? contextAgents : []));
   const [alerts, setAlerts] = useState<AgentOfflineAlert[]>([]);
   const [tokens, setTokens] = useState<EnrollmentToken[]>([]);
   const [statusFilter, setStatusFilter] = useState<'all' | AgentStatus>('all');
@@ -56,6 +57,26 @@ export function AgentsSection() {
   const loadData = useCallback(async () => {
     setLoading(true);
     setErrorMessage(null);
+    if (isDemoMode) {
+      setAgents(contextAgents);
+      const offlineAlerts: AgentOfflineAlert[] = contextAgents
+        .filter((a) => a.status === 'offline' || a.is_offline)
+        .map((a) => ({
+          agent_id: a.id,
+          asset_id: a.asset_id,
+          tenant_id: a.tenant_id,
+          hostname: a.hostname,
+          version: a.version,
+          last_seen: a.last_seen,
+          offline_seconds: a.last_seen
+            ? Math.max(0, Math.round((Date.now() - Date.parse(a.last_seen)) / 1000))
+            : 0,
+          message: `Last heartbeat received ${formatAgentLastSeen(a.last_seen)}.`,
+        }));
+      setAlerts(offlineAlerts);
+      setLoading(false);
+      return;
+    }
     try {
       const [agentRes, alertRes, tokenRes] = await Promise.all([
         listAgentsApi(apiClient, { limit: 100 }),
@@ -73,7 +94,7 @@ export function AgentsSection() {
     } finally {
       setLoading(false);
     }
-  }, [apiClient, isAdmin, user?.role]);
+  }, [apiClient, contextAgents, isAdmin, isDemoMode, user?.role]);
 
   useEffect(() => {
     void loadData();

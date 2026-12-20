@@ -53,12 +53,12 @@ export function CollectorsTable({
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
             <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-600">
               <tr>
-                <th className="px-4 py-3">Collector</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Version &amp; Host</th>
-                <th className="px-4 py-3">Last Heartbeat</th>
-                <th className="px-4 py-3">Queue / Limit</th>
-                <th className="px-4 py-3 text-right">Actions</th>
+                <th className="px-4 py-3 whitespace-nowrap">Collector</th>
+                <th className="px-4 py-3 whitespace-nowrap">Status</th>
+                <th className="px-4 py-3 whitespace-nowrap">Version &amp; Host</th>
+                <th className="px-4 py-3 whitespace-nowrap">Last Heartbeat</th>
+                <th className="px-4 py-3 whitespace-nowrap">Queue / Limit</th>
+                <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">

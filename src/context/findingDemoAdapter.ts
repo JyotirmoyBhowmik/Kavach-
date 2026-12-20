@@ -23,6 +23,7 @@ import type {
   FindingException,
   FindingListItem,
   FindingStatus,
+  FindingVerification,
   TeamRecord,
   TenantRiskScoringConfig,
   TenantSlaPolicy,
@@ -42,6 +43,7 @@ export interface DemoFindingsComputationArgs {
   demoFindingComments: FindingComment[];
   demoFindingAttachments: FindingAttachment[];
   demoFindingExceptions: FindingException[];
+  demoFindingVerifications?: FindingVerification[];
 }
 
 export function computeDemoFindingsList(args: DemoFindingsComputationArgs): {
@@ -102,9 +104,11 @@ export function computeDemoFindingsList(args: DemoFindingsComputationArgs): {
         },
         riskScoringConfig,
       );
+      const slaAnchor =
+        status === 'reopened' && override?.reopened_at ? override.reopened_at : f.first_seen_at;
       const slaDue = computeSeveritySlaDueClient({
         severity: f.severity,
-        first_seen_at: f.first_seen_at,
+        first_seen_at: slaAnchor,
         status,
         policy: slaPolicy,
         is_kev: seed.is_kev,
@@ -158,6 +162,12 @@ export function computeDemoFindingsList(args: DemoFindingsComputationArgs): {
         first_seen_at: f.first_seen_at,
         last_seen_at: f.last_seen_at,
         reopened_count: override?.reopened_count ?? 0,
+        verification_status: override?.verification_status ?? (status === 'verified' ? 'verified' : 'none'),
+        verification_method: override?.verification_method ?? null,
+        verification_scheduled_at: override?.verification_scheduled_at ?? null,
+        verification_completed_at: override?.verification_completed_at ?? null,
+        verification_scan_job_id: override?.verification_scan_job_id ?? null,
+        verification_evidence: override?.verification_evidence ?? null,
         port: null,
         protocol: null,
         location: asset.hostname ?? asset.ip,
@@ -199,6 +209,7 @@ export function buildDemoFindingDetailRecord(args: {
   demoFindingAttachments: FindingAttachment[];
   demoFindingExceptions: FindingException[];
   demoFindingActivities: FindingActivity[];
+  demoFindingVerifications?: FindingVerification[];
 }): FindingDetail {
   const {
     findingId,
@@ -210,6 +221,7 @@ export function buildDemoFindingDetailRecord(args: {
     demoFindingAttachments,
     demoFindingExceptions,
     demoFindingActivities,
+    demoFindingVerifications = [],
   } = args;
 
   const base = demoItems.find((f) => f.id === findingId);
@@ -245,6 +257,9 @@ export function buildDemoFindingDetailRecord(args: {
     activities: [...demoFindingActivities]
       .filter((a) => a.finding_id === findingId)
       .sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    verifications: [...demoFindingVerifications]
+      .filter((v) => v.finding_id === findingId)
+      .sort((a, b) => b.scheduled_at.localeCompare(a.scheduled_at)),
     can_comment: canCommentOrAttach(user.role),
     can_assign: canAssignFindings(user.role),
     can_request_exception: canRequestException(user.role),

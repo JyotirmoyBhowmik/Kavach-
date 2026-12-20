@@ -1298,6 +1298,7 @@ class ConnectorService:
                 outcome="failure",
                 ip_address=ip_address,
                 details={"reason": "webhook_secret_not_configured", "connector_type": "generic"},
+                actor_email="generic-webhook@system.kavach",
             )
             raise AuthorizationError("Webhook secret is not configured for this generic connector.")
 
@@ -1311,6 +1312,7 @@ class ConnectorService:
                 outcome="failure",
                 ip_address=ip_address,
                 details={"reason": "missing_signature_headers", "connector_type": "generic"},
+                actor_email="generic-webhook@system.kavach",
             )
             raise AuthenticationError(
                 "Missing required X-Kavach-Timestamp or X-Kavach-Signature webhook headers."
@@ -1330,6 +1332,7 @@ class ConnectorService:
                 outcome="failure",
                 ip_address=ip_address,
                 details={"reason": "timestamp_outside_replay_window", "connector_type": "generic"},
+                actor_email="generic-webhook@system.kavach",
             )
             raise AuthenticationError("Webhook timestamp is outside the allowed 5-minute replay window.")
 
@@ -1346,6 +1349,7 @@ class ConnectorService:
                 outcome="failure",
                 ip_address=ip_address,
                 details={"reason": "invalid_signature", "connector_type": "generic"},
+                actor_email="generic-webhook@system.kavach",
             )
             raise AuthenticationError("Webhook HMAC signature verification failed.")
 
@@ -1428,6 +1432,7 @@ class ConnectorService:
                 "failed_count": failed_count,
                 "payload_sha256": batch_sha,
             },
+            actor_email="generic-webhook@system.kavach",
         )
         return GenericWebhookResponse(
             connector_id=connector.id,
@@ -1522,11 +1527,12 @@ class ConnectorService:
         outcome: str,
         ip_address: str | None,
         details: dict[str, Any],
+        actor_email: str = "aws-eventbridge-webhook@system.kavach",
     ) -> None:
         await self._audit_repo.create_event(
             tenant_id=tenant_id,
             actor_user_id=None,
-            actor_email="aws-eventbridge-webhook@system.kavach",
+            actor_email=actor_email,
             action=action,
             target_type="connector",
             target_id=str(connector_id),

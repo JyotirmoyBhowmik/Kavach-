@@ -74,6 +74,26 @@ export function buildDashboardCsvStringClient(
       `net=${String(metrics.trend_90d.total_new - metrics.trend_90d.total_closed)}`,
       '',
     ],
+    [
+      'summary',
+      'reopen_rate',
+      'regression_rate_pct',
+      'all',
+      metrics.reopen_metrics.reopen_rate_pct,
+      `reopened_findings=${String(metrics.reopen_metrics.reopened_findings_count)}`,
+      `ever_resolved=${String(metrics.reopen_metrics.ever_resolved_count)}`,
+      `total_events=${String(metrics.reopen_metrics.total_reopened_events)}`,
+    ],
+    [
+      'summary',
+      'agent_coverage',
+      'endpoint_coverage_pct',
+      'active_assets',
+      metrics.agent_coverage.coverage_pct,
+      `with_agent=${String(metrics.agent_coverage.assets_with_agent)}`,
+      `without_agent=${String(metrics.agent_coverage.assets_without_agent)}`,
+      `active_agents=${String(metrics.agent_coverage.active_agents)}`,
+    ],
     ...metrics.open_findings_by_severity.items.map((item) => [
       'severity',
       'open_findings',
@@ -230,6 +250,12 @@ export function buildCompactSecurityPdfClient(
       `90-Day Trend: +${String(metrics.trend_90d.total_new)} new  /  -${String(metrics.trend_90d.total_closed)} closed    ` +
         `Connectors Healthy: ${String(metrics.connector_health.healthy_count)}/${String(metrics.connector_health.connectors_total)}    ` +
         `Collectors Online: ${String(metrics.connector_health.collectors_online)}/${String(metrics.connector_health.collectors_total)}`,
+    ],
+    [
+      'F1',
+      9,
+      `Reopen Rate: ${metrics.reopen_metrics.reopen_rate_pct.toFixed(1)}% (${String(metrics.reopen_metrics.reopened_findings_count)}/${String(metrics.reopen_metrics.ever_resolved_count)} resolved)    ` +
+        `Agent Coverage: ${metrics.agent_coverage.coverage_pct.toFixed(1)}% (${String(metrics.agent_coverage.assets_with_agent)}/${String(metrics.agent_coverage.total_assets)} assets)`,
     ],
   ];
 

@@ -78,6 +78,8 @@ export function ExecutiveDashboardSection() {
   const sla = dashboardMetrics?.sla_compliance;
   const kev = dashboardMetrics?.open_kev_findings;
   const mttr = dashboardMetrics?.mttr_by_severity;
+  const reopen = dashboardMetrics?.reopen_metrics;
+  const agentCoverage = dashboardMetrics?.agent_coverage;
   const critHighCount = severityItems
     .filter((i) => i.severity === 'critical' || i.severity === 'high')
     .reduce((acc, i) => acc + i.count, 0);
@@ -164,7 +166,7 @@ export function ExecutiveDashboardSection() {
 
       <section
         aria-label="Executive security metrics"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
       >
         <div className="rounded-lg border border-slate-200 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">Open Findings</p>
@@ -216,6 +218,29 @@ export function ExecutiveDashboardSection() {
           </p>
           <p className="mt-1 text-xs text-slate-600 tabular-nums">
             Across {mttr?.overall_resolved_count ?? 0} resolved findings
+          </p>
+        </div>
+
+        <div className="rounded-lg border border-slate-200 bg-white p-5">
+          <p className="text-xs font-medium text-slate-500">Reopen Rate</p>
+          <p className="mt-2 font-mono text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+            {(reopen?.reopen_rate_pct ?? 0).toFixed(1)}%
+          </p>
+          <p className="mt-1 text-xs text-slate-600 tabular-nums">
+            {reopen?.reopened_findings_count ?? 0} / {reopen?.ever_resolved_count ?? 0} resolved ·{' '}
+            {reopen?.total_reopened_events ?? 0} regression events
+          </p>
+        </div>
+
+        <div className="rounded-lg border border-slate-200 bg-white p-5">
+          <p className="text-xs font-medium text-slate-500">Endpoint Agent Coverage</p>
+          <p className="mt-2 font-mono text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+            {(agentCoverage?.coverage_pct ?? 0).toFixed(1)}%
+          </p>
+          <p className="mt-1 text-xs text-slate-600 tabular-nums">
+            {agentCoverage?.assets_with_agent ?? 0} with agent ·{' '}
+            {agentCoverage?.assets_without_agent ?? 0} without agent ({agentCoverage?.active_agents ?? 0}{' '}
+            active, {agentCoverage?.offline_agents ?? 0} offline)
           </p>
         </div>
       </section>

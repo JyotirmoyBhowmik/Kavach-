@@ -87,7 +87,7 @@ export function AssetsTable({
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
             <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-600">
               <tr>
-                <th scope="col" className="w-10 px-4 py-3">
+                <th scope="col" className="w-10 px-3 py-3">
                   <input
                     type="checkbox"
                     aria-label="Select all visible editable assets"
@@ -97,7 +97,7 @@ export function AssetsTable({
                     className="h-4 w-4 rounded border-slate-300"
                   />
                 </th>
-                <th scope="col" aria-sort={getAriaSort('name')} className="px-4 py-3">
+                <th scope="col" aria-sort={getAriaSort('name')} className="px-3 py-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -109,7 +109,7 @@ export function AssetsTable({
                     {renderSortIcon('name')}
                   </button>
                 </th>
-                <th scope="col" aria-sort={getAriaSort('type')} className="px-4 py-3">
+                <th scope="col" aria-sort={getAriaSort('type')} className="px-3 py-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -121,10 +121,10 @@ export function AssetsTable({
                     {renderSortIcon('type')}
                   </button>
                 </th>
-                <th scope="col" className="px-4 py-3 whitespace-nowrap">
+                <th scope="col" className="px-3 py-3 whitespace-nowrap">
                   Host / IP
                 </th>
-                <th scope="col" aria-sort={getAriaSort('environment')} className="px-4 py-3">
+                <th scope="col" aria-sort={getAriaSort('environment')} className="px-3 py-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -136,7 +136,7 @@ export function AssetsTable({
                     {renderSortIcon('environment')}
                   </button>
                 </th>
-                <th scope="col" aria-sort={getAriaSort('criticality')} className="px-4 py-3">
+                <th scope="col" aria-sort={getAriaSort('criticality')} className="px-3 py-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -148,7 +148,7 @@ export function AssetsTable({
                     {renderSortIcon('criticality')}
                   </button>
                 </th>
-                <th scope="col" aria-sort={getAriaSort('internet_exposed')} className="px-4 py-3">
+                <th scope="col" aria-sort={getAriaSort('internet_exposed')} className="px-3 py-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -160,10 +160,10 @@ export function AssetsTable({
                     {renderSortIcon('internet_exposed')}
                   </button>
                 </th>
-                <th scope="col" className="px-4 py-3 whitespace-nowrap">
+                <th scope="col" className="px-3 py-3 whitespace-nowrap">
                   Owner Team
                 </th>
-                <th scope="col" className="px-4 py-3 text-right whitespace-nowrap">
+                <th scope="col" className="px-3 py-3 text-right whitespace-nowrap">
                   Actions
                 </th>
               </tr>
@@ -191,7 +191,7 @@ export function AssetsTable({
 
                   return (
                     <tr key={asset.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3">
                         <input
                           type="checkbox"
                           aria-label={`Select asset ${asset.name}`}
@@ -203,7 +203,7 @@ export function AssetsTable({
                           className="h-4 w-4 rounded border-slate-300 disabled:opacity-40"
                         />
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3">
                         <button
                           type="button"
                           onClick={() => {
@@ -223,26 +223,26 @@ export function AssetsTable({
                           </p>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-700 whitespace-nowrap">
+                      <td className="px-3 py-3 text-xs text-slate-700 whitespace-nowrap">
                         {typeLabel}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-700">
+                      <td className="px-3 py-3 font-mono text-xs text-slate-700">
                         <div className="truncate max-w-[200px]" title={asset.hostname ?? undefined}>
                           {asset.hostname ?? '—'}
                         </div>
                         <div className="text-slate-500 tabular-nums">{asset.ip ?? '—'}</div>
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs font-medium text-slate-800 whitespace-nowrap">
+                      <td className="px-3 py-3 font-mono text-xs font-medium text-slate-800 whitespace-nowrap">
                         {asset.environment}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-3 font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
                         <span
                           className={asset.criticality >= 4 ? 'text-red-700' : 'text-slate-800'}
                         >
                           {asset.criticality}/5
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-xs whitespace-nowrap">
+                      <td className="px-3 py-3 text-xs whitespace-nowrap">
                         {asset.internet_exposed ? (
                           <span className="inline-flex items-center gap-1 font-medium text-amber-800">
                             <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -255,10 +255,10 @@ export function AssetsTable({
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-700 whitespace-nowrap">
+                      <td className="px-3 py-3 text-xs text-slate-700 whitespace-nowrap">
                         {team?.name ?? asset.owner_team_id}
                       </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <td className="px-3 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
                           <button
                             type="button"

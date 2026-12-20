@@ -493,6 +493,14 @@ def test_collector_mtls_requires_trusted_proxy_secret_when_configured() -> None:
     # Valid proxy secret + matching fingerprint passes
     svc._verify_optional_mtls(collector, "a" * 64, proxy_auth_header="edge-proxy-shared-secret")
 
+    # Machine service methods accept proxy_auth_header so FastAPI routes enforce edge proxy trust end-to-end
+    import inspect
+
+    assert "proxy_auth_header" in inspect.signature(svc.enroll).parameters
+    assert "proxy_auth_header" in inspect.signature(svc._authenticate_signed_request).parameters
+    assert "proxy_auth_header" in inspect.signature(svc.ingest_signed_batch).parameters
+    assert "proxy_auth_header" in inspect.signature(svc.ingest_signed_scan).parameters
+
 
 # ---------------------------------------------------------------------------
 # 10. Dual Per-Tenant & Per-IP Rate Limiting + Untrusted X-Forwarded-For Ignored

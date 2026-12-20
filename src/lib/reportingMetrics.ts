@@ -1,4 +1,5 @@
 import type {
+  AgentSummary,
   AssetRecord,
   CollectorRecord,
   ConnectorAlertRecord,
@@ -9,6 +10,7 @@ import type {
   TeamRecord,
   TrendPoint,
 } from '../types/api';
+import { computeAgentCoverageClient, computeReopenMetricsClient } from './findingDomain';
 import {
   computeGroupFindingsBreakdown,
   computeOpenKevSummary,
@@ -71,6 +73,7 @@ export function computeDashboardMetricsClient(input: {
   connectors: readonly ConnectorRecord[];
   connectorAlerts: readonly ConnectorAlertRecord[];
   collectors: readonly CollectorRecord[];
+  agents?: readonly Pick<AgentSummary, 'id' | 'asset_id' | 'status'>[];
   now?: Date;
   trendDays?: number;
 }): DashboardMetricsResponse {
@@ -202,6 +205,13 @@ export function computeDashboardMetricsClient(input: {
     nowIso,
   });
 
+  const reopenMetrics = computeReopenMetricsClient(input.findings, nowIso);
+  const agentCoverage = computeAgentCoverageClient({
+    assets: activeAssets,
+    agents: input.agents ?? [],
+    nowIso,
+  });
+
   return {
     tenant_id: input.tenantId,
     scope_key: input.scopeKey,
@@ -248,5 +258,7 @@ export function computeDashboardMetricsClient(input: {
     },
     findings_by_group: findingsByGroup,
     ...infraHealth,
+    reopen_metrics: reopenMetrics,
+    agent_coverage: agentCoverage,
   };
 }

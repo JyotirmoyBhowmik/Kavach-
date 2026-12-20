@@ -2,6 +2,7 @@ import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { computeOfflineCollectorAlerts } from '../lib/collectorDomain';
 import { DEFAULT_CONNECTOR_DESCRIPTORS } from '../lib/connectorDomain';
 import type {
+  AgentSummary,
   ApiKeyRecord,
   AssetIdentifierItem,
   AssetMatchCandidateRecord,
@@ -23,6 +24,7 @@ import type {
   FindingException,
   FindingSavedFilter,
   FindingTicket,
+  FindingVerification,
   GenericMappingPreviewResponse,
   InAppNotification,
   IngestedFindingSummary,
@@ -62,6 +64,7 @@ export interface DemoHydrationSetters {
   setMappingTemplates: Dispatch<SetStateAction<MappingTemplateRecord[]>>;
   setSyncRuns: Dispatch<SetStateAction<SyncRunRecord[]>>;
   setCollectors: Dispatch<SetStateAction<CollectorRecord[]>>;
+  setAgents: Dispatch<SetStateAction<AgentSummary[]>>;
   setCollectorAlerts: Dispatch<SetStateAction<CollectorOfflineAlert[]>>;
   setAssetIdentifiers: Dispatch<SetStateAction<AssetIdentifierItem[]>>;
   setMatchCandidates: Dispatch<SetStateAction<AssetMatchCandidateRecord[]>>;
@@ -77,6 +80,7 @@ export interface DemoHydrationSetters {
   setDemoFindingAttachments: Dispatch<SetStateAction<FindingAttachment[]>>;
   setDemoFindingExceptions: Dispatch<SetStateAction<FindingException[]>>;
   setDemoFindingActivities: Dispatch<SetStateAction<FindingActivity[]>>;
+  setDemoFindingVerifications: Dispatch<SetStateAction<FindingVerification[]>>;
   setSavedFilters: Dispatch<SetStateAction<FindingSavedFilter[]>>;
   setInAppNotifications: Dispatch<SetStateAction<InAppNotification[]>>;
   setNotificationChannel: Dispatch<SetStateAction<TenantNotificationChannel>>;
@@ -116,6 +120,7 @@ export async function loadDemoFixturesIntoState(
   setters.setMappingTemplates(mod.DEMO_MAPPING_TEMPLATES);
   setters.setSyncRuns(mod.DEMO_SYNC_RUNS);
   setters.setCollectors(mod.DEMO_COLLECTORS);
+  setters.setAgents(mod.DEMO_AGENTS);
   setters.setCollectorAlerts(computeOfflineCollectorAlerts(mod.DEMO_COLLECTORS));
   setters.setAssetIdentifiers(mod.DEMO_ASSET_IDENTIFIERS);
   setters.setMatchCandidates(mod.DEMO_MATCH_CANDIDATES);
@@ -131,6 +136,7 @@ export async function loadDemoFixturesIntoState(
   setters.setDemoFindingAttachments(mod.DEMO_FINDING_ATTACHMENTS);
   setters.setDemoFindingExceptions(mod.DEMO_FINDING_EXCEPTIONS);
   setters.setDemoFindingActivities(mod.DEMO_FINDING_ACTIVITIES);
+  setters.setDemoFindingVerifications(mod.DEMO_FINDING_VERIFICATIONS);
   setters.setSavedFilters(mod.DEMO_SAVED_FILTERS);
   setters.setInAppNotifications(mod.DEMO_IN_APP_NOTIFICATIONS);
   setters.setNotificationChannel(mod.DEMO_NOTIFICATION_CHANNEL);

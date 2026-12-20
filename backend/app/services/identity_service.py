@@ -584,7 +584,7 @@ class IdentityService:
         )
         await self._audit(
             principal=principal,
-            action="tenant.source_priority_updated",
+            action="identity.source_priority_updated",
             target_type="tenant",
             target_id=str(principal.tenant_id),
             ip_address=ip_address,

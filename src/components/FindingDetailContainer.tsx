@@ -33,6 +33,11 @@ interface FindingDetailContainerProps {
     status: FindingStatus,
     note?: string | null,
   ) => Promise<unknown>;
+  triggerFindingVerification: (findingId: string) => Promise<unknown>;
+  simulateFindingVerificationOutcome: (
+    findingId: string,
+    outcome: 'verified' | 'regressed',
+  ) => Promise<unknown>;
   assignFinding: (
     findingId: string,
     payload: { assigned_to_user_id: string | null; assigned_to_group_id: string | null },
@@ -72,6 +77,8 @@ export function FindingDetailContainer({
   refreshFindings,
   listFindingTickets,
   transitionFinding,
+  triggerFindingVerification,
+  simulateFindingVerificationOutcome,
   assignFinding,
   createFindingTicket,
   addFindingComment,
@@ -120,13 +127,49 @@ export function FindingDetailContainer({
     };
   }, [findingId]);
 
-  const runDetailMutation = async (action: () => Promise<void>, successMsg?: string) => {
+  // Keep demo detail view in sync after async context state commits (comments, exceptions, sweeps).
+  useEffect(() => {
+    if (isLiveBackend) return;
+    let cancelled = false;
+    void loadFindingDetail(findingId)
+      .then((fresh) => {
+        if (!cancelled) {
+          setDetail(fresh);
+          setAssignUserId(fresh.assigned_to_user_id ?? '');
+          setAssignGroupId(fresh.assigned_to_group_id ?? '');
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [findingId, isLiveBackend, loadFindingDetail]);
+
+  const isFindingDetail = (value: unknown): value is FindingDetail =>
+    Boolean(
+      value &&
+        typeof value === 'object' &&
+        'id' in value &&
+        'status' in value &&
+        'activities' in value,
+    );
+
+  const runDetailMutation = async (action: () => Promise<unknown>, successMsg?: string) => {
     setIsDetailBusy(true);
     setErrorMessage(null);
     if (successMsg) setStatusMessage(null);
     try {
-      await action();
-      await reloadDetail(findingId);
+      const result = await action();
+      if (isFindingDetail(result)) {
+        setDetail(result);
+        setAssignUserId(result.assigned_to_user_id ?? '');
+        setAssignGroupId(result.assigned_to_group_id ?? '');
+        await listFindingTickets(findingId);
+      } else if (isLiveBackend) {
+        await reloadDetail(findingId);
+      } else {
+        await listFindingTickets(findingId);
+      }
       if (successMsg) setStatusMessage(successMsg);
     } catch (err) {
       setErrorMessage(extractApiErrorMessage(err));
@@ -200,18 +243,35 @@ export function FindingDetailContainer({
           onChangeAssignUserId={setAssignUserId}
           onChangeAssignGroupId={setAssignGroupId}
           onTransition={(nextStatus, note) =>
-            runDetailMutation(async () => {
-              await transitionFinding(detail.id, nextStatus, note);
-            }, `Finding transitioned to ${FINDING_STATUS_LABELS[nextStatus]}.`)
+            runDetailMutation(
+              () => transitionFinding(detail.id, nextStatus, note),
+              `Finding transitioned to ${FINDING_STATUS_LABELS[nextStatus]}.`,
+            )
+          }
+          onTriggerVerification={() =>
+            runDetailMutation(
+              () => triggerFindingVerification(detail.id),
+              'Targeted verification check scheduled.',
+            )
+          }
+          onSimulateVerificationOutcome={(outcome) =>
+            runDetailMutation(
+              () => simulateFindingVerificationOutcome(detail.id, outcome),
+              outcome === 'verified'
+                ? 'Verification passed: finding automatically transitioned to Verified.'
+                : 'Regression detected: finding automatically reopened and SLA recomputed.',
+            )
           }
           onAssign={(event) => {
             event.preventDefault();
-            return runDetailMutation(async () => {
-              await assignFinding(detail.id, {
-                assigned_to_user_id: assignUserId || null,
-                assigned_to_group_id: assignGroupId || null,
-              });
-            }, 'Finding assignment updated.');
+            return runDetailMutation(
+              () =>
+                assignFinding(detail.id, {
+                  assigned_to_user_id: assignUserId || null,
+                  assigned_to_group_id: assignGroupId || null,
+                }),
+              'Finding assignment updated.',
+            );
           }}
           onCreateTicket={(provider) =>
             runDetailMutation(async () => {

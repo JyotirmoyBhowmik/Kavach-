@@ -498,7 +498,7 @@ class ScanRepository(TenantScopedRepository):
         await self._session.flush()
 
         identity_repo = IdentityRepository(self._session)
-        source_priority = await identity_repo.get_tenant_source_priority(tenant_id=tid)
+        source_priority = await identity_repo.get_tenant_source_priority_order(tenant_id=tid)
         all_sources_stmt = self._scoped_select(FindingSource, tid).where(
             FindingSource.finding_id == finding.id
         )

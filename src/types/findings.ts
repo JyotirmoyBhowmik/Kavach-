@@ -7,6 +7,35 @@ export type ExceptionStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 
 
 export type SlaStatus = 'ok' | 'approaching' | 'overdue' | 'closed' | 'none';
 
+export type VerificationStatus =
+  | 'none'
+  | 'scheduled'
+  | 'verifying'
+  | 'verified'
+  | 'regressed'
+  | 'not_verified';
+
+export type VerificationMethod = 'agent_inventory' | 'agentless_rescan' | 'next_scan' | 'manual';
+
+export interface FindingVerification {
+  id: string;
+  tenant_id: string;
+  finding_id: string;
+  asset_id: string;
+  method: VerificationMethod;
+  status: VerificationStatus;
+  target_summary: string | null;
+  scan_job_id: string | null;
+  agent_id: string | null;
+  triggered_by_user_id: string | null;
+  triggered_by_email: string | null;
+  scheduled_at: string;
+  completed_at: string | null;
+  evidence: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface FindingSourceEvidence {
   id: string;
   source: string;
@@ -266,6 +295,12 @@ export interface FindingListItem {
   first_seen_at: string;
   last_seen_at: string;
   reopened_count: number;
+  verification_status?: VerificationStatus;
+  verification_method?: VerificationMethod | null;
+  verification_scheduled_at?: string | null;
+  verification_completed_at?: string | null;
+  verification_scan_job_id?: string | null;
+  verification_evidence?: Record<string, unknown> | null;
   port: number | null;
   protocol: string | null;
   location: string | null;
@@ -305,6 +340,7 @@ export interface FindingDetail extends FindingListItem {
   attachments: FindingAttachment[];
   exceptions: FindingException[];
   activities: FindingActivity[];
+  verifications?: FindingVerification[];
   can_comment: boolean;
   can_assign: boolean;
   can_request_exception: boolean;
@@ -390,4 +426,11 @@ export interface DemoFindingWorkflowStateSeed {
   fixed_at: string | null;
   verified_at: string | null;
   reopened_count: number;
+  reopened_at?: string | null;
+  verification_status?: VerificationStatus;
+  verification_method?: VerificationMethod | null;
+  verification_scheduled_at?: string | null;
+  verification_completed_at?: string | null;
+  verification_scan_job_id?: string | null;
+  verification_evidence?: Record<string, unknown> | null;
 }

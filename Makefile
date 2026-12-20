@@ -1,4 +1,4 @@
-.PHONY: help up down logs build migrate revision test test-backend test-frontend lint format audit pre-commit
+.PHONY: help up down logs build migrate revision test test-backend test-frontend lint format audit pre-commit sync-artifacts
 
 COMPOSE := docker compose
 
@@ -46,3 +46,6 @@ audit: ## Run dependency vulnerability audits (pip-audit + npm audit)
 
 pre-commit: ## Run all pre-commit hooks across the repository
 	pre-commit run --all-files
+
+sync-artifacts: ## Move runtime session artifacts from .aistudio/artifacts/brain into artifacts/sessions
+	./scripts/sync-artifacts.sh

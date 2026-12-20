@@ -37,6 +37,8 @@ export function FindingsSection() {
     refreshFindings,
     loadFindingDetail,
     transitionFinding,
+    triggerFindingVerification,
+    simulateFindingVerificationOutcome,
     assignFinding,
     addFindingComment,
     uploadFindingAttachment,
@@ -208,6 +210,8 @@ export function FindingsSection() {
         refreshFindings={refreshFindings}
         listFindingTickets={listFindingTickets}
         transitionFinding={transitionFinding}
+        triggerFindingVerification={triggerFindingVerification}
+        simulateFindingVerificationOutcome={simulateFindingVerificationOutcome}
         assignFinding={assignFinding}
         createFindingTicket={createFindingTicket}
         addFindingComment={addFindingComment}
@@ -241,8 +245,15 @@ export function FindingsSection() {
         approachingThresholdHours={slaPolicy.approaching_threshold_hours}
         unassignedTotal={unassignedTotal}
         pendingExceptionsTotal={pendingExceptionsTotal}
+        overdueOnly={overdueOnly}
+        isSweeping={isSweeping}
         onRefresh={() => void loadWorkspace()}
         onRunMatching={() => void handleRunMatching()}
+        onToggleOverdueFilter={() => {
+          setActivePresetId(null);
+          setOverdueOnly((prev) => !prev);
+        }}
+        onRunSweep={() => void handleRunSweep()}
         onChangeTab={setActiveTab}
       />
 

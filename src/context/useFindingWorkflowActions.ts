@@ -5,8 +5,12 @@ import {
   canAssignFindings,
   canRolePerformTransition,
   CLOSED_REMEDIATION_STATUSES,
+  computeSeveritySlaDueClient,
+  evaluateSlaStateClient,
+  selectVerificationPlanClient,
 } from '../lib/findingDomain';
 import type {
+  AgentSummary,
   AssetRecord,
   AuditLogEntry,
   DeduplicatedFindingRecord,
@@ -22,6 +26,7 @@ import type {
   FindingListItem,
   FindingSavedFilter,
   FindingStatus,
+  FindingVerification,
   TeamRecord,
   TenantRiskScoringConfig,
   TenantSlaPolicy,
@@ -57,6 +62,8 @@ export interface FindingWorkflowHookArgs {
   demoFindingAttachments: FindingAttachment[];
   demoFindingExceptions: FindingException[];
   demoFindingActivities: FindingActivity[];
+  demoFindingVerifications: FindingVerification[];
+  agents: AgentSummary[];
   savedFilters: FindingSavedFilter[];
   setLiveFindingsList: Dispatch<SetStateAction<FindingListItem[]>>;
   setLiveFindingsMeta: Dispatch<
@@ -70,6 +77,7 @@ export interface FindingWorkflowHookArgs {
   setSlaPolicy: Dispatch<SetStateAction<TenantSlaPolicy>>;
   setDemoWorkflowOverrides: Dispatch<SetStateAction<Record<string, DemoFindingWorkflowStateSeed>>>;
   setDemoFindingActivities: Dispatch<SetStateAction<FindingActivity[]>>;
+  setDemoFindingVerifications: Dispatch<SetStateAction<FindingVerification[]>>;
   setSavedFilters: Dispatch<SetStateAction<FindingSavedFilter[]>>;
   appendAudit: (entry: Omit<AuditLogEntry, 'id' | 'created_at' | 'request_id'>) => void;
 }
@@ -93,12 +101,15 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
     demoFindingAttachments,
     demoFindingExceptions,
     demoFindingActivities,
+    demoFindingVerifications,
+    agents,
     savedFilters,
     setLiveFindingsList,
     setLiveFindingsMeta,
     setSlaPolicy,
     setDemoWorkflowOverrides,
     setDemoFindingActivities,
+    setDemoFindingVerifications,
     setSavedFilters,
     appendAudit,
   } = args;
@@ -141,6 +152,7 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
       demoFindingComments,
       demoFindingAttachments,
       demoFindingExceptions,
+      demoFindingVerifications,
     });
   }, [
     assets,
@@ -148,6 +160,7 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
     demoFindingAttachments,
     demoFindingComments,
     demoFindingExceptions,
+    demoFindingVerifications,
     demoVulnerabilitySeeds,
     demoWorkflowOverrides,
     isDemoMode,
@@ -187,6 +200,7 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
         demoFindingAttachments,
         demoFindingExceptions,
         demoFindingActivities,
+        demoFindingVerifications,
       });
     },
     [
@@ -195,6 +209,7 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
       demoFindingAttachments,
       demoFindingComments,
       demoFindingExceptions,
+      demoFindingVerifications,
       demoFindingsComputed.items,
       demoVulnerabilitySeeds,
       user,
@@ -234,6 +249,59 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
       if (!check.allowed) throw new Error(check.reason ?? 'Transition denied.');
       const now = new Date().toISOString();
       const prevStatus = item.status;
+      const isReopening =
+        status === 'reopened' || (CLOSED_REMEDIATION_STATUSES.has(prevStatus) && status === 'open');
+      const asset = assets.find((a) => a.id === item.asset_id);
+      const plan =
+        status === 'fixed'
+          ? selectVerificationPlanClient({
+              asset_id: item.asset_id,
+              asset_name: item.asset_name,
+              asset_ip: asset?.ip ?? null,
+              asset_hostname: asset?.hostname ?? null,
+              agents,
+            })
+          : null;
+
+      const nextVerificationStatus =
+        status === 'fixed'
+          ? 'scheduled'
+          : status === 'verified'
+            ? 'verified'
+            : isReopening
+              ? 'regressed'
+              : item.verification_status ?? 'none';
+
+      const nextVerificationEvidence: Record<string, unknown> | null =
+        status === 'fixed' && plan
+          ? {
+              trigger: 'status_fixed',
+              verification_method: plan.method,
+              target_summary: plan.target_summary,
+              agent_id: plan.agent_id,
+            }
+          : status === 'verified'
+            ? {
+                evidence_cleared: true,
+                verified_by: user.email,
+                note: note ?? null,
+              }
+            : isReopening
+              ? {
+                  regression_detected: true,
+                  previous_status: prevStatus,
+                  note: note ?? null,
+                }
+              : item.verification_evidence ?? null;
+
+      const nextFixedAt = status === 'fixed' ? now : isReopening ? null : item.fixed_at;
+      const nextVerifiedAt = status === 'verified' ? now : isReopening ? null : item.verified_at;
+      const nextReopenedCount = isReopening ? item.reopened_count + 1 : item.reopened_count;
+      const nextVerificationScheduledAt =
+        status === 'fixed' ? now : (item.verification_scheduled_at ?? null);
+      const nextVerificationCompletedAt =
+        status === 'verified' || isReopening ? now : (item.verification_completed_at ?? null);
+
       setDemoWorkflowOverrides((prev) => ({
         ...prev,
         [findingId]: {
@@ -242,13 +310,242 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
           assigned_to_user_id: item.assigned_to_user_id,
           assigned_to_group_id: item.assigned_to_group_id,
           assigned_at: item.assigned_at,
-          fixed_at: status === 'fixed' ? now : item.fixed_at,
-          verified_at: status === 'verified' ? now : item.verified_at,
-          reopened_count:
-            status === 'reopened' ||
-            (CLOSED_REMEDIATION_STATUSES.has(prevStatus) && status === 'open')
-              ? item.reopened_count + 1
-              : item.reopened_count,
+          fixed_at: nextFixedAt,
+          verified_at: nextVerifiedAt,
+          reopened_count: nextReopenedCount,
+          reopened_at: isReopening ? now : null,
+          verification_status: nextVerificationStatus,
+          verification_method:
+            status === 'fixed' && plan ? plan.method : (item.verification_method ?? null),
+          verification_scheduled_at: nextVerificationScheduledAt,
+          verification_completed_at: nextVerificationCompletedAt,
+          verification_scan_job_id: item.verification_scan_job_id ?? null,
+          verification_evidence: nextVerificationEvidence,
+        },
+      }));
+
+      let createdVerRecord: FindingVerification | null = null;
+      if (status === 'fixed' && plan) {
+        createdVerRecord = {
+          id: `fv-${Date.now().toString(36)}`,
+          tenant_id: user.organization_id,
+          finding_id: findingId,
+          asset_id: item.asset_id,
+          method: plan.method,
+          status: 'scheduled',
+          target_summary: plan.target_summary,
+          scan_job_id: null,
+          agent_id: plan.agent_id,
+          triggered_by_user_id: user.id,
+          triggered_by_email: user.email,
+          scheduled_at: now,
+          completed_at: null,
+          evidence: {
+            trigger: 'status_fixed',
+            awaiting_verification: true,
+          },
+          created_at: now,
+          updated_at: now,
+        };
+        setDemoFindingVerifications((prev) => [createdVerRecord as FindingVerification, ...prev]);
+      } else if (status === 'verified' || isReopening) {
+        setDemoFindingVerifications((prev) =>
+          prev.map((v) =>
+            v.finding_id === findingId && (v.status === 'scheduled' || v.status === 'verifying')
+              ? {
+                  ...v,
+                  status: status === 'verified' ? 'verified' : 'regressed',
+                  completed_at: now,
+                  updated_at: now,
+                  evidence: nextVerificationEvidence ?? v.evidence,
+                }
+              : v,
+          ),
+        );
+      }
+
+      const eventType =
+        status === 'fixed'
+          ? 'verification_scheduled'
+          : isReopening
+            ? 'regression_reopened'
+            : 'status_changed';
+      const summary =
+        status === 'fixed' && plan
+          ? `Marked fixed and scheduled ${plan.method} verification (${plan.target_summary})`
+          : note?.trim()
+            ? `Changed status ${prevStatus} -> ${status}: ${note.trim()}`
+            : `Changed status ${prevStatus} -> ${status}`;
+
+      const act: FindingActivity = {
+        id: `act-${Date.now().toString(36)}`,
+        tenant_id: user.organization_id,
+        finding_id: findingId,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        event_type: eventType,
+        from_status: prevStatus,
+        to_status: status,
+        summary,
+        details: {
+          note: note ?? null,
+          evidence: nextVerificationEvidence ?? { from_status: prevStatus, to_status: status },
+        },
+        created_at: now,
+      };
+      setDemoFindingActivities((prev) => [act, ...prev]);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action:
+          status === 'fixed'
+            ? 'finding.verification_scheduled'
+            : isReopening
+              ? 'finding.reopened'
+              : 'finding.status_changed',
+        target_type: 'finding',
+        target_id: findingId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: {
+          from_status: prevStatus,
+          to_status: status,
+          evidence: nextVerificationEvidence,
+        },
+      });
+      const detail = buildDemoFindingDetail(findingId);
+      const nextSlaDue = computeSeveritySlaDueClient({
+        severity: detail.severity,
+        first_seen_at: isReopening ? now : detail.first_seen_at,
+        status,
+        policy: slaPolicy,
+        is_kev: detail.is_kev,
+        kev_due_date: detail.kev_due_date,
+      });
+      const nextSlaEval = evaluateSlaStateClient({
+        sla_due: nextSlaDue,
+        status,
+        approaching_threshold_hours: slaPolicy.approaching_threshold_hours,
+      });
+      const nextVerifications = createdVerRecord
+        ? [createdVerRecord, ...(detail.verifications ?? [])]
+        : status === 'verified' || isReopening
+          ? (detail.verifications ?? []).map((v) =>
+              v.status === 'scheduled' || v.status === 'verifying'
+                ? {
+                    ...v,
+                    status: (status === 'verified' ? 'verified' : 'regressed') as
+                      | 'verified'
+                      | 'regressed',
+                    completed_at: now,
+                    updated_at: now,
+                    evidence: nextVerificationEvidence ?? v.evidence,
+                  }
+                : v,
+            )
+          : (detail.verifications ?? []);
+      return {
+        ...detail,
+        status,
+        fixed_at: nextFixedAt,
+        verified_at: nextVerifiedAt,
+        reopened_count: nextReopenedCount,
+        sla_due: nextSlaDue,
+        sla_status: nextSlaEval.sla_status,
+        is_overdue: nextSlaEval.is_overdue,
+        hours_remaining: nextSlaEval.hours_remaining,
+        verification_status: nextVerificationStatus,
+        verification_method:
+          status === 'fixed' && plan ? plan.method : (detail.verification_method ?? null),
+        verification_scheduled_at: nextVerificationScheduledAt,
+        verification_completed_at: nextVerificationCompletedAt,
+        verification_evidence: nextVerificationEvidence,
+        verifications: nextVerifications,
+        allowed_transitions: allowedTransitionsForRole(user.role, status),
+        activities: [act, ...detail.activities],
+        updated_at: now,
+      };
+    },
+    [
+      agents,
+      apiBase,
+      apiClient,
+      appendAudit,
+      assets,
+      buildDemoFindingDetail,
+      demoFindingsComputed.items,
+      isDemoMode,
+      refreshFindings,
+      setDemoFindingActivities,
+      setDemoFindingVerifications,
+      setDemoWorkflowOverrides,
+      slaPolicy,
+      user,
+    ],
+  );
+
+  const triggerFindingVerification = useCallback(
+    async (findingId: string): Promise<FindingDetail> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!isDemoMode && apiBase) {
+        const res = await apiClient.requestJson<FindingDetail>(
+          `/api/v1/findings/${encodeURIComponent(findingId)}/verify-check`,
+          { method: 'POST' },
+        );
+        await refreshFindings().catch(() => undefined);
+        return res;
+      }
+      const item = demoFindingsComputed.items.find((f) => f.id === findingId);
+      if (!item) throw new Error('Finding not found.');
+      if (item.status !== 'fixed') {
+        throw new Error('Targeted verification checks can only be scheduled for fixed findings.');
+      }
+      const now = new Date().toISOString();
+      const asset = assets.find((a) => a.id === item.asset_id);
+      const plan = selectVerificationPlanClient({
+        asset_id: item.asset_id,
+        asset_name: item.asset_name,
+        asset_ip: asset?.ip ?? null,
+        asset_hostname: asset?.hostname ?? null,
+        agents,
+      });
+      const verRecord: FindingVerification = {
+        id: `fv-${Date.now().toString(36)}`,
+        tenant_id: user.organization_id,
+        finding_id: findingId,
+        asset_id: item.asset_id,
+        method: plan.method,
+        status: 'scheduled',
+        target_summary: plan.target_summary,
+        scan_job_id: null,
+        agent_id: plan.agent_id,
+        triggered_by_user_id: user.id,
+        triggered_by_email: user.email,
+        scheduled_at: now,
+        completed_at: null,
+        evidence: { trigger: 'manual_verify_check', target_summary: plan.target_summary },
+        created_at: now,
+        updated_at: now,
+      };
+      setDemoFindingVerifications((prev) => [verRecord, ...prev]);
+      setDemoWorkflowOverrides((prev) => ({
+        ...prev,
+        [findingId]: {
+          finding_id: findingId,
+          status: item.status,
+          assigned_to_user_id: item.assigned_to_user_id,
+          assigned_to_group_id: item.assigned_to_group_id,
+          assigned_at: item.assigned_at,
+          fixed_at: item.fixed_at,
+          verified_at: item.verified_at,
+          reopened_count: item.reopened_count,
+          verification_status: 'scheduled',
+          verification_method: plan.method,
+          verification_scheduled_at: now,
+          verification_completed_at: null,
+          verification_scan_job_id: null,
+          verification_evidence: verRecord.evidence,
         },
       }));
       const act: FindingActivity = {
@@ -257,13 +554,11 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
         finding_id: findingId,
         actor_user_id: user.id,
         actor_email: user.email,
-        event_type: 'status_changed',
-        from_status: prevStatus,
-        to_status: status,
-        summary: note?.trim()
-          ? `Changed status ${prevStatus} -> ${status}: ${note.trim()}`
-          : `Changed status ${prevStatus} -> ${status}`,
-        details: { note: note ?? null },
+        event_type: 'verification_scheduled',
+        from_status: item.status,
+        to_status: item.status,
+        summary: `Scheduled ${plan.method} verification check (${plan.target_summary})`,
+        details: { evidence: verRecord.evidence },
         created_at: now,
       };
       setDemoFindingActivities((prev) => [act, ...prev]);
@@ -271,31 +566,230 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
         organization_id: user.organization_id,
         actor_user_id: user.id,
         actor_email: user.email,
-        action: 'finding.status_changed',
+        action: 'finding.verification_scheduled',
         target_type: 'finding',
         target_id: findingId,
         ip_address: '127.0.0.1',
         outcome: 'success',
-        details: { from_status: prevStatus, to_status: status },
+        details: { method: plan.method, target_summary: plan.target_summary },
       });
       const detail = buildDemoFindingDetail(findingId);
       return {
         ...detail,
-        status,
-        allowed_transitions: allowedTransitionsForRole(user.role, status),
+        verification_status: 'scheduled',
+        verification_method: plan.method,
+        verification_scheduled_at: now,
+        verification_evidence: verRecord.evidence,
+        verifications: [verRecord, ...(detail.verifications ?? [])],
         activities: [act, ...detail.activities],
       };
     },
     [
+      agents,
       apiBase,
       apiClient,
       appendAudit,
+      assets,
       buildDemoFindingDetail,
       demoFindingsComputed.items,
       isDemoMode,
       refreshFindings,
       setDemoFindingActivities,
+      setDemoFindingVerifications,
       setDemoWorkflowOverrides,
+      user,
+    ],
+  );
+
+  const simulateFindingVerificationOutcome = useCallback(
+    async (findingId: string, outcome: 'verified' | 'regressed'): Promise<FindingDetail> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!isDemoMode) {
+        throw new Error('Verification simulation is only available in interactive demo mode.');
+      }
+      const item = demoFindingsComputed.items.find((f) => f.id === findingId);
+      if (!item) throw new Error('Finding not found.');
+      if (outcome === 'verified' && item.status !== 'fixed') {
+        throw new Error('Clean verification requires the finding to be in Fixed status.');
+      }
+      if (outcome === 'regressed' && item.status !== 'fixed' && item.status !== 'verified') {
+        throw new Error('Regression simulation applies to Fixed or Verified findings.');
+      }
+      const now = new Date().toISOString();
+      const method = item.verification_method ?? 'agent_inventory';
+      const nextStatus: FindingStatus = outcome === 'verified' ? 'verified' : 'reopened';
+      const nextEvidence: Record<string, unknown> =
+        outcome === 'verified'
+          ? {
+              evidence_cleared: true,
+              verification_method: method,
+              asset_name: item.asset_name,
+              verified_automatically: true,
+            }
+          : {
+              regression_detected: true,
+              previous_status: item.status,
+              verification_method: method,
+              asset_name: item.asset_name,
+              sla_clock_recomputed: true,
+            };
+
+      const nextReopenedCount =
+        outcome === 'regressed' ? item.reopened_count + 1 : item.reopened_count;
+      const nextVerifiedAt = outcome === 'verified' ? now : null;
+      const nextScheduledAt = item.verification_scheduled_at ?? now;
+
+      setDemoWorkflowOverrides((prev) => ({
+        ...prev,
+        [findingId]: {
+          finding_id: findingId,
+          status: nextStatus,
+          assigned_to_user_id: item.assigned_to_user_id,
+          assigned_to_group_id: item.assigned_to_group_id,
+          assigned_at: item.assigned_at,
+          fixed_at: outcome === 'regressed' ? null : item.fixed_at,
+          verified_at: nextVerifiedAt,
+          reopened_count: nextReopenedCount,
+          reopened_at: outcome === 'regressed' ? now : null,
+          verification_status: outcome === 'verified' ? 'verified' : 'regressed',
+          verification_method: method,
+          verification_scheduled_at: nextScheduledAt,
+          verification_completed_at: now,
+          verification_scan_job_id: item.verification_scan_job_id ?? null,
+          verification_evidence: nextEvidence,
+        },
+      }));
+
+      const fallbackVer: FindingVerification = {
+        id: `fv-${Date.now().toString(36)}`,
+        tenant_id: user.organization_id,
+        finding_id: findingId,
+        asset_id: item.asset_id,
+        method,
+        status: outcome,
+        target_summary: item.asset_name,
+        scan_job_id: null,
+        agent_id: null,
+        triggered_by_user_id: user.id,
+        triggered_by_email: 'system@kavach.local',
+        scheduled_at: nextScheduledAt,
+        completed_at: now,
+        evidence: nextEvidence,
+        created_at: now,
+        updated_at: now,
+      };
+
+      setDemoFindingVerifications((prev) => {
+        const hasOpen = prev.some(
+          (v) => v.finding_id === findingId && (v.status === 'scheduled' || v.status === 'verifying'),
+        );
+        if (hasOpen) {
+          return prev.map((v) =>
+            v.finding_id === findingId && (v.status === 'scheduled' || v.status === 'verifying')
+              ? {
+                  ...v,
+                  status: outcome,
+                  completed_at: now,
+                  updated_at: now,
+                  evidence: nextEvidence,
+                }
+              : v,
+          );
+        }
+        return [fallbackVer, ...prev];
+      });
+
+      const act: FindingActivity = {
+        id: `act-${Date.now().toString(36)}`,
+        tenant_id: user.organization_id,
+        finding_id: findingId,
+        actor_user_id: null,
+        actor_email: 'system@kavach.local',
+        event_type: outcome === 'verified' ? 'verification_passed' : 'regression_reopened',
+        from_status: item.status,
+        to_status: nextStatus,
+        summary:
+          outcome === 'verified'
+            ? `Auto-verified (${method}): vulnerability evidence disappeared on ${item.asset_name}`
+            : `Regression detected (${method}): automatically reopened from ${item.status} on ${item.asset_name}`,
+        details: { evidence: nextEvidence },
+        created_at: now,
+      };
+      setDemoFindingActivities((prev) => [act, ...prev]);
+      appendAudit({
+        organization_id: user.organization_id,
+        actor_user_id: user.id,
+        actor_email: user.email,
+        action:
+          outcome === 'verified' ? 'finding.auto_verified' : 'finding.regression_reopened',
+        target_type: 'finding',
+        target_id: findingId,
+        ip_address: '127.0.0.1',
+        outcome: 'success',
+        details: nextEvidence,
+      });
+
+      const detail = buildDemoFindingDetail(findingId);
+      const nextSlaDue = computeSeveritySlaDueClient({
+        severity: detail.severity,
+        first_seen_at: outcome === 'regressed' ? now : detail.first_seen_at,
+        status: nextStatus,
+        policy: slaPolicy,
+        is_kev: detail.is_kev,
+        kev_due_date: detail.kev_due_date,
+      });
+      const nextSlaEval = evaluateSlaStateClient({
+        sla_due: nextSlaDue,
+        status: nextStatus,
+        approaching_threshold_hours: slaPolicy.approaching_threshold_hours,
+      });
+      const existingVerifications = detail.verifications ?? [];
+      const hadOpenVer = existingVerifications.some(
+        (v) => v.status === 'scheduled' || v.status === 'verifying',
+      );
+      const nextVerifications = hadOpenVer
+        ? existingVerifications.map((v) =>
+            v.status === 'scheduled' || v.status === 'verifying'
+              ? {
+                  ...v,
+                  status: outcome,
+                  completed_at: now,
+                  updated_at: now,
+                  evidence: nextEvidence,
+                }
+              : v,
+          )
+        : [fallbackVer, ...existingVerifications];
+      return {
+        ...detail,
+        status: nextStatus,
+        fixed_at: outcome === 'regressed' ? null : detail.fixed_at,
+        verified_at: nextVerifiedAt,
+        reopened_count: nextReopenedCount,
+        sla_due: nextSlaDue,
+        sla_status: nextSlaEval.sla_status,
+        is_overdue: nextSlaEval.is_overdue,
+        hours_remaining: nextSlaEval.hours_remaining,
+        verification_status: outcome === 'verified' ? 'verified' : 'regressed',
+        verification_method: method,
+        verification_scheduled_at: nextScheduledAt,
+        verification_completed_at: now,
+        verification_evidence: nextEvidence,
+        verifications: nextVerifications,
+        allowed_transitions: allowedTransitionsForRole(user.role, nextStatus),
+        activities: [act, ...detail.activities],
+        updated_at: now,
+      };
+    },
+    [
+      appendAudit,
+      buildDemoFindingDetail,
+      demoFindingsComputed.items,
+      isDemoMode,
+      setDemoFindingActivities,
+      setDemoFindingVerifications,
+      setDemoWorkflowOverrides,
+      slaPolicy,
       user,
     ],
   );
@@ -391,6 +885,8 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
     refreshFindings,
     loadFindingDetail,
     transitionFinding,
+    triggerFindingVerification,
+    simulateFindingVerificationOutcome,
     assignFinding,
     bulkFindingAction,
     updateSlaPolicy,

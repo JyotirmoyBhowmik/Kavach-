@@ -643,7 +643,7 @@ class ConnectorRepository(TenantScopedRepository):
 
         # Reconcile canonical Finding across ALL its FindingSource rows using tenant source priority
         identity_repo = IdentityRepository(self._session)
-        source_priority = await identity_repo.get_tenant_source_priority(tenant_id=tid)
+        source_priority = await identity_repo.get_tenant_source_priority_order(tenant_id=tid)
         all_sources_stmt = self._scoped_select(FindingSource, tid).where(
             FindingSource.finding_id == finding.id
         )
@@ -727,7 +727,7 @@ class ConnectorRepository(TenantScopedRepository):
 
         if affected_finding_ids:
             identity_repo = IdentityRepository(self._session)
-            source_priority = await identity_repo.get_tenant_source_priority(tenant_id=tid)
+            source_priority = await identity_repo.get_tenant_source_priority_order(tenant_id=tid)
             for finding_id in affected_finding_ids:
                 finding_stmt = self._scoped_select(Finding, tid).where(Finding.id == finding_id)
                 finding = (await self._session.execute(finding_stmt)).scalar_one_or_none()

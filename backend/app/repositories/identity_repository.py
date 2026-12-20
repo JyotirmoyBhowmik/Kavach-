@@ -50,6 +50,14 @@ class IdentityRepository:
             return list(DEFAULT_SOURCE_PRIORITY), False, None
         return list(row.source_order), True, row.updated_at
 
+    async def get_tenant_source_priority_order(
+        self,
+        *,
+        tenant_id: UUID,
+    ) -> tuple[str, ...]:
+        order, _, _ = await self.get_tenant_source_priority(tenant_id=tenant_id)
+        return tuple(order) if order else DEFAULT_SOURCE_PRIORITY
+
     async def upsert_tenant_source_priority(
         self,
         *,

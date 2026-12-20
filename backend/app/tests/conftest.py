@@ -1680,7 +1680,7 @@ class FakeConnectorRepository:
             existing_source.updated_at = datetime.now(UTC)
 
         identity_repo = FakeIdentityRepository(self._store)
-        priority = await identity_repo.get_tenant_source_priority(tenant_id=tenant_id)
+        priority = await identity_repo.get_tenant_source_priority_order(tenant_id=tenant_id)
         all_sources = [
             fs
             for fs in self._store.finding_sources.values()
@@ -1755,7 +1755,7 @@ class FakeConnectorRepository:
 
         if affected_finding_ids:
             identity_repo = FakeIdentityRepository(self._store)
-            priority = await identity_repo.get_tenant_source_priority(tenant_id=tenant_id)
+            priority = await identity_repo.get_tenant_source_priority_order(tenant_id=tenant_id)
             for finding_id in affected_finding_ids:
                 finding = self._store.findings.get(finding_id)
                 if finding is None or finding.tenant_id != tenant_id:
@@ -3579,7 +3579,7 @@ class FakeScanRepository:
             existing_source.updated_at = datetime.now(UTC)
 
         identity_repo = FakeIdentityRepository(self._store)
-        priority = await identity_repo.get_tenant_source_priority(tenant_id=tenant_id)
+        priority = await identity_repo.get_tenant_source_priority_order(tenant_id=tenant_id)
         all_sources = [
             fs
             for fs in self._store.finding_sources.values()
@@ -4274,11 +4274,17 @@ class FakeIdentityRepository:
     def __init__(self, store: InMemoryStore) -> None:
         self._store = store
 
-    async def get_tenant_source_priority(self, *, tenant_id: UUID) -> tuple[str, ...]:
+    async def get_tenant_source_priority(
+        self, *, tenant_id: UUID
+    ) -> tuple[list[str], bool, datetime | None]:
         rec = self._store.tenant_source_priorities.get(tenant_id)
         if rec is None or not rec.source_order:
-            return DEFAULT_SOURCE_PRIORITY
-        return tuple(rec.source_order)
+            return list(DEFAULT_SOURCE_PRIORITY), False, None
+        return list(rec.source_order), True, rec.updated_at
+
+    async def get_tenant_source_priority_order(self, *, tenant_id: UUID) -> tuple[str, ...]:
+        order, _, _ = await self.get_tenant_source_priority(tenant_id=tenant_id)
+        return tuple(order) if order else DEFAULT_SOURCE_PRIORITY
 
     async def upsert_tenant_source_priority(
         self,
@@ -4518,9 +4524,14 @@ class FakeIdentityRepository:
         target_asset_id: UUID,
         actor_user_id: UUID | None,
         reason: str | None,
-    ) -> tuple[FakeAssetMergeEventRecord, dict[str, int]]:
+        source_priority: Any = None,
+    ) -> dict[str, Any]:
         target = self._store.assets[target_asset_id]
-        priority = await self.get_tenant_source_priority(tenant_id=tenant_id)
+        priority = (
+            tuple(source_priority)
+            if source_priority
+            else await self.get_tenant_source_priority_order(tenant_id=tenant_id)
+        )
         now = datetime.now(UTC)
         identifiers_moved = 0
         finding_sources_relinked = 0
@@ -4528,9 +4539,13 @@ class FakeIdentityRepository:
         moved_idents_log: list[dict[str, Any]] = []
         moved_sources_log: list[dict[str, Any]] = []
         affected_findings: dict[UUID, FakeFinding] = {}
+        merged_assets: list[FakeAsset] = []
 
         for src_id in source_asset_ids:
+            if src_id == target_asset_id:
+                continue
             src_asset = self._store.assets[src_id]
+            merged_assets.append(src_asset)
             if src_asset.hostname and not target.hostname:
                 target.hostname = src_asset.hostname
             if src_asset.ip and not target.ip:
@@ -4615,11 +4630,15 @@ class FakeIdentityRepository:
             created_at=now,
         )
         self._store.merge_events[event.id] = event
-        return event, {
+        return {
+            "event": event,
+            "target_asset": target,
+            "merged_assets": merged_assets,
             "identifiers_moved": identifiers_moved,
             "finding_sources_relinked": finding_sources_relinked,
             "findings_consolidated": findings_consolidated,
             "conflicts_detected": conflicts_detected,
+            "merged_at": now,
         }
 
     async def split_asset(
@@ -4634,9 +4653,14 @@ class FakeIdentityRepository:
         ip: str | None,
         actor_user_id: UUID | None,
         reason: str | None,
-    ) -> tuple[FakeAsset, FakeAssetMergeEventRecord, dict[str, int]]:
+        source_priority: Any = None,
+    ) -> dict[str, Any]:
         orig = self._store.assets[original_asset_id]
-        priority = await self.get_tenant_source_priority(tenant_id=tenant_id)
+        priority = (
+            tuple(source_priority)
+            if source_priority
+            else await self.get_tenant_source_priority_order(tenant_id=tenant_id)
+        )
         now = datetime.now(UTC)
 
         new_asset = FakeAsset(
@@ -4750,10 +4774,14 @@ class FakeIdentityRepository:
             created_at=now,
         )
         self._store.merge_events[event.id] = event
-        return new_asset, event, {
+        return {
+            "event": event,
+            "original_asset": orig,
+            "new_asset": new_asset,
             "identifiers_moved": identifiers_moved,
             "finding_sources_moved": finding_sources_moved,
             "findings_recalculated": findings_recalculated,
+            "split_at": now,
         }
 
     async def reconcile_all_tenant_findings(

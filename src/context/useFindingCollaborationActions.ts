@@ -286,9 +286,35 @@ export function useFindingCollaborationActions(args: FindingCollaborationHookArg
             fixed_at: currentItem.fixed_at,
             verified_at: currentItem.verified_at,
             reopened_count: currentItem.reopened_count,
+            verification_status: 'none',
           },
         }));
       }
+      setDemoFindingActivities((prev) => [
+        {
+          id: `act-ex-${Date.now().toString(36)}`,
+          tenant_id: user.organization_id,
+          finding_id: findingId,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          event_type: payload.approve ? 'exception_approved' : 'exception_rejected',
+          from_status: currentItem?.status ?? null,
+          to_status: payload.approve ? existing.exception_type : (currentItem?.status ?? null),
+          summary: `${payload.approve ? 'Approved' : 'Rejected'} ${existing.exception_type} exception`,
+          details: {
+            evidence: {
+              exception_id: exceptionId,
+              exception_type: existing.exception_type,
+              expires_at: existing.expires_at,
+              approved_by: user.email,
+              requested_by: existing.requested_by_email,
+              decision_note: payload.decision_note?.trim() || null,
+            },
+          },
+          created_at: now,
+        },
+        ...prev,
+      ]);
       appendAudit({
         organization_id: user.organization_id,
         actor_user_id: user.id,

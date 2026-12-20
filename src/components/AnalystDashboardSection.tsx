@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FileSpreadsheet, FileText, RefreshCw } from 'lucide-react';
+import { AlertTriangle, FileSpreadsheet, FileText, RefreshCw } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -90,6 +90,8 @@ export function AnalystDashboardSection() {
   const coverage = dashboardMetrics?.coverage_by_source;
   const health = dashboardMetrics?.connector_health;
   const sla = dashboardMetrics?.sla_compliance;
+  const reopen = dashboardMetrics?.reopen_metrics;
+  const agentCoverage = dashboardMetrics?.agent_coverage;
   const coveragePct =
     coverage && coverage.total_assets > 0
       ? Math.round((coverage.covered_assets / coverage.total_assets) * 100)
@@ -167,13 +169,39 @@ export function AnalystDashboardSection() {
         </div>
       )}
 
+      {sla && sla.overdue_count > 0 && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-950"
+        >
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
+            <p className="font-semibold">
+              SLA Breach Alert:{' '}
+              <span className="font-mono tabular-nums">{sla.overdue_count}</span> overdue{' '}
+              {sla.overdue_count === 1 ? 'finding' : 'findings'} require triage
+              {sla.approaching_count > 0 && (
+                <>
+                  {' '}
+                  · <span className="font-mono tabular-nums">{sla.approaching_count}</span>{' '}
+                  approaching deadline
+                </>
+              )}
+            </p>
+          </div>
+          <span className="font-mono tabular-nums text-red-800">
+            Compliance: {sla.compliance_pct.toFixed(1)}%
+          </span>
+        </div>
+      )}
+
       <section
         aria-label="Analyst KPI strip"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
       >
         <div className="rounded-lg border border-slate-200 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">Overdue SLA Findings</p>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-red-700 tabular-nums">
+          <p className="mt-2 font-mono text-2xl font-bold tracking-tight text-red-700 tabular-nums">
             {sla?.overdue_count ?? 0}
           </p>
           <p className="mt-1 text-xs text-slate-600 tabular-nums">
@@ -183,7 +211,7 @@ export function AnalystDashboardSection() {
         </div>
         <div className="rounded-lg border border-slate-200 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">Open CISA KEV Queue</p>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+          <p className="mt-2 font-mono text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
             {dashboardMetrics?.open_kev_findings.total_open_kev ?? 0}
           </p>
           <p className="mt-1 text-xs text-slate-600 tabular-nums">
@@ -191,8 +219,29 @@ export function AnalystDashboardSection() {
           </p>
         </div>
         <div className="rounded-lg border border-slate-200 bg-white p-5">
+          <p className="text-xs font-medium text-slate-500">Reopen Rate</p>
+          <p className="mt-2 font-mono text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+            {(reopen?.reopen_rate_pct ?? 0).toFixed(1)}%
+          </p>
+          <p className="mt-1 text-xs text-slate-600 tabular-nums">
+            {reopen?.reopened_findings_count ?? 0} / {reopen?.ever_resolved_count ?? 0} resolved ·{' '}
+            {reopen?.total_reopened_events ?? 0} regressions
+          </p>
+        </div>
+        <div className="rounded-lg border border-slate-200 bg-white p-5">
+          <p className="text-xs font-medium text-slate-500">Endpoint Agent Coverage</p>
+          <p className="mt-2 font-mono text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+            {(agentCoverage?.coverage_pct ?? 0).toFixed(1)}%
+          </p>
+          <p className="mt-1 text-xs text-slate-600 tabular-nums">
+            {agentCoverage?.assets_with_agent ?? 0} with agent ·{' '}
+            {agentCoverage?.assets_without_agent ?? 0} uncovered ({agentCoverage?.active_agents ?? 0}{' '}
+            active)
+          </p>
+        </div>
+        <div className="rounded-lg border border-slate-200 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">Asset Scanner Coverage</p>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+          <p className="mt-2 font-mono text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
             {coveragePct}%
           </p>
           <p className="mt-1 text-xs text-slate-600 tabular-nums">
@@ -201,7 +250,7 @@ export function AnalystDashboardSection() {
         </div>
         <div className="rounded-lg border border-slate-200 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">Connector &amp; Collector Health</p>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+          <p className="mt-2 font-mono text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
             {health?.healthy_count ?? 0} / {health?.connectors_total ?? 0}
           </p>
           <p className="mt-1 text-xs text-slate-600 tabular-nums">
