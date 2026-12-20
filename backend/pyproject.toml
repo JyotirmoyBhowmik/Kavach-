@@ -29,7 +29,7 @@ dependencies = [
 
 [project.optional-dependencies]
 worker = [
-  "celery[redis]==5.4.0",
+  "celery[redis]==5.7.0",
 ]
 dev = [
   "black==24.10.0",
