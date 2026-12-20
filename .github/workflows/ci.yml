@@ -211,7 +211,7 @@ jobs:
           ignore-unfixed: true
       - name: Upload Trivy filesystem SARIF report
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-fs
@@ -230,7 +230,7 @@ jobs:
           ignore-unfixed: true
       - name: Upload Backend image SARIF report
         if: always() && hashFiles('backend/Dockerfile') != ''
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-backend-image.sarif
           category: trivy-backend-image
