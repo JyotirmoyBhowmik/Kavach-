@@ -15,7 +15,7 @@ dependencies = [
   "defusedxml==0.7.1",
   "email-validator==2.2.0",
   "fastapi==0.115.6",
-  "httpx==0.28.1",
+  "httpx==0.29.0",
   "pydantic==2.10.4",
   "pydantic-settings==2.7.0",
   "PyJWT==2.10.1",
@@ -33,7 +33,7 @@ worker = [
 ]
 dev = [
   "black==24.10.0",
-  "httpx==0.28.1",
+  "httpx==0.29.0",
   "mypy==1.13.0",
   "pip-audit==2.7.3",
   "pytest==8.3.4",
