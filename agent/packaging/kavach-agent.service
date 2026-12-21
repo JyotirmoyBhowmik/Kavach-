@@ -66,7 +66,7 @@ LockPersonality=true
 MemoryDenyWriteExecute=true
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
-ReadOnlyPaths=/etc /var/lib/dpkg /var/lib/rpm /lib/apk/db /proc /sys
+ReadOnlyPaths=-/var/lib/dpkg -/var/lib/rpm -/lib/apk/db /proc /sys
 ReadWritePaths=/usr/local/lib/kavach-agent
 
 [Install]

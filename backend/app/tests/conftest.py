@@ -6943,6 +6943,10 @@ def app(
     async def _dummy_session() -> AsyncIterator[DummyAsyncSession]:
         yield DummyAsyncSession()
 
+    async def _fake_db_session(tenant_id: UUID) -> AsyncIterator[DummyAsyncSession]:
+        _ = tenant_id
+        yield DummyAsyncSession()
+
     auth_svc = AuthService(
         auth_repo=auth_repo,  # type: ignore[arg-type]
         audit_repo=audit_repo,  # type: ignore[arg-type]

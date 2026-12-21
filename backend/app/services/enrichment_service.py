@@ -38,6 +38,7 @@ from app.schemas.enrichment import (
     VulnerabilityCatalogListResponse,
     VulnerabilityDetailResponse,
 )
+from app.services.cvss import build_cvss_breakdown, format_cvss_display
 from app.services.enrichment_clients import (
     CisaKevClient,
     EnrichmentClientError,
@@ -236,28 +237,108 @@ class EnrichmentSyncService:
                     }
 
             elif feed == EnrichmentFeed.NVD:
-                tracked_cves = await self._repo.list_distinct_cve_ids(
-                    tenant_id=tenant_id, limit=500
+                mode = str(next_cursor.get("mode") or "")
+                last_mod_end_raw = next_cursor.get("last_mod_end")
+                last_completed_raw = next_cursor.get("last_completed_at")
+                should_incremental = (
+                    mode == "incremental"
+                    or (bool(last_completed_raw) and not force)
+                    or (bool(last_mod_end_raw) and state.status == EnrichmentSyncStatus.PARTIAL.value)
                 )
-                if tracked_cves:
-                    offset = int(next_cursor.get("offset", 0) or 0)
-                    if offset >= len(tracked_cves):
-                        offset = 0
-                    batch = tracked_cves[offset : offset + max_nvd_cves]
-                    nvd_records = await self._nvd.fetch_cves(batch, max_cves=max_nvd_cves)
-                    cves_enriched = len(nvd_records)
-                    affected_by_tenant = await self._repo.apply_nvd_records(
-                        nvd_records, tenant_id=tenant_id, now=ts
+                findings_recomputed = 0
+                if should_incremental:
+                    if state.status == EnrichmentSyncStatus.PARTIAL.value and next_cursor.get("last_mod_start") and last_mod_end_raw:
+                        win_start = datetime.fromisoformat(str(next_cursor["last_mod_start"]))
+                        win_end = datetime.fromisoformat(str(last_mod_end_raw))
+                        start_idx = int(next_cursor.get("start_index", 0) or 0)
+                    else:
+                        if last_completed_raw:
+                            win_start = datetime.fromisoformat(str(last_completed_raw))
+                        else:
+                            win_start = ts - timedelta(days=7)
+                        win_end = ts
+                        start_idx = 0
+                    page_records, total_results = await self._nvd.fetch_modified_since(
+                        last_mod_start=win_start,
+                        last_mod_end=win_end,
+                        start_index=start_idx,
+                        results_per_page=max_nvd_cves,
                     )
-                    next_offset = offset + len(batch)
-                    has_more = next_offset < len(tracked_cves)
+                    cves_enriched = len(page_records)
+                    affected_by_tenant = await self._repo.apply_nvd_records(
+                        page_records, tenant_id=tenant_id, now=ts
+                    )
+                    # Recompute affected findings immediately after each batch.
+                    for tid, vuln_ids in affected_by_tenant.items():
+                        findings_recomputed += await self._repo.recompute_findings_risk(
+                            tenant_id=tid,
+                            vulnerability_ids=vuln_ids,
+                            now=ts,
+                        )
+                    next_idx = start_idx + len(page_records)
+                    has_more = bool(page_records) and next_idx < total_results
                     next_cursor = {
-                        "offset": next_offset if has_more else 0,
-                        "total_tracked": len(tracked_cves),
-                        "last_completed_at": ts.isoformat() if not has_more else next_cursor.get("last_completed_at"),
+                        "mode": "incremental",
+                        "last_mod_start": win_start.isoformat(),
+                        "last_mod_end": win_end.isoformat(),
+                        "start_index": next_idx if has_more else 0,
+                        "total_results": total_results,
+                        "last_completed_at": win_end.isoformat() if not has_more else last_completed_raw,
                     }
                     if has_more:
                         state.status = EnrichmentSyncStatus.PARTIAL.value
+                else:
+                    tracked_cves = await self._repo.list_distinct_cve_ids(
+                        tenant_id=tenant_id, limit=500
+                    )
+                    if tracked_cves:
+                        offset = int(next_cursor.get("offset", 0) or 0)
+                        if offset >= len(tracked_cves):
+                            offset = 0
+                        batch = tracked_cves[offset : offset + max_nvd_cves]
+                        nvd_records = await self._nvd.fetch_cves(batch, max_cves=max_nvd_cves)
+                        cves_enriched = len(nvd_records)
+                        affected_by_tenant = await self._repo.apply_nvd_records(
+                            nvd_records, tenant_id=tenant_id, now=ts
+                        )
+                        for tid, vuln_ids in affected_by_tenant.items():
+                            findings_recomputed += await self._repo.recompute_findings_risk(
+                                tenant_id=tid,
+                                vulnerability_ids=vuln_ids,
+                                now=ts,
+                            )
+                        next_offset = offset + len(batch)
+                        has_more = next_offset < len(tracked_cves)
+                        next_cursor = {
+                            "mode": "incremental" if not has_more else "backfill",
+                            "offset": next_offset if has_more else 0,
+                            "total_tracked": len(tracked_cves),
+                            "last_completed_at": ts.isoformat() if not has_more else last_completed_raw,
+                        }
+                        if has_more:
+                            state.status = EnrichmentSyncStatus.PARTIAL.value
+
+                vulns_updated = sum(len(vids) for vids in affected_by_tenant.values())
+                if state.status != EnrichmentSyncStatus.PARTIAL.value:
+                    state.status = EnrichmentSyncStatus.COMPLETED.value
+                    state.last_success_at = ts
+                state.cursor = next_cursor
+                state.items_synced = cves_enriched
+                state.findings_recomputed = findings_recomputed
+                state.consecutive_failures = 0
+                state.next_retry_at = None
+                state.last_error = None
+                await self._repo.save_sync_state(state)
+
+                return EnrichmentSyncStepResult(
+                    feed_name=feed,
+                    status=state.status,
+                    not_modified=not_modified,
+                    cves_enriched=cves_enriched,
+                    vulnerabilities_updated=vulns_updated,
+                    findings_recomputed=findings_recomputed,
+                    last_sync_at=ts,
+                )
 
             vulns_updated = sum(len(vids) for vids in affected_by_tenant.values())
             findings_recomputed = 0
@@ -390,6 +471,20 @@ class VulnerabilityRiskService:
                     severity=Severity(vuln.severity),
                     cvss_score=vuln.cvss_score,
                     cvss_vector=vuln.cvss_vector,
+                    cvss_version=getattr(vuln, "cvss_version", None),
+                    cvss_source=getattr(vuln, "cvss_source", None),
+                    cvss_retrieved_at=getattr(vuln, "cvss_retrieved_at", None),
+                    cvss_status=str(getattr(vuln, "cvss_status", "scored" if vuln.cvss_score is not None else "pending")),
+                    cvss_display=format_cvss_display(
+                        vuln.cvss_score,
+                        getattr(vuln, "cvss_status", None),
+                    ),
+                    cvss_mismatch=bool(getattr(vuln, "cvss_mismatch", False)),
+                    cvss_calculated_score=getattr(vuln, "cvss_calculated_score", None),
+                    cvss_v4_score=getattr(vuln, "cvss_v4_score", None),
+                    cvss_v4_vector=getattr(vuln, "cvss_v4_vector", None),
+                    distro_severity=getattr(vuln, "distro_severity", None),
+                    distro_severity_source=getattr(vuln, "distro_severity_source", None),
                     cwe=vuln.cwe or vuln.cwe_id,
                     epss_score=vuln.epss_score,
                     epss_percentile=vuln.epss_percentile,
@@ -444,6 +539,7 @@ class VulnerabilityRiskService:
                 computed = compute_finding_risk_score(
                     RiskScoreInputs(
                         cvss_score=vuln.cvss_score,
+                        cvss_status=getattr(vuln, "cvss_status", None),
                         epss_score=vuln.epss_score,
                         epss_percentile=vuln.epss_percentile,
                         is_kev=bool(vuln.is_kev),
@@ -513,6 +609,21 @@ class VulnerabilityRiskService:
             severity=Severity(vuln.severity),
             cvss_score=vuln.cvss_score,
             cvss_vector=vuln.cvss_vector,
+            cvss_version=getattr(vuln, "cvss_version", None),
+            cvss_source=getattr(vuln, "cvss_source", None),
+            cvss_retrieved_at=getattr(vuln, "cvss_retrieved_at", None),
+            cvss_status=str(getattr(vuln, "cvss_status", "scored" if vuln.cvss_score is not None else "pending")),
+            cvss_display=format_cvss_display(
+                vuln.cvss_score,
+                getattr(vuln, "cvss_status", None),
+            ),
+            cvss_mismatch=bool(getattr(vuln, "cvss_mismatch", False)),
+            cvss_calculated_score=getattr(vuln, "cvss_calculated_score", None),
+            cvss_v4_score=getattr(vuln, "cvss_v4_score", None),
+            cvss_v4_vector=getattr(vuln, "cvss_v4_vector", None),
+            cvss_breakdown=build_cvss_breakdown(vuln.cvss_vector),
+            distro_severity=getattr(vuln, "distro_severity", None),
+            distro_severity_source=getattr(vuln, "distro_severity_source", None),
             cwe=vuln.cwe or vuln.cwe_id,
             epss_score=vuln.epss_score,
             epss_percentile=vuln.epss_percentile,

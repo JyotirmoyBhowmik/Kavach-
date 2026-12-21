@@ -147,7 +147,7 @@ async def test_upload_validation_no_raw_file_stored_and_size_limit_enforced(
         files={"file": ("report.exe", b"{}", "application/octet-stream")},
     )
     assert bad_ext.status_code == 422
-    assert bad_ext.json()["error"]["code"] == "INVALID_SCAN_FILE_TYPE"
+    assert bad_ext.json()["code"] == "INVALID_SCAN_FILE_TYPE"
 
     # Binary ELF magic bytes disguised with .json extension
     elf_resp = await client.post(
@@ -157,7 +157,7 @@ async def test_upload_validation_no_raw_file_stored_and_size_limit_enforced(
         files={"file": ("payload.json", b"\x7fELF\x02\x01\x01\x00binary", "application/json")},
     )
     assert elf_resp.status_code == 422
-    assert elf_resp.json()["error"]["code"] == "UNSAFE_SCAN_CONTENT"
+    assert elf_resp.json()["code"] == "UNSAFE_SCAN_CONTENT"
 
     # XXE DTD payload blocked at upload time before parsing
     xxe_resp = await client.post(
@@ -167,7 +167,7 @@ async def test_upload_validation_no_raw_file_stored_and_size_limit_enforced(
         files={"file": ("xxe.nessus", _load_fixture("malformed_nessus_xxe.nessus"), "text/xml")},
     )
     assert xxe_resp.status_code == 422
-    assert xxe_resp.json()["error"]["code"] == "UNSAFE_XML_CONTENT"
+    assert xxe_resp.json()["code"] == "UNSAFE_XML_CONTENT"
 
     # Oversized upload rejected with 413 Request Entity Too Large
     oversized = b"{" + (b" " * test_settings.scan_max_upload_bytes) + b"}"
@@ -178,7 +178,7 @@ async def test_upload_validation_no_raw_file_stored_and_size_limit_enforced(
         files={"file": ("huge.json", oversized, "application/json")},
     )
     assert too_large.status_code == 413
-    assert too_large.json()["error"]["code"] == "SCAN_FILE_TOO_LARGE"
+    assert too_large.json()["code"] == "SCAN_FILE_TOO_LARGE"
 
     # Path traversal filename is sanitized, parsed inline in memory, and NEVER persisted to disk
     ok_resp = await client.post(
@@ -441,4 +441,4 @@ async def test_scans_idor_prevention_and_unauthenticated(
         headers=auth_headers_for(foreign_admin, test_settings),
     )
     assert cross_org_get.status_code == 404
-    assert cross_org_get.json()["error"]["code"] == "NOT_FOUND"
+    assert cross_org_get.json()["code"] == "NOT_FOUND"

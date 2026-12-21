@@ -52,9 +52,9 @@ async def test_health_returns_503_when_database_is_unavailable(
 
     assert response.status_code == 503
     body = response.json()
-    assert body["error"]["code"] == "SERVICE_UNAVAILABLE"
-    assert body["error"]["request_id"] == "req-health-db-down"
-    assert body["error"]["details"][0]["dependency"] == "postgres"
+    assert body["code"] == "SERVICE_UNAVAILABLE"
+    assert body["request_id"] == "req-health-db-down"
+    assert body["errors"][0]["dependency"] == "postgres"
 
 
 @pytest.mark.asyncio
@@ -90,9 +90,9 @@ async def test_readiness_returns_503_when_dependency_fails(
 
     assert response.status_code == 503
     body = response.json()
-    assert body["error"]["code"] == "SERVICE_UNAVAILABLE"
-    assert body["error"]["request_id"] == "req-db-down"
-    assert body["error"]["details"][0]["dependency"] == "postgres"
+    assert body["code"] == "SERVICE_UNAVAILABLE"
+    assert body["request_id"] == "req-db-down"
+    assert body["errors"][0]["dependency"] == "postgres"
 
 
 @pytest.mark.asyncio
@@ -104,8 +104,8 @@ async def test_organization_status_requires_authentication(
 
     assert response.status_code == 401
     body = response.json()
-    assert body["error"]["code"] == "AUTHENTICATION_REQUIRED"
-    assert body["error"]["request_id"] == response.headers["X-Request-ID"]
+    assert body["code"] == "AUTHENTICATION_REQUIRED"
+    assert body["request_id"] == response.headers["X-Request-ID"]
 
 
 @pytest.mark.asyncio
@@ -121,7 +121,7 @@ async def test_organization_status_enforces_rbac_role(
 
     assert response.status_code == 403
     body = response.json()
-    assert body["error"]["code"] == "FORBIDDEN"
+    assert body["code"] == "FORBIDDEN"
 
 
 @pytest.mark.asyncio
@@ -138,8 +138,8 @@ async def test_organization_status_prevents_cross_tenant_idor(
 
     assert response.status_code == 403
     body = response.json()
-    assert body["error"]["code"] == "FORBIDDEN"
-    assert "outside your tenant" in body["error"]["message"]
+    assert body["code"] == "FORBIDDEN"
+    assert "outside your tenant" in body["detail"]
 
 
 @pytest.mark.asyncio
@@ -173,9 +173,9 @@ async def test_organization_status_validation_error_returns_consistent_envelope(
 
     assert response.status_code == 422
     body = response.json()
-    assert body["error"]["code"] == "VALIDATION_ERROR"
-    assert body["error"]["request_id"] == response.headers["X-Request-ID"]
-    assert len(body["error"]["details"]) >= 1
+    assert body["code"] == "VALIDATION_ERROR"
+    assert body["request_id"] == response.headers["X-Request-ID"]
+    assert len(body["errors"]) >= 1
 
 
 @pytest.mark.asyncio

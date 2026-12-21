@@ -19,6 +19,8 @@ import type {
   TicketingProvider,
   UserSummary,
 } from '../types/api';
+import { formatCvssDisplay } from '../lib/cvssDomain';
+import { CvssBreakdownCard } from './CvssBreakdownCard';
 import { FindingCollaborationPanel } from './FindingCollaborationPanel';
 import { FindingMatchAndVexPanel } from './FindingMatchAndVexPanel';
 import { FindingStatusAndAssignCards } from './FindingStatusAndAssignCards';
@@ -163,6 +165,10 @@ export function FindingDetailView({
               <span className="font-medium text-slate-900">
                 {FINDING_STATUS_LABELS[detail.status]}
               </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono">
+                CVSS {detail.cvss_display ?? formatCvssDisplay(detail.cvss_score, detail.cvss_status)}
+              </span>
               {detail.is_kev && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -237,6 +243,23 @@ export function FindingDetailView({
             {detail.vulnerability_description}
           </p>
         )}
+
+        <CvssBreakdownCard
+          cvssScore={detail.cvss_score}
+          cvssVector={detail.cvss_vector}
+          cvssVersion={detail.cvss_version}
+          cvssSource={detail.cvss_source}
+          cvssRetrievedAt={detail.cvss_retrieved_at}
+          cvssStatus={detail.cvss_status}
+          cvssDisplay={detail.cvss_display}
+          cvssMismatch={detail.cvss_mismatch}
+          cvssCalculatedScore={detail.cvss_calculated_score}
+          cvssV4Score={detail.cvss_v4_score}
+          cvssV4Vector={detail.cvss_v4_vector}
+          cvssBreakdown={detail.cvss_breakdown}
+          distroSeverity={detail.distro_severity}
+          distroSeveritySource={detail.distro_severity_source}
+        />
 
         <div className="space-y-2 border-t border-slate-200 pt-4 text-xs text-slate-600">
           <p>

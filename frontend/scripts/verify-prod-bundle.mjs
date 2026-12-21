@@ -20,6 +20,10 @@ const forbidden = [
   { label: 'Dev-only demo fixture email', regex: /example\.local/i },
   { label: 'Dev-only DEMO_TOTP_CODE symbol', regex: /DEMO_TOTP_CODE/ },
   { label: 'Dev-only DEMO_RECOVERY_CODES symbol', regex: /DEMO_RECOVERY_CODES/ },
+  { label: 'Demo preview simulator UI', regex: /Demo preview simulator/i },
+  { label: 'Fake connector UI label', regex: /Fake Connector/i },
+  { label: 'Fake connector type literal', regex: /type:\s*['"]fake['"]|fake_connector/i },
+  { label: 'Dev-only connectorFixtures module', regex: /connector[-_]?fixtures/i },
 ];
 
 function walk(dir) {

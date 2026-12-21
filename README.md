@@ -206,7 +206,7 @@ Implemented in [`backend/app/services/enrichment_clients.py`](./backend/app/serv
 
 ### Web Management Console
 
-Built in `frontend/src/` (and mirrored in `src/` for root applet builds), providing role-aware views:
+Built in `frontend/src/`, providing role-aware views:
 
 - **Overview & Executive Dashboard**: Risk posture KPIs, severity distributions, SLA compliance, and top remediation priorities.
 - **Vulnerabilities**: Enriched CVE catalog (KEV/EPSS/CVSS filters), **Vulnerability Detail** page with per-asset risk score breakdown bars, NVD/KEV metadata, safe external advisories, affected assets, enrichment feed sync controls, and `tenant_admin` scoring weight & SLA editor.
@@ -257,7 +257,6 @@ Built in `frontend/src/` (and mirrored in `src/` for root applet builds), provid
 │   └── vercel.json                  # Frontend Vercel config
 ├── loadtests/                       # k6 load tests with free-tier p95 < 300ms thresholds
 ├── scripts/                         # Operational scripts (age-encrypted pg_dump & restore drill)
-├── src/                             # Root applet source mirror used by root Vite/tsc commands
 ├── .github/workflows/
 │   ├── ci.yml                       # Ruff, Black, Mypy, Pytest, pip-audit, ESLint, Prettier, tsc, npm audit, Trivy, Vercel deploy + Neon PR branches
 │   ├── neon-branch-cleanup.yml      # Automatic cleanup of ephemeral Neon preview branches on PR close
@@ -265,8 +264,7 @@ Built in `frontend/src/` (and mirrored in `src/` for root applet builds), provid
 │   └── sync-scheduler.yml           # 15-minute signed POST /internal/jobs/run cron job
 ├── docker-compose.yml               # Local Postgres 16, Redis 7, FastAPI API, Celery worker, Frontend Nginx
 ├── Makefile                         # Unified developer commands
-├── .env.example                     # Root local/serverless configuration template
-└── package.json                     # Root Vite + TypeScript applet scripts
+└── .env.example                     # Root local/serverless configuration template
 ```
 
 ---
@@ -347,24 +345,15 @@ alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
 
-#### Frontend (Node.js 20+)
+#### Frontend (Node.js 22+)
 
-- **Root Vite workspace** (port `3000`):
-
-  ```bash
-  npm install
-  npm run dev
-  ```
-
-- **Standalone frontend workspace** (`frontend/`, port `5173`):
+- **Frontend workspace** (`frontend/`, port `5173`):
 
   ```bash
   cd frontend
   npm install
   npm run dev
   ```
-
-> **Note**: When editing client code, `frontend/src/` and `src/` are kept in sync so both the standalone frontend deployment and the root Vite build compile identically.
 
 ---
 

@@ -19,6 +19,7 @@ import {
   GroupBacklogPanel,
   SeverityDistributionPanel,
 } from './DashboardTrendPanels';
+import { RatingTrendPanel } from './RatingTrendPanel';
 import { ReportExportsPanel } from './ReportExportsPanel';
 
 export function AnalystDashboardSection() {
@@ -400,6 +401,13 @@ export function AnalystDashboardSection() {
           }
         />
       </div>
+
+      <RatingTrendPanel
+        idPrefix="analyst"
+        metrics={dashboardMetrics}
+        trendWindow={trendWindow}
+        onTrendWindowChange={setTrendWindow}
+      />
 
       <GroupBacklogPanel idPrefix="analyst" metrics={dashboardMetrics} />
       <AnalystQueuePanels

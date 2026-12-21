@@ -26,6 +26,7 @@ from app.models.matching import (
 from app.models.remediation import FindingActivity, FindingVerification, TenantSlaPolicy
 from app.models.scan import Finding, FindingStatus, TenantRiskScoringConfig, Vulnerability
 from app.repositories.base import TenantScopedRepository
+from app.services.cvss import should_replace_cvss
 from app.services.identity_engine import DEFAULT_SOURCE_PRIORITY
 
 
@@ -356,6 +357,16 @@ class MatchingRepository(TenantScopedRepository):
         severity: str,
         cvss_score: float | None,
         cvss_vector: str | None,
+        cvss_version: str | None = None,
+        cvss_source: str | None = None,
+        cvss_retrieved_at: datetime | None = None,
+        cvss_status: str = "pending",
+        cvss_mismatch: bool = False,
+        cvss_calculated_score: float | None = None,
+        cvss_v4_score: float | None = None,
+        cvss_v4_vector: str | None = None,
+        distro_severity: str | None = None,
+        distro_severity_source: str | None = None,
         cwe: str | None,
         epss_score: float | None,
         epss_percentile: float | None,
@@ -377,6 +388,9 @@ class MatchingRepository(TenantScopedRepository):
                 )
             )
         vuln = (await self._session.execute(stmt.limit(1))).scalar_one_or_none()
+        resolved_status = cvss_status
+        if resolved_status == "pending" and cvss_score is not None:
+            resolved_status = "scored"
         if vuln is None:
             vuln = Vulnerability(
                 tenant_id=tid,
@@ -387,6 +401,16 @@ class MatchingRepository(TenantScopedRepository):
                 severity=severity,
                 cvss_score=cvss_score,
                 cvss_vector=cvss_vector[:128] if cvss_vector else None,
+                cvss_version=cvss_version[:16] if cvss_version else None,
+                cvss_source=cvss_source[:64] if cvss_source else None,
+                cvss_retrieved_at=cvss_retrieved_at or (now if cvss_score is not None else None),
+                cvss_status=resolved_status,
+                cvss_mismatch=bool(cvss_mismatch),
+                cvss_calculated_score=cvss_calculated_score,
+                cvss_v4_score=cvss_v4_score,
+                cvss_v4_vector=cvss_v4_vector[:128] if cvss_v4_vector else None,
+                distro_severity=distro_severity[:32] if distro_severity else None,
+                distro_severity_source=distro_severity_source[:64] if distro_severity_source else None,
                 cwe=cwe[:64] if cwe else None,
                 cwe_id=cwe[:32] if cwe else None,
                 epss_score=epss_score,
@@ -402,10 +426,30 @@ class MatchingRepository(TenantScopedRepository):
                 vuln.cve_id = cve_id[:32]
             if description and (not vuln.description or len(description) > len(vuln.description)):
                 vuln.description = description
-            if cvss_score is not None:
+            if distro_severity and not vuln.distro_severity:
+                vuln.distro_severity = distro_severity[:32]
+                vuln.distro_severity_source = (
+                    distro_severity_source[:64] if distro_severity_source else None
+                )
+            if should_replace_cvss(
+                existing_source=vuln.cvss_source,
+                existing_score=vuln.cvss_score,
+                existing_status=vuln.cvss_status,
+                new_source=cvss_source,
+                new_score=cvss_score,
+                new_status=resolved_status,
+            ):
                 vuln.cvss_score = cvss_score
-            if cvss_vector:
-                vuln.cvss_vector = cvss_vector[:128]
+                vuln.cvss_vector = cvss_vector[:128] if cvss_vector else None
+                vuln.cvss_version = cvss_version[:16] if cvss_version else None
+                vuln.cvss_source = cvss_source[:64] if cvss_source else None
+                vuln.cvss_retrieved_at = cvss_retrieved_at or now
+                vuln.cvss_status = resolved_status
+                vuln.cvss_mismatch = bool(cvss_mismatch)
+                vuln.cvss_calculated_score = cvss_calculated_score
+            if cvss_v4_score is not None and (vuln.cvss_v4_score is None or cvss_source == "nvd"):
+                vuln.cvss_v4_score = cvss_v4_score
+                vuln.cvss_v4_vector = cvss_v4_vector[:128] if cvss_v4_vector else None
             if cwe and not vuln.cwe:
                 vuln.cwe = cwe[:64]
             if epss_score is not None:

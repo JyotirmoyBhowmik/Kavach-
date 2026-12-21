@@ -42,13 +42,6 @@ async def _run_scan_ingestion(scan_id: UUID, raw_bytes: bytes | None = None) -> 
         }
 
 
-@celery_app.task(
-    name="kavach.scans.ingest",
-    bind=True,
-    max_retries=2,
-    default_retry_delay=15,
-    acks_late=True,
-)
 def ingest_scan_task(self: Any, scan_id: str) -> dict[str, Any]:
     """Optional Celery worker task hook for future external-worker + object-storage deployments."""
     logger.info("Starting scan ingestion job", extra={"scan_id": scan_id, "task_id": self.request.id})
@@ -59,3 +52,13 @@ def ingest_scan_task(self: Any, scan_id: str) -> dict[str, Any]:
     except Exception as exc:
         logger.exception("Scan ingestion task encountered error", extra={"scan_id": scan_id})
         raise self.retry(exc=exc) from exc
+
+
+if celery_app is not None:
+    ingest_scan_task = celery_app.task(
+        name="kavach.scans.ingest",
+        bind=True,
+        max_retries=2,
+        default_retry_delay=15,
+        acks_late=True,
+    )(ingest_scan_task)

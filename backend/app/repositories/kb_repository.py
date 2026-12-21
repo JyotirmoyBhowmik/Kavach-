@@ -21,6 +21,7 @@ from app.models.knowledge_base import (
     KbSyncStatus,
     TenantKbConfig,
 )
+from app.services.cvss import should_replace_cvss
 from app.services.kb.types import (
     NormalizedAdvisory,
     NormalizedAffectedRange,
@@ -235,6 +236,16 @@ class KbRepository:
                     severity=item.severity,
                     cvss_score=item.cvss_score,
                     cvss_vector=item.cvss_vector,
+                    cvss_version=item.cvss_version,
+                    cvss_source=item.cvss_source,
+                    cvss_retrieved_at=item.cvss_retrieved_at,
+                    cvss_status=item.cvss_status,
+                    cvss_mismatch=item.cvss_mismatch,
+                    cvss_calculated_score=item.cvss_calculated_score,
+                    cvss_v4_score=item.cvss_v4_score,
+                    cvss_v4_vector=item.cvss_v4_vector,
+                    distro_severity=item.distro_severity,
+                    distro_severity_source=item.distro_severity_source,
                     cwe=item.cwe,
                     epss_score=item.epss_score,
                     epss_percentile=item.epss_percentile,
@@ -260,12 +271,30 @@ class KbRepository:
                     row.title = item.title[:300]
                 if sev_rank.get(item.severity, 0) > sev_rank.get(row.severity, 0):
                     row.severity = item.severity
-                if item.cvss_score is not None and (
-                    row.cvss_score is None or item.source == "nvd" or item.cvss_score > row.cvss_score
+                if item.distro_severity and not row.distro_severity:
+                    row.distro_severity = item.distro_severity
+                    row.distro_severity_source = item.distro_severity_source
+                if should_replace_cvss(
+                    existing_source=row.cvss_source,
+                    existing_score=row.cvss_score,
+                    existing_status=row.cvss_status,
+                    new_source=item.cvss_source or item.source,
+                    new_score=item.cvss_score,
+                    new_status=item.cvss_status,
                 ):
                     row.cvss_score = item.cvss_score
-                    if item.cvss_vector:
-                        row.cvss_vector = item.cvss_vector
+                    row.cvss_vector = item.cvss_vector
+                    row.cvss_version = item.cvss_version
+                    row.cvss_source = item.cvss_source
+                    row.cvss_retrieved_at = item.cvss_retrieved_at or ts
+                    row.cvss_status = item.cvss_status
+                    row.cvss_mismatch = item.cvss_mismatch
+                    row.cvss_calculated_score = item.cvss_calculated_score
+                if item.cvss_v4_score is not None and (
+                    row.cvss_v4_score is None or item.source == "nvd"
+                ):
+                    row.cvss_v4_score = item.cvss_v4_score
+                    row.cvss_v4_vector = item.cvss_v4_vector
                 if item.cwe and not row.cwe:
                     row.cwe = item.cwe
                 if item.epss_score is not None:

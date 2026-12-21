@@ -414,3 +414,97 @@ func TestInterruptedUpdateAndHealthCheckRollback(t *testing.T) {
 		t.Fatalf("expected interrupted swap recovery to restore v1.0.0, got %q", string(gotRecovered))
 	}
 }
+
+func TestBootLoopHealthTimeoutAndManifestHardening(t *testing.T) {
+	_, priv, kid, cfg, execPath := makeUpdaterFixture(t)
+	now := time.Now().UTC()
+	payload := []byte("KAVACH-BINARY-V1.5.0")
+	sum := sha256.Sum256(payload)
+	art := protocol.ReleaseArtifact{
+		OS:          runtime.GOOS,
+		Arch:        runtime.GOARCH,
+		PackageType: "binary",
+		DownloadURL: "https://github.com/jyotirmoyb/kavach/releases/download/v1.5.0/kavach-agent",
+		SHA256:      hex.EncodeToString(sum[:]),
+		SizeBytes:   int64(len(payload)),
+	}
+
+	// 1. Expired manifest must be rejected.
+	expired := signTestManifest(t, priv, kid, "1.5.0", nil, now.Add(-2*time.Hour), now.Add(-time.Minute), []protocol.ReleaseArtifact{art})
+	if _, err := VerifyManifest(expired, TrustedKeys(cfg.ReleasePublicKeys), "1.0.0", "", nil, runtime.GOOS, runtime.GOARCH, cfg.AllowedDownloadHosts, false, now); err == nil {
+		t.Fatalf("expected expired manifest to be rejected")
+	}
+
+	// 2. Unknown signing key_id must be rejected.
+	untrusted := signTestManifest(t, priv, "rel-unknown-key", "1.5.0", nil, now.Add(-time.Minute), now.Add(time.Hour), []protocol.ReleaseArtifact{art})
+	if _, err := VerifyManifest(untrusted, TrustedKeys(cfg.ReleasePublicKeys), "1.0.0", "", nil, runtime.GOOS, runtime.GOARCH, cfg.AllowedDownloadHosts, false, now); err == nil {
+		t.Fatalf("expected untrusted key_id manifest to be rejected")
+	}
+
+	// 3. Boot-loop detection (>2 boot attempts without ConfirmHealthy) rolls back to .prev.
+	backupPath := execPath + ".prev"
+	if err := os.WriteFile(backupPath, []byte("KAVACH-BINARY-V1.0.0"), 0o755); err != nil {
+		t.Fatalf("write backup: %v", err)
+	}
+	if err := os.WriteFile(execPath, payload, 0o755); err != nil {
+		t.Fatalf("write pending binary: %v", err)
+	}
+	deadline := now.Add(10 * time.Minute)
+	if err := SaveUpdateState(cfg.StateDir, UpdateState{
+		PendingVersion:   "1.5.0",
+		PreviousVersion:  "1.0.0",
+		BackupBinaryPath: backupPath,
+		TargetBinaryPath: execPath,
+		HealthDeadline:   &deadline,
+		BootAttempts:     2,
+	}); err != nil {
+		t.Fatalf("save state: %v", err)
+	}
+	bootLoopMgr := NewManager(cfg, "1.5.0", execPath, nil)
+	bootLoopMgr.NowFn = func() time.Time { return now }
+	rolledBack, err := bootLoopMgr.CheckStartupHealth(context.Background())
+	if err != nil || !rolledBack {
+		t.Fatalf("expected boot-loop rollback, got rolledBack=%v err=%v", rolledBack, err)
+	}
+	if got, _ := os.ReadFile(execPath); string(got) != "KAVACH-BINARY-V1.0.0" {
+		t.Fatalf("expected restored v1.0.0 binary after boot loop, got %q", string(got))
+	}
+	if st := bootLoopMgr.StatusForHeartbeat(); st == nil || st.LastErrorCode == nil || *st.LastErrorCode != "boot_loop_detected" {
+		t.Fatalf("expected boot_loop_detected status, got %+v", st)
+	}
+
+	// 4. Health deadline timeout rolls back to .prev.
+	if err := os.WriteFile(backupPath, []byte("KAVACH-BINARY-V1.0.0"), 0o755); err != nil {
+		t.Fatalf("rewrite backup: %v", err)
+	}
+	if err := os.WriteFile(execPath, []byte("KAVACH-BINARY-V1.6.0"), 0o755); err != nil {
+		t.Fatalf("write v1.6.0 binary: %v", err)
+	}
+	expiredDeadline := now.Add(-time.Second)
+	if err := SaveUpdateState(cfg.StateDir, UpdateState{
+		PendingVersion:   "1.6.0",
+		PreviousVersion:  "1.0.0",
+		BackupBinaryPath: backupPath,
+		TargetBinaryPath: execPath,
+		HealthDeadline:   &expiredDeadline,
+		BootAttempts:     0,
+	}); err != nil {
+		t.Fatalf("save timeout state: %v", err)
+	}
+	timeoutMgr := NewManager(cfg, "1.6.0", execPath, nil)
+	timeoutMgr.NowFn = func() time.Time { return now }
+	if !timeoutMgr.IsHealthExpired() {
+		t.Fatalf("expected IsHealthExpired() to return true")
+	}
+	rolledBack, err = timeoutMgr.CheckStartupHealth(context.Background())
+	if err != nil || !rolledBack {
+		t.Fatalf("expected health timeout rollback, got rolledBack=%v err=%v", rolledBack, err)
+	}
+	if got, _ := os.ReadFile(execPath); string(got) != "KAVACH-BINARY-V1.0.0" {
+		t.Fatalf("expected restored v1.0.0 binary after timeout, got %q", string(got))
+	}
+	if st := timeoutMgr.StatusForHeartbeat(); st == nil || st.LastErrorCode == nil || *st.LastErrorCode != "health_check_timeout" {
+		t.Fatalf("expected health_check_timeout status, got %+v", st)
+	}
+}
+

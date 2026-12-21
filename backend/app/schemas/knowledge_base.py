@@ -59,6 +59,17 @@ class KbAdvisorySummaryResponse(BaseModel):
     severity: str
     cvss_score: float | None = None
     cvss_vector: str | None = None
+    cvss_version: str | None = None
+    cvss_source: str | None = None
+    cvss_retrieved_at: datetime | None = None
+    cvss_status: str = "pending"
+    cvss_display: str = "CVSS pending"
+    cvss_mismatch: bool = False
+    cvss_calculated_score: float | None = None
+    cvss_v4_score: float | None = None
+    cvss_v4_vector: str | None = None
+    distro_severity: str | None = None
+    distro_severity_source: str | None = None
     cwe: str | None = None
     epss_score: float | None = None
     epss_percentile: float | None = None

@@ -12,6 +12,11 @@ import type {
 } from '../types/api';
 import { computeAgentCoverageClient, computeReopenMetricsClient } from './findingDomain';
 import {
+  buildRatingTrend90dClient,
+  computeAssetRating,
+  computeScopeRating,
+} from './ratingDomain';
+import {
   computeGroupFindingsBreakdown,
   computeOpenKevSummary,
   computeSourceCoverageAndInfraHealth,
@@ -205,6 +210,49 @@ export function computeDashboardMetricsClient(input: {
     nowIso,
   });
 
+  const openByAsset = new Map<string, FindingListItem[]>();
+  for (const f of openFindings) {
+    const bucket = openByAsset.get(f.asset_id) ?? [];
+    bucket.push(f);
+    openByAsset.set(f.asset_id, bucket);
+  }
+  const scopeRatingSummary = computeScopeRating(
+    activeAssets.map((a) => {
+      const aFindings = openByAsset.get(a.id) ?? [];
+      const r = computeAssetRating(
+        aFindings.map((f) => ({
+          risk_score: Number(f.risk_score),
+          status: f.status,
+          is_kev: f.is_kev,
+          internet_exposed: a.internet_exposed,
+        })),
+        { internetExposed: a.internet_exposed },
+      );
+      return {
+        score: r.score,
+        grade: r.grade,
+        criticality: a.criticality,
+        open_findings_count: r.open_findings_count,
+        kev_count: r.kev_count,
+        internet_exposed_count: r.internet_exposed_count,
+      };
+    }),
+  );
+  const securityRating = {
+    scope_type: input.scopeKey === 'tenant' ? ('tenant' as const) : ('group' as const),
+    scope_id: null,
+    scope_name: input.scopeKey === 'tenant' ? 'Organization' : 'Assigned Groups',
+    ...scopeRatingSummary,
+  };
+  const ratingTrend90d = buildRatingTrend90dClient([], {
+    now,
+    days: trendDays,
+    fallbackScore: scopeRatingSummary.score,
+    fallbackAssetCount: scopeRatingSummary.asset_count,
+    fallbackOpenCount: scopeRatingSummary.open_findings_count,
+    fallbackKevCount: scopeRatingSummary.kev_count,
+  });
+
   const reopenMetrics = computeReopenMetricsClient(input.findings, nowIso);
   const agentCoverage = computeAgentCoverageClient({
     assets: activeAssets,
@@ -260,5 +308,7 @@ export function computeDashboardMetricsClient(input: {
     ...infraHealth,
     reopen_metrics: reopenMetrics,
     agent_coverage: agentCoverage,
+    security_rating: securityRating,
+    rating_trend_90d: ratingTrend90d,
   };
 }

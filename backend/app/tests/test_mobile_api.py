@@ -117,7 +117,7 @@ async def test_web_vs_mobile_login_refresh_and_reuse_detection(
     # Web cookie refresh without Origin / X-Requested-With is rejected by CSRF protection
     csrf_fail = await client.post("/api/v1/auth/refresh")
     assert csrf_fail.status_code == 403
-    assert csrf_fail.json()["error"]["code"] == ErrorCode.FORBIDDEN
+    assert csrf_fail.json()["code"] == ErrorCode.FORBIDDEN
 
     # Mobile login returns refresh_token in JSON body and sets NO refresh cookie
     client.cookies.clear()
@@ -174,7 +174,7 @@ async def test_web_vs_mobile_login_refresh_and_reuse_detection(
         json={"refresh_token": refresh_v1},
     )
     assert replay_resp.status_code == 401
-    assert replay_resp.json()["error"]["code"] == ErrorCode.TOKEN_REUSE_DETECTED
+    assert replay_resp.json()["code"] == ErrorCode.TOKEN_REUSE_DETECTED
 
     # Even the newer rotated token refresh_v2 is now revoked
     after_replay = await client.post(
@@ -242,7 +242,7 @@ async def test_oidc_pkce_unconfigured_returns_503(client: AsyncClient) -> None:
         },
     )
     assert resp.status_code == 503
-    assert resp.json()["error"]["code"] == ErrorCode.OIDC_NOT_CONFIGURED
+    assert resp.json()["code"] == ErrorCode.OIDC_NOT_CONFIGURED
 
 
 @pytest.mark.anyio
@@ -281,7 +281,7 @@ async def test_oidc_pkce_s256_happy_path_and_validation_failures(
         },
     )
     assert bad_redirect.status_code == 400
-    assert bad_redirect.json()["error"]["code"] == ErrorCode.OIDC_REDIRECT_URI_INVALID
+    assert bad_redirect.json()["code"] == ErrorCode.OIDC_REDIRECT_URI_INVALID
 
     # Start PKCE flow
     start_resp = await client.post(
@@ -314,7 +314,7 @@ async def test_oidc_pkce_s256_happy_path_and_validation_failures(
         },
     )
     assert bad_verifier.status_code == 400
-    assert bad_verifier.json()["error"]["code"] == ErrorCode.OIDC_PKCE_INVALID
+    assert bad_verifier.json()["code"] == ErrorCode.OIDC_PKCE_INVALID
     assert len(exchanger.calls) == 0
 
     # Tampered state is rejected
@@ -328,7 +328,7 @@ async def test_oidc_pkce_s256_happy_path_and_validation_failures(
         },
     )
     assert bad_state.status_code == 401
-    assert bad_state.json()["error"]["code"] == ErrorCode.OIDC_PKCE_INVALID
+    assert bad_state.json()["code"] == ErrorCode.OIDC_PKCE_INVALID
 
     # Valid PKCE exchange issues Kavach access + mobile refresh token + device session
     exchange_resp = await client.post(
@@ -663,7 +663,7 @@ async def test_assets_cursor_pagination_etag_and_invalid_cursor(
         headers=headers,
     )
     assert bad_cursor.status_code == 400
-    assert bad_cursor.json()["error"]["code"] == ErrorCode.INVALID_CURSOR
+    assert bad_cursor.json()["code"] == ErrorCode.INVALID_CURSOR
 
 
 def test_openapi_spec_is_deterministic_and_sdk_ready(app: FastAPI) -> None:

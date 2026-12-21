@@ -135,6 +135,11 @@ from app.models.remediation import (
     TenantNotificationChannel,
     TenantSlaPolicy,
 )
+from app.models.rating import (
+    AssetRating,
+    RatingSnapshot,
+    TenantRatingConfig,
+)
 from app.models.reporting import (
     ReportExport,
     ReportFormat,
@@ -172,6 +177,7 @@ __all__ = [
     "AssetMatchCandidateStatus",
     "AssetMergeEvent",
     "AssetPackage",
+    "AssetRating",
     "AssetType",
     "AuditLog",
     "Base",
@@ -242,6 +248,7 @@ __all__ = [
     "PushPlatform",
     "PushProvider",
     "PushToken",
+    "RatingSnapshot",
     "RefreshToken",
     "ReportExport",
     "ReportFormat",
@@ -267,6 +274,7 @@ __all__ = [
     "TenantInvite",
     "TenantKbConfig",
     "TenantNotificationChannel",
+    "TenantRatingConfig",
     "TenantRetentionPolicy",
     "TenantRiskScoringConfig",
     "TenantScanControl",

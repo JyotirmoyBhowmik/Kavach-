@@ -1,3 +1,5 @@
+import type { RatingGrade, RatingTrendPoint, ScopeRatingItem } from './ratings';
+
 export interface SeverityCountItem {
   severity: string;
   count: number;
@@ -50,6 +52,8 @@ export interface RiskyAssetItem {
   max_risk_score: number;
   avg_risk_score: number;
   aggregate_risk_score: number;
+  rating_score?: number | null;
+  rating_grade?: RatingGrade | null;
 }
 
 export interface TrendPoint {
@@ -97,6 +101,8 @@ export interface GroupFindingsItem {
   overdue_count: number;
   kev_count: number;
   avg_risk_score: number;
+  rating_score?: number | null;
+  rating_grade?: RatingGrade | null;
 }
 
 export interface SourceCoverageItem {
@@ -185,6 +191,8 @@ export interface DashboardMetricsResponse {
   connector_health: ConnectorHealthResponse;
   reopen_metrics: ReopenRateResponse;
   agent_coverage: AgentCoverageResponse;
+  security_rating?: ScopeRatingItem | null;
+  rating_trend_90d?: RatingTrendPoint[];
 }
 
 export type ReportFormat = 'csv' | 'pdf';

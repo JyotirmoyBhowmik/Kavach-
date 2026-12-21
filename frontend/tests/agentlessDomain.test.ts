@@ -91,6 +91,27 @@ test('reserved/IMDS and unattested public IP checks reject unsafe ranges', () =>
     endUtcHhmm: '05:00',
   });
   assert.match(imdsErr ?? '', /blocked range/i);
+
+  const publicErr = validateScopeCreateDraft({
+    name: 'Public Unattested',
+    ownerGroupId: 'g-1',
+    cidrsText: '198.51.100.0/24',
+    hostnamesText: '',
+    containerImagesText: '',
+    filesystemPathsText: '',
+    allowlistCidrsText: '',
+    denylistCidrsText: '',
+    allowPublicTargets: false,
+    publicOwnershipAttestation: '',
+    allowedEngines: ['nmap'],
+    allowIntrusiveNuclei: false,
+    maxRateLimitRps: 20,
+    maxConcurrency: 4,
+    alwaysOpen: true,
+    startUtcHhmm: '01:00',
+    endUtcHhmm: '05:00',
+  });
+  assert.match(publicErr ?? '', /Public IP range/i);
 });
 
 test('validateJobTriggerDraft enforces kill switch, approval, non-intrusive default, and denylist', () => {
@@ -130,6 +151,22 @@ test('validateJobTriggerDraft enforces kill switch, approval, non-intrusive defa
       BASE_CONTROLS,
     ) ?? '',
     /Intrusive Nuclei categories are disabled/i,
+  );
+  assert.match(
+    validateJobTriggerDraft(
+      {
+        scopeId: 'sc-1',
+        collectorId: 'col-1',
+        engine: 'nmap',
+        targetsText: '10.20.99.0/24',
+        allowIntrusive: false,
+        rateLimitRps: 10,
+        concurrency: 2,
+      },
+      APPROVED_SCOPE,
+      BASE_CONTROLS,
+    ) ?? '',
+    /deny-listed/i,
   );
   assert.equal(formatScanWindowSummary(APPROVED_SCOPE.scan_window), '01:00–05:00 UTC');
   assert.ok(ENGINE_LICENSE_CATALOG.some((e) => e.license.includes('NPSL')));

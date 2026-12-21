@@ -246,7 +246,7 @@ async def test_csv_import_rejects_missing_required_headers(
         files={"file": ("bad.csv", b"name,hostname\nweb-01,web.acme.sec\n", "text/csv")},
     )
     assert resp.status_code == 422
-    assert resp.json()["error"]["code"] == "MISSING_CSV_HEADERS"
+    assert resp.json()["code"] == "MISSING_CSV_HEADERS"
 
 
 @pytest.mark.asyncio
@@ -381,7 +381,7 @@ async def test_assets_team_and_org_idor_prevention(
         headers=auth_headers_for(admin_a, test_settings),
     )
     assert admin_foreign.status_code == 404
-    assert admin_foreign.json()["error"]["code"] == "NOT_FOUND"
+    assert admin_foreign.json()["code"] == "NOT_FOUND"
 
 
 @pytest.mark.asyncio
@@ -410,4 +410,4 @@ async def test_assets_validation_and_unauthenticated_errors(
         },
     )
     assert bad_payload.status_code == 422
-    assert bad_payload.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert bad_payload.json()["code"] == "VALIDATION_ERROR"

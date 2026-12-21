@@ -127,12 +127,16 @@ def parse_debian_tracker_payload(
         title_base = desc.splitlines()[0].strip() if desc else cve_id
         title = title_base[:297] + "..." if len(title_base) > 300 else (title_base or cve_id)
         sev = bucket["severity"]
-        # Track highest urgency seen across packages
+        raw_urgency: str | None = None
+        # Track highest urgency seen across packages separately from CVSS.
         for rng_raw in bucket["raw"].values():
             urg = str(rng_raw.get("urgency") or "").split("*", 1)[0].strip().lower()
             cand = _URGENCY_TO_SEVERITY.get(urg, "info")
             if rank.get(cand, 0) > rank.get(sev, 0):
                 sev = cand
+                raw_urgency = urg or raw_urgency
+            elif raw_urgency is None and urg:
+                raw_urgency = urg
 
         ref_url = f"https://security-tracker.debian.org/tracker/{cve_id}"
         batch.advisories.append(
@@ -142,6 +146,10 @@ def parse_debian_tracker_payload(
                 title=title,
                 summary=desc,
                 severity=sev,
+                cvss_score=None,
+                cvss_status="pending",
+                distro_severity=raw_urgency[:32] if raw_urgency else None,
+                distro_severity_source="debian_urgency" if raw_urgency else None,
                 aliases=(cve_id,),
                 cve_ids=(cve_id,),
                 references=tuple(sanitize_http_urls([ref_url])),
@@ -154,6 +162,7 @@ def parse_debian_tracker_payload(
                     source_license="Debian-Security-Tracker-Open-Data",
                     payload_sha256=sha256_canonical_json(bucket["raw"]),
                     fetched_at=ts,
+                    raw_metadata={"debian_urgency": raw_urgency or ""},
                 ),
             )
         )

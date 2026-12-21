@@ -70,8 +70,31 @@ jobs:
         run: black --check .
       - name: Run Mypy strict typecheck
         run: mypy app
-      - name: Run FastAPI app.main import smoke test
-        run: python -c "from app.main import app; assert len(app.routes) > 0; print('Smoke import OK:', app.title)"
+      - name: Run FastAPI app.main and full app/ walk_packages import gate
+        run: |
+          python -c "from app.main import app; assert len(app.routes) > 0; print('Smoke import OK:', app.title)"
+          python - <<'PY'
+          import importlib, pkgutil, sys, app
+          failures = []
+          for mod in pkgutil.walk_packages(app.__path__, prefix="app."):
+              if mod.name == "app.tests" or mod.name.startswith("app.tests."):
+                  continue
+              try:
+                  importlib.import_module(mod.name)
+              except Exception as exc:
+                  failures.append((mod.name, repr(exc)))
+          if failures:
+              for name, err in failures:
+                  print(f"IMPORT_FAIL {name}: {err}", file=sys.stderr)
+              sys.exit(1)
+          print("walk_packages import OK")
+          PY
+      - name: Verify single Alembic head
+        run: |
+          HEADS=$(alembic heads)
+          echo "$HEADS"
+          COUNT=$(echo "$HEADS" | grep -c "(head)" || true)
+          test "$COUNT" -eq 1 || (echo "ERROR: Expected exactly 1 alembic head, found $COUNT" >&2 && exit 1)
       - name: Alembic upgrade head from empty DB + downgrade/upgrade cycle
         run: |
           alembic upgrade head
@@ -79,10 +102,24 @@ jobs:
           alembic upgrade head
           alembic downgrade base
           alembic upgrade head
+      - name: Enable LOGIN on kavach_app and run RLS integration test
+        env:
+          KAVACH_APP_DATABASE_URL: postgresql+asyncpg://kavach_app:kavach_app_ci_password@127.0.0.1:5432/kavach_ci
+        run: |
+          python - <<'PY'
+          import asyncio, os, asyncpg
+          async def main():
+              dsn = os.environ["MIGRATION_DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://")
+              conn = await asyncpg.connect(dsn)
+              await conn.execute("ALTER ROLE kavach_app WITH LOGIN PASSWORD 'kavach_app_ci_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
+              await conn.close()
+          asyncio.run(main())
+          PY
+          pytest -m pg -v
       - name: Run known-answer vulnerability matching suite (>=50 fixtures)
         run: pytest -v app/tests/test_vulnerability_matching_comparators.py app/tests/test_known_answer_matching.py
       - name: Run Pytest suite against PostgreSQL service container
-        run: pytest -q
+        run: pytest -m "not pg" -q
 
   frontend-quality:
     name: Frontend (Typecheck, ESLint, Vitest, Build & Bundle Guard)
@@ -167,6 +204,38 @@ jobs:
         if: always()
         run: docker compose down -v
 
+  e2e-full-product:
+    name: E2E (Full Product — Go Agent + Offline KB + Exports)
+    runs-on: ubuntu-latest
+    needs: [backend-quality, frontend-quality]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build Debian 12 Go agent fixture container
+        run: docker build -t kavach-e2e-agent-deb12:local -f scripts/e2e/agent-debian12/Dockerfile .
+      - name: Start Kavach stack via Docker Compose
+        env:
+          VITE_API_BASE_URL: http://127.0.0.1:8000
+          CORS_ORIGINS: http://127.0.0.1:5173,http://localhost:5173
+          FRONTEND_URL: http://127.0.0.1:5173
+          REFRESH_COOKIE_SECURE: "false"
+          JOBS_MODE: inline
+        run: docker compose up -d --build --wait postgres redis migrate api
+      - name: Run 8-stage full-product E2E suite (no fakes, offline KB fixtures)
+        env:
+          E2E_API_BASE_URL: http://127.0.0.1:8000
+          KAVACH_E2E_AGENT_IMAGE: kavach-e2e-agent-deb12:local
+          KAVACH_E2E_SKIP_AGENT_BUILD: "1"
+        run: python3 scripts/e2e_full_product.py
+      - name: Collect Docker Compose logs on failure
+        if: failure()
+        run: docker compose logs --tail=200
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose down -v
+
   security-scans:
     name: Security (pip-audit, npm audit, Trivy & Gitleaks)
     runs-on: ubuntu-latest
@@ -235,11 +304,177 @@ jobs:
           sarif_file: trivy-backend-image.sarif
           category: trivy-backend-image
 
+  agent-quality:
+    name: Agent (Vet, Lint, Race Test, Cross-Compile & Resource Profile)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: Run go vet (linux & windows)
+        run: |
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=linux GOARCH=arm64 go vet ./...
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: v1.64.8
+          working-directory: agent
+      - name: Run Go unit tests with race detector
+        run: go test -race -v ./...
+      - name: Measure one inventory cycle resource profile
+        run: go test -v -run TestInventoryCycleResourceProfile ./internal/daemon
+      - name: Cross-compile static binaries (linux/amd64, linux/arm64, windows/amd64)
+        run: |
+          mkdir -p bin
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/kavach-agent-linux-amd64 ./cmd/kavach-agent
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o bin/kavach-agent-linux-arm64 ./cmd/kavach-agent
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/kavach-agent-windows-amd64.exe ./cmd/kavach-agent
+          ls -lh bin/
+      - name: Lint Linux install & packaging scripts with shellcheck
+        working-directory: .
+        run: |
+          shellcheck -s sh agent/scripts/install.sh agent/packaging/scripts/postinstall.sh agent/packaging/scripts/preremove.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kavach-agent-binaries
+          path: agent/bin/*
+          retention-days: 7
+
+  agent-install-matrix:
+    name: Agent Install Matrix (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    needs: [agent-quality]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:12
+            pkg_mgr: apt
+            method: deb
+          - image: ubuntu:24.04
+            pkg_mgr: apt
+            method: deb
+          - image: rockylinux:9
+            pkg_mgr: dnf
+            method: rpm
+          - image: alpine:3.20
+            pkg_mgr: apk
+            method: tarball
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kavach-agent-binaries
+          path: agent/bin
+      - name: Verify install.sh --dry-run, postinstall, uninstall, and re-enroll in clean container
+        run: |
+          chmod +x agent/bin/kavach-agent-linux-amd64
+          docker run --rm -v "${PWD}:/src:ro" "${{ matrix.image }}" sh -eu -c '
+            if command -v apt-get >/dev/null 2>&1; then
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null
+            elif command -v dnf >/dev/null 2>&1; then
+              dnf install -y -q curl-minimal ca-certificates >/dev/null || dnf install -y -q curl ca-certificates >/dev/null
+            elif command -v apk >/dev/null 2>&1; then
+              apk add --no-cache ca-certificates >/dev/null
+            fi
+            DRY_OUT=$(sh /src/agent/scripts/install.sh --dry-run --version 1.0.0 --method "${{ matrix.method }}" --server-url "https://api.kavach.example.com" --enrollment-token "kvt_secret_should_be_redacted")
+            echo "$DRY_OUT"
+            echo "$DRY_OUT" | grep -q "kavach-agent_1.0.0_linux_amd64"
+            echo "$DRY_OUT" | grep -q "<redacted>"
+            if echo "$DRY_OUT" | grep -q "kvt_secret_should_be_redacted"; then
+              echo "ERROR: enrollment token leaked in --dry-run output!" >&2
+              exit 1
+            fi
+            sh /src/agent/packaging/scripts/postinstall.sh
+            mkdir -p /usr/local/lib/kavach-agent /etc/kavach-agent
+            cp /src/agent/bin/kavach-agent-linux-amd64 /usr/local/lib/kavach-agent/kavach-agent
+            sh /src/agent/packaging/scripts/postinstall.sh
+            /usr/local/bin/kavach-agent --version
+            /usr/local/bin/kavach-agent --dry-run >/tmp/agent-dry-run.json
+            test -s /tmp/agent-dry-run.json
+            printf "kvt_initial_token\n" > /etc/kavach-agent/enrollment.token
+            chmod 0600 /etc/kavach-agent/enrollment.token
+            chown kavach-agent:kavach-agent /etc/kavach-agent/enrollment.token
+            /usr/local/bin/kavach-agent --uninstall-cleanup --config /etc/kavach-agent/agent.conf --purge-state
+            test ! -f /etc/kavach-agent/enrollment.token
+            sh /src/agent/packaging/scripts/preremove.sh remove
+            test ! -e /usr/local/bin/kavach-agent
+            # Re-enroll smoke check after uninstall
+            sh /src/agent/packaging/scripts/postinstall.sh
+            /usr/local/bin/kavach-agent --provision --config /etc/kavach-agent/agent.conf --server-url "https://api.kavach.example.com" --enrollment-token "kvt_reenroll_token"
+            test -f /etc/kavach-agent/agent.conf
+            test -f /etc/kavach-agent/enrollment.token
+          '
+
+  agent-integration:
+    name: Agent Docker Integration (vs real API)
+    runs-on: ubuntu-latest
+    needs: [backend-quality, agent-quality]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: Start Kavach stack via Docker Compose
+        env:
+          VITE_API_BASE_URL: http://127.0.0.1:8000
+          CORS_ORIGINS: http://127.0.0.1:5173,http://localhost:5173
+          FRONTEND_URL: http://127.0.0.1:5173
+          REFRESH_COOKIE_SECURE: "false"
+          JOBS_MODE: inline
+        run: docker compose up -d --build --wait postgres redis migrate api
+      - name: Seed E2E tenant and MFA admin user
+        run: docker compose exec -T api python scripts/seed_e2e.py
+      - name: Run Go agent integration test against real API
+        working-directory: agent
+        env:
+          KAVACH_INTEGRATION_API_URL: http://127.0.0.1:8000
+        run: go test -tags=integration -v ./tests/integration/...
+      - name: Collect Docker Compose logs on failure
+        if: failure()
+        run: docker compose logs --tail=200
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose down -v
+
+  agent-windows-msi:
+    name: Agent Windows MSI Build (WiX v4)
+    runs-on: windows-latest
+    needs: [agent-quality]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: Install WiX Toolset v4
+        shell: pwsh
+        run: dotnet tool install --global wix --version 4.*
+      - name: Build Windows MSI (amd64)
+        shell: pwsh
+        run: |
+          cd agent/packaging/windows
+          .\build-msi.ps1 -Version "0.0.0" -Arch amd64 -OutDir "..\..\dist-win-ci"
+          Get-Item "..\..\dist-win-ci\*.msi"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kavach-agent-msi-ci
+          path: agent/dist-win-ci/*.msi
+          retention-days: 7
+
   deploy-preview:
     name: Deploy Vercel Preview (Isolated Neon PR Branch)
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    needs: [backend-quality, frontend-quality, e2e-docker-compose, security-scans]
+    needs: [backend-quality, frontend-quality, agent-quality, agent-install-matrix, agent-integration, e2e-docker-compose, e2e-full-product, security-scans]
     environment:
       name: preview
       url: ${{ steps.vercel_frontend.outputs.preview_url }}
@@ -311,7 +546,7 @@ jobs:
     name: Deploy Production to Vercel (Neon Main Branch)
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [backend-quality, frontend-quality, e2e-docker-compose, security-scans]
+    needs: [backend-quality, frontend-quality, agent-quality, agent-install-matrix, agent-integration, e2e-docker-compose, e2e-full-product, security-scans]
     environment:
       name: production
       url: ${{ vars.PRODUCTION_FRONTEND_URL }}

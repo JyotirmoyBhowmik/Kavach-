@@ -77,7 +77,9 @@ test('CI/CD workflow runs lint, test, Postgres migrations, Vitest, Playwright co
     resolve(REPO_ROOT, '.github/workflows/preview-branch-cleanup.yml'),
     'utf8',
   );
-  assert.ok(cleanup.includes('neondatabase/delete-branch-action'));
+  assert.ok(cleanup.includes('https://console.neon.tech/api/v2/projects/'));
+  assert.ok(cleanup.includes('DELETE'));
+  assert.ok(cleanup.includes('MAX_PREVIEW_BRANCHES'));
 });
 
 test('Nightly encrypted backup workflow and restore script pass shell syntax check and verify RLS', async () => {

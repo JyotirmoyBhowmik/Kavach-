@@ -29,6 +29,7 @@ def test_app_main_import_smoke() -> None:
     assert fresh.title == app.title
 
 
+@pytest.mark.pg
 @pytest.mark.skipif(
     not RUN_PG_TESTS,
     reason="Set RUN_PG_TESTS=1 with DATABASE_URL pointing at PostgreSQL to run DB smoke checks.",
@@ -36,6 +37,16 @@ def test_app_main_import_smoke() -> None:
 @pytest.mark.asyncio
 async def test_postgresql_migrations_rls_and_roundtrip() -> None:
     """Verify Alembic head schema, transaction-local RLS GUCs, and real Postgres persistence."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    alembic_cfg = Config(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "alembic.ini")
+    )
+    expected_heads = set(ScriptDirectory.from_config(alembic_cfg).get_heads())
+    assert len(expected_heads) == 1, f"Expected 1 Alembic head, found {expected_heads}"
+    expected_head = next(iter(expected_heads))
+
     settings = Settings()
     engine = build_async_engine(settings)
     tenant_id = uuid4()
@@ -47,7 +58,7 @@ async def test_postgresql_migrations_rls_and_roundtrip() -> None:
         async with engine.begin() as conn:
             version_row = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one()
             assert isinstance(version_row, str)
-            assert version_row.startswith("0022")
+            assert version_row == expected_head
 
         session_factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
         async with session_factory() as session:

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'vitest';
 
-import { createKavachApiClient } from '../src/lib/apiClient.ts';
+import { createKavachApiClient } from '../src/api/client.ts';
 import {
   getNavRoutesForRole,
   isRoleAllowedOnRoute,

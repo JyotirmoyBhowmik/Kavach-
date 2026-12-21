@@ -326,7 +326,7 @@ async def test_refresh_rotates_cookie_every_use_and_revokes_family_on_reuse() ->
             cookies={settings.refresh_cookie_name: token_1},
         )
         assert replay.status_code == 401
-        assert replay.json()["error"]["code"] == "TOKEN_REUSE_DETECTED"
+        assert replay.json()["code"] == "TOKEN_REUSE_DETECTED"
 
         # Because the entire family was revoked on replay, token_2 must now fail as well
         after_reuse = await client.post(

@@ -209,7 +209,7 @@ async def test_cross_organization_idor_blocked_even_for_admin(
         json={"role": "tenant_admin"},
     )
     assert resp.status_code == 404
-    assert resp.json()["error"]["code"] == "NOT_FOUND"
+    assert resp.json()["code"] == "NOT_FOUND"
     assert foreign_user.role_name == Role.REMEDIATOR.value
 
 
@@ -233,7 +233,7 @@ async def test_create_user_validation_rejects_weak_password(
         },
     )
     assert resp.status_code == 422
-    assert resp.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert resp.json()["code"] == "VALIDATION_ERROR"
 
 
 @pytest.mark.asyncio
@@ -246,4 +246,4 @@ async def test_unauthenticated_requests_return_401(client: AsyncClient) -> None:
     ):
         resp = await client.request(method, path)
         assert resp.status_code == 401
-        assert resp.json()["error"]["code"] == "AUTHENTICATION_REQUIRED"
+        assert resp.json()["code"] == "AUTHENTICATION_REQUIRED"

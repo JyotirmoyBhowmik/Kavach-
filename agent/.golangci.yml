@@ -1,0 +1,25 @@
+linters:
+  disable-all: true
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+
+linters-settings:
+  govet:
+    enable-all: false
+  errcheck:
+    check-blank: false
+
+issues:
+  max-issues-per-linter: 50
+  max-same-issues: 10
+  exclude-rules:
+    - path: _test\.go
+      linters:
+        - errcheck
+    - path: internal/collectors/windows_live_windows\.go
+      linters:
+        - errcheck

@@ -190,7 +190,7 @@ async def test_account_lockout_after_repeated_failed_logins(
         json={"email": user.email, "password": "WrongPass!Final"},
     )
     assert locked_resp.status_code == 423
-    assert locked_resp.json()["error"]["code"] == "ACCOUNT_LOCKED"
+    assert locked_resp.json()["code"] == "ACCOUNT_LOCKED"
     assert "retry-after" in locked_resp.headers
 
     # Even the correct password is blocked while locked
@@ -230,7 +230,7 @@ async def test_auth_endpoint_rate_limiting_returns_429(
         assert r1.status_code == 401
         assert r2.status_code == 401
         assert r3.status_code == 429
-        assert r3.json()["error"]["code"] == "RATE_LIMIT_EXCEEDED"
+        assert r3.json()["code"] == "RATE_LIMIT_EXCEEDED"
         assert "retry-after" in r3.headers
     finally:
         test_settings.auth_rate_limit_requests = original_limit

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 from datetime import UTC, datetime
@@ -449,6 +450,16 @@ class MatchingService:
                     severity=adv.severity,
                     cvss_score=adv.cvss_score,
                     cvss_vector=adv.cvss_vector,
+                    cvss_version=getattr(adv, "cvss_version", None),
+                    cvss_source=getattr(adv, "cvss_source", None),
+                    cvss_retrieved_at=getattr(adv, "cvss_retrieved_at", None),
+                    cvss_status=str(getattr(adv, "cvss_status", "pending") or "pending"),
+                    cvss_mismatch=bool(getattr(adv, "cvss_mismatch", False)),
+                    cvss_calculated_score=getattr(adv, "cvss_calculated_score", None),
+                    cvss_v4_score=getattr(adv, "cvss_v4_score", None),
+                    cvss_v4_vector=getattr(adv, "cvss_v4_vector", None),
+                    distro_severity=getattr(adv, "distro_severity", None),
+                    distro_severity_source=getattr(adv, "distro_severity_source", None),
                     cwe=adv.cwe,
                     epss_score=adv.epss_score,
                     epss_percentile=adv.epss_percentile,
@@ -512,6 +523,16 @@ class MatchingService:
                 severity=decision.severity,
                 cvss_score=decision.cvss_score,
                 cvss_vector=decision.cvss_vector,
+                cvss_version=decision.cvss_version,
+                cvss_source=decision.cvss_source,
+                cvss_retrieved_at=decision.cvss_retrieved_at,
+                cvss_status=decision.cvss_status,
+                cvss_mismatch=decision.cvss_mismatch,
+                cvss_calculated_score=decision.cvss_calculated_score,
+                cvss_v4_score=decision.cvss_v4_score,
+                cvss_v4_vector=decision.cvss_v4_vector,
+                distro_severity=decision.distro_severity,
+                distro_severity_source=decision.distro_severity_source,
                 cwe=decision.cwe,
                 epss_score=decision.epss_score,
                 epss_percentile=decision.epss_percentile,
@@ -712,6 +733,7 @@ class MatchingService:
             risk_res = compute_finding_risk_score(
                 RiskScoreInputs(
                     cvss_score=vuln.cvss_score,
+                    cvss_status=getattr(vuln, "cvss_status", None),
                     epss_score=vuln.epss_score,
                     epss_percentile=vuln.epss_percentile,
                     is_kev=bool(vuln.is_kev),
@@ -758,12 +780,16 @@ class MatchingService:
                 source="kavach_matcher",
                 source_finding_id=f"{decision.advisory_id}:{asset.id}",
                 state=desired_source_state,
-                severity=decision.severity,
-                scanner_status=decision.match_evidence.get("status_from_source"),
+                source_severity=decision.severity,
                 source_score=decision.cvss_score,
-                first_seen_at=now,
-                last_seen_at=now,
+                first_seen=now,
+                last_seen=now,
                 verified_fix_at=now if desired_source_state == FindingSourceState.FIXED.value else None,
+                payload_sha256=hashlib.sha256(
+                    f"{decision.advisory_id}:{asset.id}:{decision.location}:{decision.formatted_evidence}".encode(
+                        "utf-8"
+                    )
+                ).hexdigest(),
             )
             await self._repo.save_finding_source(src)
             return "suppressed" if decision.suppressed_by_vex else "created"

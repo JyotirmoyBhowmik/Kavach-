@@ -220,11 +220,11 @@ async def test_tenant_a_cannot_read_write_or_enumerate_tenant_b_via_every_endpoi
     for method, foreign_path, ghost_path, body in cross_tenant_probes:
         foreign_resp = await client.request(method, foreign_path, headers=headers_admin_a, json=body)
         assert foreign_resp.status_code == 404, f"Expected 404 on {method} {foreign_path}, got {foreign_resp.status_code}"
-        assert foreign_resp.json()["error"]["code"] == "NOT_FOUND"
+        assert foreign_resp.json()["code"] == "NOT_FOUND"
         if foreign_path != ghost_path:
             ghost_resp = await client.request(method, ghost_path, headers=headers_admin_a, json=body)
             assert ghost_resp.status_code == foreign_resp.status_code
-            assert ghost_resp.json()["error"]["code"] == foreign_resp.json()["error"]["code"]
+            assert ghost_resp.json()["code"] == foreign_resp.json()["code"]
 
     # Creating resources referencing Tenant B domain or group IDs must return 404 (not link across tenants)
     create_group_in_b = await client.post(
@@ -453,7 +453,7 @@ async def test_client_supplied_tenant_id_headers_and_body_fields_rejected_or_ign
     ):
         bad_resp = await client.post(path, headers=forged_headers, json=payload)
         assert bad_resp.status_code == 422, f"Expected 422 on {path}, got {bad_resp.status_code}"
-        assert bad_resp.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert bad_resp.json()["code"] == "VALIDATION_ERROR"
 
 
 # ---------------------------------------------------------------------------
@@ -699,7 +699,7 @@ async def test_tenant_scoped_rate_limiting_isolates_noisy_neighbor(
         # Third request in Tenant A hits Tenant A's rate limit
         blocked_a = await client.get("/api/v1/assets", headers=headers_a)
         assert blocked_a.status_code == 429
-        assert blocked_a.json()["error"]["code"] == "RATE_LIMIT_EXCEEDED"
+        assert blocked_a.json()["code"] == "RATE_LIMIT_EXCEEDED"
 
         # Tenant B on the SAME client IP & endpoint is completely unaffected
         ok_b = await client.get("/api/v1/assets", headers=headers_b)

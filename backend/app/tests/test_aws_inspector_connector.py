@@ -566,7 +566,7 @@ async def test_api_rejects_long_lived_iam_keys_and_handles_signed_eventbridge_we
         },
     )
     assert bad_key_resp.status_code == 400
-    assert "Long-lived AWS IAM user keys are forbidden" in bad_key_resp.json()["error"]["message"]
+    assert "Long-lived AWS IAM user keys are forbidden" in bad_key_resp.json()["detail"]
 
     # 2. Create valid AWS Inspector2 connector with ExternalId + EventBridge webhook_secret
     webhook_secret = "whsec_kavach_inspector2_super_secret_0123456789"

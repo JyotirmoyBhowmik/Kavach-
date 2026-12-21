@@ -307,6 +307,11 @@ export interface FindingListItem {
   is_kev: boolean;
   epss_score: number | null;
   cvss_score: number | null;
+  cvss_source?: string | null;
+  cvss_status?: string;
+  cvss_display?: string;
+  distro_severity?: string | null;
+  distro_severity_source?: string | null;
   match_confidence: MatchConfidence | null;
   vex_suppression_id: string | null;
   comments_count: number;
@@ -328,6 +333,13 @@ export interface FindingListResponse {
 export interface FindingDetail extends FindingListItem {
   vulnerability_description: string | null;
   cvss_vector: string | null;
+  cvss_version?: string | null;
+  cvss_retrieved_at?: string | null;
+  cvss_mismatch?: boolean;
+  cvss_calculated_score?: number | null;
+  cvss_v4_score?: number | null;
+  cvss_v4_vector?: string | null;
+  cvss_breakdown?: Array<{ metric: string; label: string; code: string; value: string }>;
   cwe: string | null;
   references: string[];
   kev_due_date: string | null;

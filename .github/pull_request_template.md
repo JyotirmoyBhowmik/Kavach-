@@ -28,7 +28,7 @@
 - [ ] `cd backend && mypy app` passes (`strict = true`)
 - [ ] `python -c "from app.main import app; assert app.routes"` import smoke test passes
 - [ ] Alembic `upgrade head` from empty PostgreSQL DB + `downgrade` / `upgrade` cycle passes
-- [ ] `cd backend && RUN_PG_TESTS=1 pytest -q` passes against real PostgreSQL (with `tenant_id` + RLS verified where applicable)
+- [ ] `cd backend && RUN_PG_TESTS=1 pytest -m pg -v && pytest -m "not pg" -q` passes against real PostgreSQL (with `tenant_id` + RLS verified where applicable)
 - [ ] OpenAPI schema / API docs updated if endpoints changed (`backend/scripts/export_openapi.py`, `docs/api/API-REFERENCE.md`)
 
 ### Frontend Verification
@@ -36,7 +36,7 @@
 - [ ] `cd frontend && npm run lint` passes
 - [ ] `cd frontend && npm run format:check` passes
 - [ ] `cd frontend && npm test` (Vitest) passes
-- [ ] `cd frontend && npm run build && npm run test:bundle` passes (zero `acme.sec` / `demoFixtures` / `fixtures` in `dist/`)
+- [ ] `cd frontend && npm run build && npm run test:bundle` passes (zero `acme.sec` / `demoFixtures` / `fixtures` / fake connector UI in `dist/`)
 
 ### End-to-End & Security Verification
 - [ ] Playwright E2E passes against live `docker compose` stack (`backend` + `postgres` + `redis` + `frontend`)

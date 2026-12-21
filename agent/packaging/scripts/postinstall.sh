@@ -1,7 +1,25 @@
 #!/bin/sh
 set -eu
 
-if ! getent group kavach-agent >/dev/null 2>&1; then
+has_group() {
+  if command -v getent >/dev/null 2>&1; then
+    getent group "$1" >/dev/null 2>&1
+  else
+    grep -q "^${1}:" /etc/group
+  fi
+}
+
+has_user() {
+  if command -v id >/dev/null 2>&1; then
+    id "$1" >/dev/null 2>&1
+  elif command -v getent >/dev/null 2>&1; then
+    getent passwd "$1" >/dev/null 2>&1
+  else
+    grep -q "^${1}:" /etc/passwd
+  fi
+}
+
+if ! has_group kavach-agent; then
   if command -v groupadd >/dev/null 2>&1; then
     groupadd --system kavach-agent
   elif command -v addgroup >/dev/null 2>&1; then
@@ -9,7 +27,7 @@ if ! getent group kavach-agent >/dev/null 2>&1; then
   fi
 fi
 
-if ! id kavach-agent >/dev/null 2>&1; then
+if ! has_user kavach-agent; then
   if command -v useradd >/dev/null 2>&1; then
     useradd --system --gid kavach-agent --home-dir /var/lib/kavach-agent --shell /usr/sbin/nologin --comment "Kavach Read-Only Endpoint Agent" kavach-agent 2>/dev/null || \
     useradd --system --gid kavach-agent --home-dir /var/lib/kavach-agent --shell /sbin/nologin kavach-agent

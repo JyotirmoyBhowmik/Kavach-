@@ -1,0 +1,22 @@
+{
+  "openssl": {
+    "CVE-2024-0727": {
+      "description": "Processing a maliciously formatted PKCS12 file may lead OpenSSL to crash leading to a potential Denial of Service attack (offline E2E fixture).",
+      "releases": {
+        "bookworm": {
+          "status": "resolved",
+          "fixed_version": "3.0.11-1~deb12u2",
+          "urgency": "medium",
+          "repositories": {
+            "bookworm": "3.0.11-1~deb12u2"
+          }
+        },
+        "bullseye": {
+          "status": "resolved",
+          "fixed_version": "1.1.1w-0+deb11u1",
+          "urgency": "medium"
+        }
+      }
+    }
+  }
+}

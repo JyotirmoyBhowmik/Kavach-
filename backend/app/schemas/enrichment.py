@@ -20,7 +20,17 @@ class RiskFactorBreakdownResponse(BaseModel):
     effective_weight_pct: float
     contribution: float
     available: bool
+    excluded: bool = False
     explanation: str
+
+
+class CvssMetricBreakdownItem(BaseModel):
+    """Single parsed metric from a CVSS v3.x or v4.0 vector string."""
+
+    metric: str
+    label: str
+    code: str
+    value: str
 
 
 class VendorScoreBadge(BaseModel):
@@ -129,6 +139,17 @@ class VulnerabilityCatalogItemResponse(BaseModel):
     severity: Severity
     cvss_score: float | None = None
     cvss_vector: str | None = None
+    cvss_version: str | None = None
+    cvss_source: str | None = None
+    cvss_retrieved_at: datetime | None = None
+    cvss_status: str = "pending"
+    cvss_display: str = "CVSS pending"
+    cvss_mismatch: bool = False
+    cvss_calculated_score: float | None = None
+    cvss_v4_score: float | None = None
+    cvss_v4_vector: str | None = None
+    distro_severity: str | None = None
+    distro_severity_source: str | None = None
     cwe: str | None = None
     epss_score: float | None = None
     epss_percentile: float | None = None
@@ -161,6 +182,18 @@ class VulnerabilityDetailResponse(BaseModel):
     severity: Severity
     cvss_score: float | None = None
     cvss_vector: str | None = None
+    cvss_version: str | None = None
+    cvss_source: str | None = None
+    cvss_retrieved_at: datetime | None = None
+    cvss_status: str = "pending"
+    cvss_display: str = "CVSS pending"
+    cvss_mismatch: bool = False
+    cvss_calculated_score: float | None = None
+    cvss_v4_score: float | None = None
+    cvss_v4_vector: str | None = None
+    cvss_breakdown: list[CvssMetricBreakdownItem] = Field(default_factory=list)
+    distro_severity: str | None = None
+    distro_severity_source: str | None = None
     cwe: str | None = None
     epss_score: float | None = None
     epss_percentile: float | None = None

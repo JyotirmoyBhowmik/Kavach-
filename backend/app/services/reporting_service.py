@@ -332,6 +332,12 @@ class ReportingService:
                 "open_kev": metrics.open_kev_findings.total_open_kev,
                 "sla_compliance_pct": metrics.sla_compliance.compliance_pct,
                 "overdue_count": metrics.sla_compliance.overdue_count,
+                "security_rating_score": (
+                    metrics.security_rating.score if metrics.security_rating is not None else None
+                ),
+                "security_rating_grade": (
+                    metrics.security_rating.grade if metrics.security_rating is not None else None
+                ),
             },
             payload_bytes=raw_bytes,
             expires_at=expires_at,

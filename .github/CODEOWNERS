@@ -1,0 +1,17 @@
+# Default owner for all repository changes
+* @jyotirmoyb
+
+# Security-critical paths (auth, RLS migrations, encryption, CI/CD, agent signing)
+/backend/alembic/ @jyotirmoyb
+/backend/app/core/ @jyotirmoyb
+/backend/app/api/auth.py @jyotirmoyb
+/backend/app/api/agents.py @jyotirmoyb
+/backend/app/api/collectors.py @jyotirmoyb
+/backend/app/api/internal_jobs.py @jyotirmoyb
+/backend/app/api/webhooks.py @jyotirmoyb
+/backend/app/connectors/ @jyotirmoyb
+/agent/ @jyotirmoyb
+/.github/ @jyotirmoyb
+/infra/ @jyotirmoyb
+/scripts/ @jyotirmoyb
+/frontend/scripts/verify-prod-bundle.mjs @jyotirmoyb

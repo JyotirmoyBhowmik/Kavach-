@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.reporting import ReportFormat, ReportType
+from app.schemas.rating import RatingTrendPointResponse, ScopeRatingItemResponse
 
 
 class SeverityCountItem(BaseModel):
@@ -80,6 +81,8 @@ class RiskyAssetItem(BaseModel):
     max_risk_score: float = Field(ge=0.0, le=100.0)
     avg_risk_score: float = Field(ge=0.0, le=100.0)
     aggregate_risk_score: float = Field(ge=0.0)
+    rating_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    rating_grade: str | None = None
 
 
 class TopRiskyAssetsResponse(BaseModel):
@@ -133,6 +136,8 @@ class GroupFindingsItem(BaseModel):
     overdue_count: int = Field(ge=0)
     kev_count: int = Field(ge=0)
     avg_risk_score: float = Field(ge=0.0, le=100.0)
+    rating_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    rating_grade: str | None = None
 
 
 class FindingsByGroupResponse(BaseModel):
@@ -207,6 +212,8 @@ class DashboardMetricsResponse(BaseModel):
     connector_health: ConnectorHealthResponse
     reopen_metrics: ReopenRateResponse
     agent_coverage: AgentCoverageResponse
+    security_rating: ScopeRatingItemResponse | None = None
+    rating_trend_90d: list[RatingTrendPointResponse] = Field(default_factory=list)
 
 
 class ReportExportCreateRequest(BaseModel):

@@ -10,3 +10,4 @@ export * from './assessments';
 export * from './agents';
 export * from './agentless';
 export * from './kb';
+export * from './ratings';

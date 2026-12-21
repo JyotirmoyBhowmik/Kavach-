@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 from app.models.scan import FindingStatus, Severity
+from app.schemas.rating import RatingTrendPointResponse, ScopeRatingItemResponse
 from app.schemas.reporting import (
     AgentCoverageResponse,
     CollectorHealthItem,
@@ -27,6 +28,16 @@ from app.schemas.reporting import (
     SourceCoverageResponse,
     Trend90dResponse,
     TrendPoint,
+)
+from app.services.ratings import (
+    DEFAULT_RATING_CONFIG,
+    DailyRatingSnapshotPoint,
+    RatingConfig,
+    RatingFindingInput,
+    ScopeAssetRatingInput,
+    build_rating_trend_90d,
+    compute_asset_rating,
+    compute_scope_rating,
 )
 from app.services.remediation_loop import (
     compute_agent_coverage,
@@ -157,6 +168,8 @@ class DashboardMetricSnapshotInput:
     connectors: Sequence[MetricConnectorRecord] = field(default_factory=tuple)
     collectors: Sequence[MetricCollectorRecord] = field(default_factory=tuple)
     agents: Sequence[MetricAgentRecord] = field(default_factory=tuple)
+    rating_config: RatingConfig | None = None
+    rating_snapshots: Sequence[DailyRatingSnapshotPoint] = field(default_factory=tuple)
 
 
 def compute_dashboard_metrics(
@@ -282,10 +295,56 @@ def compute_dashboard_metrics(
         generated_at=current_time,
     )
 
-    # 4. Top 10 risky assets
+    # 4. Top 10 risky assets & per-asset ratings
+    active_rating_cfg = snapshot.rating_config or DEFAULT_RATING_CONFIG
     open_by_asset: dict[UUID, list[MetricFindingRecord]] = defaultdict(list)
     for finding in open_findings:
         open_by_asset[finding.asset_id].append(finding)
+
+    asset_ratings_by_id = {}
+    all_scope_rating_inputs: list[ScopeAssetRatingInput] = []
+    group_rating_inputs: dict[UUID, list[ScopeAssetRatingInput]] = defaultdict(list)
+    for asset in snapshot.assets:
+        a_open = open_by_asset.get(asset.id, [])
+        a_rating = compute_asset_rating(
+            (
+                RatingFindingInput(
+                    risk_score=float(f.risk_score),
+                    status=f.status,
+                    is_kev=f.is_kev,
+                    internet_exposed=asset.internet_exposed,
+                )
+                for f in a_open
+            ),
+            config=active_rating_cfg,
+            internet_exposed=asset.internet_exposed,
+        )
+        asset_ratings_by_id[asset.id] = a_rating
+        s_in = ScopeAssetRatingInput(
+            score=a_rating.score,
+            grade=a_rating.grade,
+            criticality=asset.criticality,
+            open_findings_count=a_rating.open_findings_count,
+            kev_count=a_rating.kev_count,
+            internet_exposed_count=a_rating.internet_exposed_count,
+        )
+        all_scope_rating_inputs.append(s_in)
+        group_rating_inputs[asset.owner_group_id].append(s_in)
+
+    tenant_rating_summary = compute_scope_rating(all_scope_rating_inputs, config=active_rating_cfg)
+    tenant_rating_item = ScopeRatingItemResponse(
+        scope_type="tenant" if snapshot.scope_key == "tenant" else "group",
+        scope_id=None,
+        scope_name="Organization" if snapshot.scope_key == "tenant" else "Assigned Groups",
+        score=tenant_rating_summary.score,
+        grade=tenant_rating_summary.grade,
+        asset_count=tenant_rating_summary.asset_count,
+        open_findings_count=tenant_rating_summary.open_findings_count,
+        kev_count=tenant_rating_summary.kev_count,
+        internet_exposed_count=tenant_rating_summary.internet_exposed_count,
+        worst_asset_score=tenant_rating_summary.worst_asset_score,
+        grade_distribution=tenant_rating_summary.grade_distribution,
+    )
 
     risky_assets: list[RiskyAssetItem] = []
     for asset_id, asset_findings in open_by_asset.items():
@@ -297,6 +356,7 @@ def compute_dashboard_metrics(
         scores = [float(f.risk_score) for f in asset_findings]
         crit_high = sum(1 for f in asset_findings if f.severity.lower() in ("critical", "high"))
         kev_cnt = sum(1 for f in asset_findings if f.is_kev)
+        a_rating = asset_ratings_by_id.get(asset.id)
         risky_assets.append(
             RiskyAssetItem(
                 asset_id=asset.id,
@@ -312,6 +372,8 @@ def compute_dashboard_metrics(
                 max_risk_score=round(max(scores), 2),
                 avg_risk_score=round(sum(scores) / len(scores), 2),
                 aggregate_risk_score=round(sum(scores), 2),
+                rating_score=a_rating.score if a_rating is not None else None,
+                rating_grade=a_rating.grade if a_rating is not None else None,
             )
         )
 
@@ -419,6 +481,7 @@ def compute_dashboard_metrics(
             if f.sla_due is not None and _ensure_utc(f.sla_due) < current_time
         )
         g_kev = sum(1 for f in g_findings if f.is_kev)
+        g_rating = compute_scope_rating(group_rating_inputs.get(gid, ()), config=active_rating_cfg)
         group_items.append(
             GroupFindingsItem(
                 group_id=gid,
@@ -428,6 +491,8 @@ def compute_dashboard_metrics(
                 overdue_count=g_overdue,
                 kev_count=g_kev,
                 avg_risk_score=round(sum(scores) / len(scores), 2) if scores else 0.0,
+                rating_score=g_rating.score,
+                rating_grade=g_rating.grade,
             )
         )
 
@@ -577,6 +642,30 @@ def compute_dashboard_metrics(
         generated_at=current_time,
     )
 
+    rating_trend_points = build_rating_trend_90d(
+        snapshot.rating_snapshots,
+        today=today_date,
+        days=trend_days,
+        fallback_score=tenant_rating_summary.score,
+        fallback_grade=tenant_rating_summary.grade,
+        fallback_asset_count=tenant_rating_summary.asset_count,
+        fallback_open_count=tenant_rating_summary.open_findings_count,
+        fallback_kev_count=tenant_rating_summary.kev_count,
+        config=active_rating_cfg,
+    )
+    rating_trend_response = [
+        RatingTrendPointResponse(
+            date=p.snapshot_date.isoformat(),
+            score=p.score,
+            grade=p.grade,
+            asset_count=p.asset_count,
+            open_findings_count=p.open_findings_count,
+            kev_count=p.kev_count,
+            observed=p.observed,
+        )
+        for p in rating_trend_points
+    ]
+
     return DashboardMetricsResponse(
         tenant_id=snapshot.tenant_id,
         scope_key=snapshot.scope_key,
@@ -593,4 +682,6 @@ def compute_dashboard_metrics(
         connector_health=connector_health_response,
         reopen_metrics=reopen_response,
         agent_coverage=agent_coverage_response,
+        security_rating=tenant_rating_item,
+        rating_trend_90d=rating_trend_response,
     )

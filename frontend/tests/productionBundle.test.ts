@@ -30,6 +30,10 @@ const FORBIDDEN_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: 'Dev-only demo fixture email', regex: /example\.local/i },
   { label: 'Dev-only DEMO_TOTP_CODE symbol', regex: /DEMO_TOTP_CODE/ },
   { label: 'Dev-only DEMO_RECOVERY_CODES symbol', regex: /DEMO_RECOVERY_CODES/ },
+  { label: 'Demo preview simulator UI', regex: /Demo preview simulator/i },
+  { label: 'Fake connector UI label', regex: /Fake Connector/i },
+  { label: 'Fake connector type literal', regex: /type:\s*['"]fake['"]|fake_connector/i },
+  { label: 'Dev-only connectorFixtures module', regex: /connector[-_]?fixtures/i },
 ];
 
 test('production Vite build excludes acme.sec, demoFixtures, and any fixtures module', () => {
@@ -40,9 +44,7 @@ test('production Vite build excludes acme.sec, demoFixtures, and any fixtures mo
     const buildEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production' };
     delete buildEnv.VITE_DEMO_MODE;
 
-    const localVite = path.join(frontendRoot, 'node_modules', '.bin', 'vite');
-    const rootVite = path.resolve(frontendRoot, '..', 'node_modules', '.bin', 'vite');
-    const viteBin = fs.existsSync(localVite) ? localVite : rootVite;
+    const viteBin = path.join(frontendRoot, 'node_modules', '.bin', 'vite');
 
     execFileSync(viteBin, ['build', '--outDir', tempOutDir, '--emptyOutDir'], {
       cwd: frontendRoot,

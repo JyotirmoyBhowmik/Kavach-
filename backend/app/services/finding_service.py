@@ -52,6 +52,7 @@ from app.schemas.finding import (
     TenantSlaPolicyResponse,
     TenantSlaPolicyUpdateRequest,
 )
+from app.services.cvss import build_cvss_breakdown
 from app.services.finding_workflow import (
     ANALYST_AND_ADMIN_ROLES,
     DEFAULT_SEVERITY_SLA_POLICY,
@@ -319,6 +320,15 @@ class FindingService:
             is_kev=bool(vuln.is_kev),
             epss_score=vuln.epss_score,
             cvss_score=vuln.cvss_score,
+            cvss_source=getattr(vuln, "cvss_source", None),
+            cvss_status=str(getattr(vuln, "cvss_status", "scored" if vuln.cvss_score is not None else "pending")),
+            cvss_display=(
+                "Rejected"
+                if str(getattr(vuln, "cvss_status", "")).lower() == "rejected"
+                else ("CVSS pending" if vuln.cvss_score is None else f"{float(vuln.cvss_score):.1f}")
+            ),
+            distro_severity=getattr(vuln, "distro_severity", None),
+            distro_severity_source=getattr(vuln, "distro_severity_source", None),
             comments_count=int(entry.get("comments_count", 0)),
             attachments_count=int(entry.get("attachments_count", 0)),
             pending_exceptions_count=int(entry.get("pending_exceptions_count", 0)),
@@ -381,6 +391,13 @@ class FindingService:
             **base_item.model_dump(),
             vulnerability_description=vuln.description,
             cvss_vector=vuln.cvss_vector,
+            cvss_version=getattr(vuln, "cvss_version", None),
+            cvss_retrieved_at=getattr(vuln, "cvss_retrieved_at", None),
+            cvss_mismatch=bool(getattr(vuln, "cvss_mismatch", False)),
+            cvss_calculated_score=getattr(vuln, "cvss_calculated_score", None),
+            cvss_v4_score=getattr(vuln, "cvss_v4_score", None),
+            cvss_v4_vector=getattr(vuln, "cvss_v4_vector", None),
+            cvss_breakdown=build_cvss_breakdown(vuln.cvss_vector),
             cwe=vuln.cwe or vuln.cwe_id,
             references=list(vuln.references or []),
             kev_due_date=vuln.kev_due_date,
@@ -394,11 +411,14 @@ class FindingService:
                     source=s.source,
                     source_finding_id=s.source_finding_id,
                     state=s.state,
-                    severity=s.severity,
-                    scanner_status=s.scanner_status,
+                    severity=getattr(s, "source_severity", None)
+                    or getattr(s, "severity", finding.severity),
+                    scanner_status=getattr(s, "scanner_status", None),
                     source_score=s.source_score,
-                    first_seen_at=s.first_seen_at,
-                    last_seen_at=s.last_seen_at,
+                    first_seen_at=getattr(s, "first_seen", None)
+                    or getattr(s, "first_seen_at", finding.first_seen_at),
+                    last_seen_at=getattr(s, "last_seen", None)
+                    or getattr(s, "last_seen_at", finding.last_seen_at),
                     verified_fix_at=s.verified_fix_at,
                 )
                 for s in sources
@@ -757,6 +777,18 @@ class FindingService:
                 },
                 now=now,
             )
+        repo_session = getattr(self._repo, "_session", None)
+        if repo_session is not None:
+            from sqlalchemy.ext.asyncio import AsyncSession
+
+            if isinstance(repo_session, AsyncSession):
+                from app.repositories.rating_repository import RatingRepository
+
+                await RatingRepository(repo_session).recompute_tenant_ratings(
+                    tenant_id=principal.tenant_id,
+                    now=now,
+                    record_snapshots=True,
+                )
         refreshed = await self._repo.get_finding_bundle(
             tenant_id=principal.tenant_id,
             finding_id=finding.id,

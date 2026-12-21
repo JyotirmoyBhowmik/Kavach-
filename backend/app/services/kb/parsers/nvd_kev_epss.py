@@ -7,6 +7,7 @@ import io
 from datetime import UTC, datetime
 from typing import Any
 
+from app.services.cvss import select_authoritative_nvd_cvss
 from app.services.kb.types import (
     NormalizedAdvisory,
     NormalizedProvenance,
@@ -73,36 +74,10 @@ def parse_nvd_cve_20_payload(
                     description = str(desc["value"]).strip()
                     break
 
-        metrics = cve_obj.get("metrics") if isinstance(cve_obj.get("metrics"), dict) else {}
-        cvss_score: float | None = None
-        cvss_vector: str | None = None
-        raw_sev: str | None = None
-        for metric_key in ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
-            entries = metrics.get(metric_key)
-            if not isinstance(entries, list) or not entries:
-                continue
-            chosen = next(
-                (e for e in entries if isinstance(e, dict) and e.get("type") == "Primary"),
-                entries[0],
-            )
-            if not isinstance(chosen, dict):
-                continue
-            cvss_data = chosen.get("cvssData") if isinstance(chosen.get("cvssData"), dict) else {}
-            base_score = cvss_data.get("baseScore")
-            if base_score is not None:
-                try:
-                    parsed_score = float(base_score)
-                    if 0.0 <= parsed_score <= 10.0:
-                        cvss_score = parsed_score
-                except (TypeError, ValueError):
-                    pass
-            if cvss_data.get("vectorString"):
-                cvss_vector = str(cvss_data["vectorString"]).strip()[:128]
-            raw_sev = str(
-                cvss_data.get("baseSeverity") or chosen.get("baseSeverity") or ""
-            ).strip()
-            if cvss_score is not None:
-                break
+        cvss_meta = select_authoritative_nvd_cvss(cve_obj, retrieved_at=ts)
+        cvss_score = cvss_meta.base_score
+        cvss_vector = cvss_meta.vector
+        raw_sev = cvss_meta.base_severity
 
         cwe: str | None = None
         for weakness in cve_obj.get("weaknesses") or []:
@@ -138,6 +113,14 @@ def parse_nvd_cve_20_payload(
                 severity=severity_from_cvss(cvss_score, raw_sev),
                 cvss_score=cvss_score,
                 cvss_vector=cvss_vector,
+                cvss_version=cvss_meta.version,
+                cvss_source=cvss_meta.source,
+                cvss_retrieved_at=cvss_meta.retrieved_at,
+                cvss_status=cvss_meta.status,
+                cvss_mismatch=cvss_meta.mismatch,
+                cvss_calculated_score=cvss_meta.calculated_score,
+                cvss_v4_score=cvss_meta.v4_score,
+                cvss_v4_vector=cvss_meta.v4_vector,
                 cwe=cwe,
                 aliases=(cve_id,),
                 cve_ids=(cve_id,),
@@ -154,7 +137,11 @@ def parse_nvd_cve_20_payload(
                     source_published_at=pub_at,
                     source_modified_at=mod_at,
                     fetched_at=ts,
-                    raw_metadata={"vuln_status": str(cve_obj.get("vulnStatus") or "")},
+                    raw_metadata={
+                        "vuln_status": str(cve_obj.get("vulnStatus") or ""),
+                        "cvss_source": cvss_meta.source or "",
+                        "cvss_status": cvss_meta.status,
+                    },
                 ),
             )
         )

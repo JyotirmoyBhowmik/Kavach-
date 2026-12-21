@@ -1,0 +1,178 @@
+{
+  "bundle_version": "2026.12.1",
+  "description": "Offline baseline CVSS/KEV/EPSS/Debian seed bundle so the first scan is never empty.",
+  "nvd": {
+    "resultsPerPage": 4,
+    "startIndex": 0,
+    "totalResults": 4,
+    "vulnerabilities": [
+      {
+        "cve": {
+          "id": "CVE-2021-44228",
+          "vulnStatus": "Analyzed",
+          "published": "2021-12-10T10:15:09.143",
+          "lastModified": "2024-11-21T06:37:00.000",
+          "descriptions": [
+            {
+              "lang": "en",
+              "value": "Apache Log4j2 JNDI features do not protect against attacker controlled LDAP and other JNDI related endpoints."
+            }
+          ],
+          "metrics": {
+            "cvssMetricV31": [
+              {
+                "source": "nvd@nist.gov",
+                "type": "Primary",
+                "cvssData": {
+                  "version": "3.1",
+                  "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+                  "baseScore": 10.0,
+                  "baseSeverity": "CRITICAL"
+                }
+              }
+            ]
+          },
+          "weaknesses": [
+            { "description": [ { "lang": "en", "value": "CWE-502" } ] }
+          ],
+          "references": [
+            { "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-44228" }
+          ]
+        }
+      },
+      {
+        "cve": {
+          "id": "CVE-2023-44487",
+          "vulnStatus": "Analyzed",
+          "published": "2023-10-10T14:15:10.980",
+          "lastModified": "2024-11-21T08:25:00.000",
+          "descriptions": [
+            {
+              "lang": "en",
+              "value": "The HTTP/2 protocol allows a denial of service via request cancellation bursts (Rapid Reset)."
+            }
+          ],
+          "metrics": {
+            "cvssMetricV31": [
+              {
+                "source": "nvd@nist.gov",
+                "type": "Primary",
+                "cvssData": {
+                  "version": "3.1",
+                  "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                  "baseScore": 7.5,
+                  "baseSeverity": "HIGH"
+                }
+              }
+            ]
+          },
+          "weaknesses": [
+            { "description": [ { "lang": "en", "value": "CWE-400" } ] }
+          ],
+          "references": [
+            { "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-44487" }
+          ]
+        }
+      },
+      {
+        "cve": {
+          "id": "CVE-2024-0727",
+          "vulnStatus": "Analyzed",
+          "published": "2024-01-26T09:15:08.500",
+          "lastModified": "2024-11-21T08:50:00.000",
+          "descriptions": [
+            {
+              "lang": "en",
+              "value": "Processing a maliciously formatted PKCS12 file may lead OpenSSL to crash leading to a potential Denial of Service attack."
+            }
+          ],
+          "metrics": {
+            "cvssMetricV31": [
+              {
+                "source": "nvd@nist.gov",
+                "type": "Primary",
+                "cvssData": {
+                  "version": "3.1",
+                  "vectorString": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H",
+                  "baseScore": 5.5,
+                  "baseSeverity": "MEDIUM"
+                }
+              }
+            ]
+          },
+          "weaknesses": [
+            { "description": [ { "lang": "en", "value": "CWE-476" } ] }
+          ],
+          "references": [
+            { "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-0727" }
+          ]
+        }
+      },
+      {
+        "cve": {
+          "id": "CVE-2024-6387",
+          "vulnStatus": "Analyzed",
+          "published": "2024-07-01T14:15:00.000",
+          "lastModified": "2024-11-21T09:10:00.000",
+          "descriptions": [
+            {
+              "lang": "en",
+              "value": "Signal handler race condition in OpenSSH server (sshd) on glibc-based Linux systems (regreSSHion)."
+            }
+          ],
+          "metrics": {
+            "cvssMetricV31": [
+              {
+                "source": "nvd@nist.gov",
+                "type": "Primary",
+                "cvssData": {
+                  "version": "3.1",
+                  "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+                  "baseScore": 8.1,
+                  "baseSeverity": "HIGH"
+                }
+              }
+            ]
+          },
+          "weaknesses": [
+            { "description": [ { "lang": "en", "value": "CWE-362" } ] }
+          ],
+          "references": [
+            { "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-6387" }
+          ]
+        }
+      }
+    ]
+  },
+  "cisa_kev": {
+    "catalogVersion": "seed-2026.12",
+    "dateReleased": "2026-12-01T00:00:00Z",
+    "vulnerabilities": [
+      {
+        "cveID": "CVE-2021-44228",
+        "vendorProject": "Apache",
+        "product": "Log4j",
+        "vulnerabilityName": "Apache Log4j2 Remote Code Execution Vulnerability",
+        "dateAdded": "2021-12-10",
+        "dueDate": "2021-12-24",
+        "shortDescription": "Apache Log4j2 JNDI remote code execution vulnerability.",
+        "requiredAction": "Upgrade to a fixed Log4j2 release.",
+        "knownRansomwareCampaignUse": "Known",
+        "cwes": ["CWE-502"]
+      },
+      {
+        "cveID": "CVE-2023-44487",
+        "vendorProject": "Multiple",
+        "product": "HTTP/2",
+        "vulnerabilityName": "HTTP/2 Rapid Reset Attack Vulnerability",
+        "dateAdded": "2023-10-10",
+        "dueDate": "2023-10-31",
+        "shortDescription": "HTTP/2 stream reset denial-of-service vulnerability.",
+        "requiredAction": "Apply vendor updates mitigating HTTP/2 Rapid Reset.",
+        "knownRansomwareCampaignUse": "Unknown",
+        "cwes": ["CWE-400"]
+      }
+    ]
+  },
+  "epss_csv": "#model_version:v2025.03.14,score_date:2026-12-01T00:00:00+0000\ncve,epss,percentile\nCVE-2021-44228,0.97565,0.99992\nCVE-2023-44487,0.94210,0.99850\nCVE-2024-0727,0.00850,0.42000\nCVE-2024-6387,0.14500,0.94500\n"
+}

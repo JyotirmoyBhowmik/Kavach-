@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any, Literal
 
+from app.services.cvss import cvss_source_rank, format_cvss_display
 from app.services.matching.comparators import (
     VersionRangeInput,
     compare_windows_build,
@@ -164,6 +165,16 @@ class AffectedRangeInput:
     severity: str = "info"
     cvss_score: float | None = None
     cvss_vector: str | None = None
+    cvss_version: str | None = None
+    cvss_source: str | None = None
+    cvss_retrieved_at: datetime | None = None
+    cvss_status: str = "pending"
+    cvss_mismatch: bool = False
+    cvss_calculated_score: float | None = None
+    cvss_v4_score: float | None = None
+    cvss_v4_vector: str | None = None
+    distro_severity: str | None = None
+    distro_severity_source: str | None = None
     cwe: str | None = None
     epss_score: float | None = None
     epss_percentile: float | None = None
@@ -235,6 +246,16 @@ class MatchDecision:
     vex_suppression_id: str | None = None
     vex_state: str | None = None
     vex_justification: str | None = None
+    cvss_version: str | None = None
+    cvss_source: str | None = None
+    cvss_retrieved_at: datetime | None = None
+    cvss_status: str = "pending"
+    cvss_mismatch: bool = False
+    cvss_calculated_score: float | None = None
+    cvss_v4_score: float | None = None
+    cvss_v4_vector: str | None = None
+    distro_severity: str | None = None
+    distro_severity_source: str | None = None
 
 
 @dataclass(frozen=True)
@@ -634,10 +655,46 @@ def _format_decision(
         hits,
         key=lambda h: SEVERITY_RANK.get((h.rng.severity or "info").lower(), 0),
     ).rng.severity
-    best_cvss = max(
-        (h.rng.cvss_score for h in hits if h.rng.cvss_score is not None),
-        default=rng.cvss_score,
-    )
+    # Authoritative CVSS: highest-authority source (NVD > CNA > vendor > OSV), never naive max().
+    scored_hits = [h for h in hits if h.rng.cvss_score is not None and h.rng.cvss_status != "rejected"]
+    rejected_hit = next((h for h in hits if h.rng.cvss_status == "rejected"), None)
+    if scored_hits:
+        cvss_hit = max(
+            scored_hits,
+            key=lambda h: (cvss_source_rank(h.rng.cvss_source), 1 if h.rng.cvss_version == "3.1" else 0),
+        )
+        best_cvss = cvss_hit.rng.cvss_score
+        best_cvss_vector = cvss_hit.rng.cvss_vector
+        best_cvss_version = cvss_hit.rng.cvss_version
+        best_cvss_source = cvss_hit.rng.cvss_source
+        best_cvss_retrieved_at = cvss_hit.rng.cvss_retrieved_at
+        best_cvss_status = "scored"
+        best_cvss_mismatch = cvss_hit.rng.cvss_mismatch
+        best_cvss_calc = cvss_hit.rng.cvss_calculated_score
+    elif rejected_hit is not None:
+        best_cvss = None
+        best_cvss_vector = None
+        best_cvss_version = None
+        best_cvss_source = rejected_hit.rng.cvss_source
+        best_cvss_retrieved_at = rejected_hit.rng.cvss_retrieved_at
+        best_cvss_status = "rejected"
+        best_cvss_mismatch = False
+        best_cvss_calc = None
+    else:
+        best_cvss = None
+        best_cvss_vector = None
+        best_cvss_version = None
+        best_cvss_source = None
+        best_cvss_retrieved_at = None
+        best_cvss_status = "pending"
+        best_cvss_mismatch = False
+        best_cvss_calc = None
+    v4_hit = next((h for h in hits if h.rng.cvss_v4_score is not None), None)
+    best_v4_score = v4_hit.rng.cvss_v4_score if v4_hit else None
+    best_v4_vector = v4_hit.rng.cvss_v4_vector if v4_hit else None
+    distro_hit = next((h for h in sorted_hits if h.rng.distro_severity), None)
+    best_distro_sev = distro_hit.rng.distro_severity if distro_hit else None
+    best_distro_sev_src = distro_hit.rng.distro_severity_source if distro_hit else None
     best_epss = max(
         (h.rng.epss_score for h in hits if h.rng.epss_score is not None),
         default=rng.epss_score,
@@ -728,6 +785,14 @@ def _format_decision(
         "installed_kbs": list(primary.installed_kbs),
         "missing_kbs": list(primary.missing_kbs),
         "affected_packages": affected_pkg_evidence,
+        "cvss_score": best_cvss,
+        "cvss_vector": best_cvss_vector,
+        "cvss_version": best_cvss_version,
+        "cvss_source": best_cvss_source,
+        "cvss_status": best_cvss_status,
+        "cvss_display": format_cvss_display(best_cvss, best_cvss_status),
+        "distro_severity": best_distro_sev,
+        "distro_severity_source": best_distro_sev_src,
     }
     if vex is not None:
         match_evidence["vex"] = {
@@ -766,7 +831,7 @@ def _format_decision(
         summary=rng.summary,
         severity=best_sev,
         cvss_score=best_cvss,
-        cvss_vector=rng.cvss_vector,
+        cvss_vector=best_cvss_vector,
         cwe=rng.cwe,
         epss_score=best_epss,
         epss_percentile=best_epss_pct,
@@ -783,6 +848,16 @@ def _format_decision(
         is_wont_fix=is_wont_fix,
         is_running_kernel=primary.is_running_kernel,
         suppressed_by_vex=suppressed,
+        cvss_version=best_cvss_version,
+        cvss_source=best_cvss_source,
+        cvss_retrieved_at=best_cvss_retrieved_at,
+        cvss_status=best_cvss_status,
+        cvss_mismatch=best_cvss_mismatch,
+        cvss_calculated_score=best_cvss_calc,
+        cvss_v4_score=best_v4_score,
+        cvss_v4_vector=best_v4_vector,
+        distro_severity=best_distro_sev,
+        distro_severity_source=best_distro_sev_src,
         vex_suppression_id=vex.id if suppressed and vex else None,
         vex_state=vex.state if vex else None,
         vex_justification=vex.justification if vex else None,

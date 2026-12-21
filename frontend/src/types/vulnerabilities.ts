@@ -21,7 +21,15 @@ export interface RiskFactorBreakdown {
   effective_weight_pct: number;
   contribution: number;
   available: boolean;
+  excluded?: boolean;
   explanation: string;
+}
+
+export interface CvssMetricBreakdownItem {
+  metric: string;
+  label: string;
+  code: string;
+  value: string;
 }
 
 export interface VendorScoreBadge {
@@ -102,6 +110,17 @@ export interface VulnerabilityCatalogItem {
   severity: Severity;
   cvss_score: number | null;
   cvss_vector: string | null;
+  cvss_version?: string | null;
+  cvss_source?: string | null;
+  cvss_retrieved_at?: string | null;
+  cvss_status?: string;
+  cvss_display?: string;
+  cvss_mismatch?: boolean;
+  cvss_calculated_score?: number | null;
+  cvss_v4_score?: number | null;
+  cvss_v4_vector?: string | null;
+  distro_severity?: string | null;
+  distro_severity_source?: string | null;
   cwe: string | null;
   epss_score: number | null;
   epss_percentile: number | null;
@@ -126,6 +145,18 @@ export interface VulnerabilityDetail {
   severity: Severity;
   cvss_score: number | null;
   cvss_vector: string | null;
+  cvss_version?: string | null;
+  cvss_source?: string | null;
+  cvss_retrieved_at?: string | null;
+  cvss_status?: string;
+  cvss_display?: string;
+  cvss_mismatch?: boolean;
+  cvss_calculated_score?: number | null;
+  cvss_v4_score?: number | null;
+  cvss_v4_vector?: string | null;
+  cvss_breakdown?: CvssMetricBreakdownItem[];
+  distro_severity?: string | null;
+  distro_severity_source?: string | null;
   cwe: string | null;
   epss_score: number | null;
   epss_percentile: number | null;

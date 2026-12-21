@@ -6,6 +6,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+from app.services.cvss import vendor_cvss_metadata
 from app.services.kb.types import (
     NormalizedAdvisory,
     NormalizedAffectedRange,
@@ -241,15 +242,29 @@ def parse_msrc_cvrf_json(
 
         deduped_ranges, dup_cnt = deduplicate_ranges(ranges)
         batch.duplicate_count += dup_cnt
+        vendor_cvss = vendor_cvss_metadata(
+            score=cvss_score,
+            vector=cvss_vector,
+            source="vendor:msrc",
+            retrieved_at=ts,
+        )
         batch.advisories.append(
             NormalizedAdvisory(
                 advisory_id=cve_id,
                 source="msrc",
                 title=title,
                 summary=summary,
-                severity=severity_from_cvss(cvss_score, raw_sev),
-                cvss_score=cvss_score,
-                cvss_vector=cvss_vector,
+                severity=severity_from_cvss(vendor_cvss.base_score, raw_sev),
+                cvss_score=vendor_cvss.base_score,
+                cvss_vector=vendor_cvss.vector,
+                cvss_version=vendor_cvss.version,
+                cvss_source=vendor_cvss.source,
+                cvss_retrieved_at=vendor_cvss.retrieved_at,
+                cvss_status=vendor_cvss.status,
+                cvss_mismatch=vendor_cvss.mismatch,
+                cvss_calculated_score=vendor_cvss.calculated_score,
+                distro_severity=raw_sev.lower()[:32] if raw_sev else None,
+                distro_severity_source="msrc_severity" if raw_sev else None,
                 cwe=cwe,
                 aliases=(cve_id, release_id),
                 cve_ids=(cve_id,),

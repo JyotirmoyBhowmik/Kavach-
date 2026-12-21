@@ -119,6 +119,7 @@ class RiskScoreInputs:
     """Complete input vector for the pure Kavach risk scoring function."""
 
     cvss_score: float | None = None
+    cvss_status: str | None = None
     epss_score: float | None = None
     epss_percentile: float | None = None
     is_kev: bool = False
@@ -141,6 +142,7 @@ class RiskFactorBreakdown:
     contribution: float
     available: bool
     explanation: str
+    excluded: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -152,6 +154,7 @@ class RiskFactorBreakdown:
             "effective_weight_pct": self.effective_weight_pct,
             "contribution": self.contribution,
             "available": self.available,
+            "excluded": self.excluded,
             "explanation": self.explanation,
         }
 
@@ -298,18 +301,27 @@ def compute_finding_risk_score(
     active_weights = weights or DEFAULT_RISK_WEIGHTS
     ratios = active_weights.normalized_ratios()
 
-    # 1. CVSS Base Score (0-10 -> 0-100)
-    if inputs.cvss_score is not None:
+    # 1. CVSS Base Score (0-10 -> 0-100). When missing/pending/rejected, exclude explicitly.
+    cvss_status_l = (inputs.cvss_status or "").strip().lower()
+    if inputs.cvss_score is not None and cvss_status_l != "rejected":
         clamped_cvss = max(0.0, min(10.0, float(inputs.cvss_score)))
         cvss_norm = round(clamped_cvss * 10.0, 2)
         cvss_raw = f"{clamped_cvss:.1f} / 10.0"
         cvss_avail = True
+        cvss_excluded = False
         cvss_expl = f"CVSS base score {clamped_cvss:.1f} scales to {cvss_norm:.0f}/100 technical severity."
+    elif cvss_status_l == "rejected":
+        cvss_norm = 0.0
+        cvss_raw = "Rejected"
+        cvss_avail = False
+        cvss_excluded = True
+        cvss_expl = "CVE is rejected; CVSS factor is excluded and remaining weights are re-normalized to 100%."
     else:
         cvss_norm = 0.0
-        cvss_raw = "Not scored"
+        cvss_raw = "CVSS pending"
         cvss_avail = False
-        cvss_expl = "No CVSS base score enriched yet; contributes 0 points until NVD or scanner score arrives."
+        cvss_excluded = True
+        cvss_expl = "CVSS pending — excluded from risk scoring and remaining weights are re-normalized to 100%."
 
     # 2. EPSS Exploit Prediction Scoring System (0.0-1.0 -> 0-100)
     if inputs.epss_score is not None:
@@ -393,18 +405,24 @@ def compute_finding_risk_score(
         exp_expl = "Asset is internal-only with no direct internet exposure."
 
     raw_specs = [
-        ("cvss", "CVSS Base Score", cvss_raw, cvss_norm, active_weights.cvss, ratios["cvss"], cvss_avail, cvss_expl),
-        ("epss", "EPSS Exploit Probability", epss_raw, epss_norm, active_weights.epss, ratios["epss"], epss_avail, epss_expl),
-        ("kev", "CISA KEV Exploitation", kev_raw, kev_norm, active_weights.kev, ratios["kev"], kev_avail, kev_expl),
-        ("vendor_score", "Vendor Threat Score", vendor_raw, vendor_norm, active_weights.vendor_score, ratios["vendor_score"], vendor_avail, vendor_expl),
-        ("asset_criticality", "Asset Criticality", crit_raw, crit_norm, active_weights.asset_criticality, ratios["asset_criticality"], True, crit_expl),
-        ("internet_exposure", "Internet Exposure", exp_raw, exp_norm, active_weights.internet_exposure, ratios["internet_exposure"], True, exp_expl),
+        ("cvss", "CVSS Base Score", cvss_raw, cvss_norm, active_weights.cvss, ratios["cvss"], cvss_avail, cvss_excluded, cvss_expl),
+        ("epss", "EPSS Exploit Probability", epss_raw, epss_norm, active_weights.epss, ratios["epss"], epss_avail, False, epss_expl),
+        ("kev", "CISA KEV Exploitation", kev_raw, kev_norm, active_weights.kev, ratios["kev"], kev_avail, False, kev_expl),
+        ("vendor_score", "Vendor Threat Score", vendor_raw, vendor_norm, active_weights.vendor_score, ratios["vendor_score"], vendor_avail, False, vendor_expl),
+        ("asset_criticality", "Asset Criticality", crit_raw, crit_norm, active_weights.asset_criticality, ratios["asset_criticality"], True, False, crit_expl),
+        ("internet_exposure", "Internet Exposure", exp_raw, exp_norm, active_weights.internet_exposure, ratios["internet_exposure"], True, False, exp_expl),
     ]
+
+    # Re-normalize remaining active weights whenever CVSS is explicitly excluded.
+    active_weight_sum = sum(raw_w for _k, _l, _rv, _nv, raw_w, _r, _a, excl, _e in raw_specs if not excl)
+    if active_weight_sum <= 0.0:
+        active_weight_sum = 1.0
 
     factors: list[RiskFactorBreakdown] = []
     total_score = 0.0
-    for key, label, raw_val, norm_val, raw_w, ratio, avail, expl in raw_specs:
-        contribution = round(norm_val * ratio, 2)
+    for key, label, raw_val, norm_val, raw_w, _ratio, avail, excl, expl in raw_specs:
+        eff_ratio = 0.0 if excl else (raw_w / active_weight_sum)
+        contribution = 0.0 if excl else round(norm_val * eff_ratio, 2)
         total_score += contribution
         factors.append(
             RiskFactorBreakdown(
@@ -413,9 +431,10 @@ def compute_finding_risk_score(
                 raw_value=raw_val,
                 normalized_score=norm_val,
                 weight=round(raw_w, 2),
-                effective_weight_pct=round(ratio * 100.0, 1),
+                effective_weight_pct=round(eff_ratio * 100.0, 1),
                 contribution=contribution,
                 available=avail,
+                excluded=excl,
                 explanation=expl,
             )
         )

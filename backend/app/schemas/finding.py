@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.remediation import ExceptionStatus, ExceptionType
 from app.models.scan import FindingStatus, Severity
-from app.schemas.enrichment import RiskScoreBreakdownResponse
+from app.schemas.enrichment import CvssMetricBreakdownItem, RiskScoreBreakdownResponse
 
 
 class FindingSourceSummaryResponse(BaseModel):
@@ -223,6 +223,11 @@ class FindingListItemResponse(BaseModel):
     is_kev: bool = False
     epss_score: float | None = None
     cvss_score: float | None = None
+    cvss_source: str | None = None
+    cvss_status: str = "pending"
+    cvss_display: str = "CVSS pending"
+    distro_severity: str | None = None
+    distro_severity_source: str | None = None
     comments_count: int = 0
     attachments_count: int = 0
     pending_exceptions_count: int = 0
@@ -250,6 +255,13 @@ class FindingListResponse(BaseModel):
 class FindingDetailResponse(FindingListItemResponse):
     vulnerability_description: str | None = None
     cvss_vector: str | None = None
+    cvss_version: str | None = None
+    cvss_retrieved_at: datetime | None = None
+    cvss_mismatch: bool = False
+    cvss_calculated_score: float | None = None
+    cvss_v4_score: float | None = None
+    cvss_v4_vector: str | None = None
+    cvss_breakdown: list[CvssMetricBreakdownItem] = Field(default_factory=list)
     cwe: str | None = None
     references: list[str] = Field(default_factory=list)
     kev_due_date: date | None = None

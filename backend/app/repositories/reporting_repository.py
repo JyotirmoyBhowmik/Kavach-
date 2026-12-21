@@ -21,6 +21,7 @@ from app.models.iam import Group
 from app.models.reporting import ReportExport
 from app.models.scan import Finding, Vulnerability
 from app.repositories.base import TenantScopedRepository
+from app.repositories.rating_repository import RatingRepository, rating_config_from_row
 from app.services.dashboard_metrics import (
     DashboardMetricSnapshotInput,
     MetricAgentRecord,
@@ -266,6 +267,14 @@ class ReportingRepository(TenantScopedRepository):
                 for ag_id, ag_asset_id, ag_status in (await self._session.execute(agent_stmt)).all()
             ]
 
+        rating_repo = RatingRepository(self._session)
+        rating_cfg = rating_config_from_row(await rating_repo.get_config(tenant_id=tid))
+        rating_snaps = await rating_repo.list_snapshots(
+            tenant_id=tid,
+            scope_key="tenant",
+            days=90,
+        )
+
         return DashboardMetricSnapshotInput(
             tenant_id=tid,
             scope_key=scope_key,
@@ -276,6 +285,8 @@ class ReportingRepository(TenantScopedRepository):
             connectors=connectors,
             collectors=collectors,
             agents=agents,
+            rating_config=rating_cfg,
+            rating_snapshots=rating_snaps,
         )
 
     async def create_report_export(self, record: ReportExport) -> ReportExport:

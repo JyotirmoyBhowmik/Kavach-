@@ -664,7 +664,7 @@ async def test_exception_four_eyes_approval_rejection_and_expiry_auto_reopen(
         headers=auth_headers_for(admin, test_settings, store=store),
     )
     assert r_self_approve.status_code == 403
-    assert "Four-eyes" in r_self_approve.json()["error"]["message"]
+    assert "Four-eyes" in r_self_approve.json()["detail"]
 
     # Remediator cannot approve exceptions either -> 403
     r_rem_approve = await client.post(

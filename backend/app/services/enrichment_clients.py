@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.models.scan import Severity
+from app.services.cvss import select_authoritative_nvd_cvss
 
 logger = logging.getLogger("kavach.services.enrichment_clients")
 
@@ -195,6 +196,14 @@ class NvdVulnerabilityRecord:
     references: tuple[str, ...] = ()
     published_at: datetime | None = None
     last_modified_at: datetime | None = None
+    cvss_version: str | None = None
+    cvss_source: str | None = None
+    cvss_retrieved_at: datetime | None = None
+    cvss_status: str = "pending"
+    cvss_mismatch: bool = False
+    cvss_calculated_score: float | None = None
+    cvss_v4_score: float | None = None
+    cvss_v4_vector: str | None = None
 
 
 def parse_nvd_cve_item(cve_wrapper: dict[str, Any]) -> NvdVulnerabilityRecord | None:
@@ -217,36 +226,10 @@ def parse_nvd_cve_item(cve_wrapper: dict[str, Any]) -> NvdVulnerabilityRecord | 
                 description = str(desc["value"]).strip()
                 break
 
-    metrics = cve_obj.get("metrics") if isinstance(cve_obj.get("metrics"), dict) else {}
-    cvss_score: float | None = None
-    cvss_vector: str | None = None
-    raw_sev: str | None = None
-
-    for metric_key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV40", "cvssMetricV2"):
-        entries = metrics.get(metric_key)
-        if not isinstance(entries, list) or not entries:
-            continue
-        # Prefer Primary NVD metric over Secondary when available
-        chosen = next(
-            (e for e in entries if isinstance(e, dict) and e.get("type") == "Primary"),
-            entries[0],
-        )
-        if not isinstance(chosen, dict):
-            continue
-        cvss_data = chosen.get("cvssData") if isinstance(chosen.get("cvssData"), dict) else {}
-        base_score = cvss_data.get("baseScore")
-        if base_score is not None:
-            try:
-                cvss_score = max(0.0, min(10.0, float(base_score)))
-            except (TypeError, ValueError):
-                cvss_score = None
-        if cvss_data.get("vectorString"):
-            cvss_vector = str(cvss_data["vectorString"]).strip()[:128]
-        raw_sev = str(
-            cvss_data.get("baseSeverity") or chosen.get("baseSeverity") or ""
-        ).strip()
-        if cvss_score is not None:
-            break
+    cvss_meta = select_authoritative_nvd_cvss(cve_obj)
+    cvss_score = cvss_meta.base_score
+    cvss_vector = cvss_meta.vector
+    raw_sev = cvss_meta.base_severity
 
     cwe: str | None = None
     for weakness in cve_obj.get("weaknesses") or []:
@@ -282,6 +265,14 @@ def parse_nvd_cve_item(cve_wrapper: dict[str, Any]) -> NvdVulnerabilityRecord | 
         references=safe_refs,
         published_at=_parse_iso_datetime(cve_obj.get("published")),
         last_modified_at=_parse_iso_datetime(cve_obj.get("lastModified")),
+        cvss_version=cvss_meta.version,
+        cvss_source=cvss_meta.source,
+        cvss_retrieved_at=cvss_meta.retrieved_at,
+        cvss_status=cvss_meta.status,
+        cvss_mismatch=cvss_meta.mismatch,
+        cvss_calculated_score=cvss_meta.calculated_score,
+        cvss_v4_score=cvss_meta.v4_score,
+        cvss_v4_vector=cvss_meta.v4_vector,
     )
 
 

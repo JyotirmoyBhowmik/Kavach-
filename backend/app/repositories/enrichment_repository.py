@@ -20,6 +20,7 @@ from app.models.scan import (
     TenantRiskScoringConfig,
     Vulnerability,
 )
+from app.services.cvss import should_replace_cvss
 from app.services.enrichment_clients import (
     EpssScoreEntry,
     KevCatalogEntry,
@@ -258,10 +259,30 @@ class EnrichmentRepository:
                 vuln.title = rec.title[:300]
             if rec.description:
                 vuln.description = rec.description
-            if rec.cvss_score is not None:
+            rec_status = getattr(rec, "cvss_status", "scored" if rec.cvss_score is not None else "pending")
+            rec_source = getattr(rec, "cvss_source", "nvd" if rec.cvss_score is not None else None)
+            if should_replace_cvss(
+                existing_source=vuln.cvss_source,
+                existing_score=vuln.cvss_score,
+                existing_status=vuln.cvss_status,
+                new_source=rec_source,
+                new_score=rec.cvss_score,
+                new_status=rec_status,
+            ):
                 vuln.cvss_score = rec.cvss_score
-            if rec.cvss_vector:
-                vuln.cvss_vector = rec.cvss_vector[:128]
+                vuln.cvss_vector = rec.cvss_vector[:128] if rec.cvss_vector else None
+                vuln.cvss_version = getattr(rec, "cvss_version", None)
+                vuln.cvss_source = rec_source
+                vuln.cvss_retrieved_at = getattr(rec, "cvss_retrieved_at", None) or ts
+                vuln.cvss_status = rec_status
+                vuln.cvss_mismatch = bool(getattr(rec, "cvss_mismatch", False))
+                vuln.cvss_calculated_score = getattr(rec, "cvss_calculated_score", None)
+            if getattr(rec, "cvss_v4_score", None) is not None and (
+                vuln.cvss_v4_score is None or rec_source == "nvd"
+            ):
+                vuln.cvss_v4_score = rec.cvss_v4_score
+                v4_vec = getattr(rec, "cvss_v4_vector", None)
+                vuln.cvss_v4_vector = v4_vec[:128] if v4_vec else None
             if rec.cwe:
                 vuln.cwe = rec.cwe[:64]
                 vuln.cwe_id = rec.cwe[:32]
@@ -430,6 +451,7 @@ class EnrichmentRepository:
             result = compute_finding_risk_score(
                 RiskScoreInputs(
                     cvss_score=vuln.cvss_score,
+                    cvss_status=getattr(vuln, "cvss_status", None),
                     epss_score=vuln.epss_score,
                     epss_percentile=vuln.epss_percentile,
                     is_kev=bool(vuln.is_kev),
@@ -467,6 +489,13 @@ class EnrichmentRepository:
             recomputed += 1
 
         await self._session.flush()
+        from app.repositories.rating_repository import RatingRepository
+
+        await RatingRepository(self._session).recompute_tenant_ratings(
+            tenant_id=tenant_id,
+            now=ts,
+            record_snapshots=True,
+        )
         return recomputed
 
     async def list_tenant_vulnerabilities(

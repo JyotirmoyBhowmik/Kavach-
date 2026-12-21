@@ -2,12 +2,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { FileSpreadsheet, FileText, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
+import { getGradeStyles } from '../lib/ratingDomain';
 import type { Role } from '../types/api';
 import {
   FindingsTrendPanel,
   GroupBacklogPanel,
   SeverityDistributionPanel,
 } from './DashboardTrendPanels';
+import { RatingConfigPanel } from './RatingConfigPanel';
+import { RatingTrendPanel } from './RatingTrendPanel';
 import { ReportExportsPanel } from './ReportExportsPanel';
 
 const CANONICAL_ROLES: readonly Role[] = ['admin', 'analyst', 'remediator', 'auditor', 'executive'];
@@ -28,6 +31,7 @@ export function ExecutiveDashboardSection() {
 
   const [isLoading, setIsLoading] = useState(false);
   const [trendWindow, setTrendWindow] = useState<30 | 90>(90);
+  const [showRatingConfig, setShowRatingConfig] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -80,6 +84,8 @@ export function ExecutiveDashboardSection() {
   const mttr = dashboardMetrics?.mttr_by_severity;
   const reopen = dashboardMetrics?.reopen_metrics;
   const agentCoverage = dashboardMetrics?.agent_coverage;
+  const securityRating = dashboardMetrics?.security_rating;
+  const ratingStyles = getGradeStyles(securityRating?.grade);
   const critHighCount = severityItems
     .filter((i) => i.severity === 'critical' || i.severity === 'high')
     .reduce((acc, i) => acc + i.count, 0);
@@ -114,6 +120,15 @@ export function ExecutiveDashboardSection() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setShowRatingConfig((prev) => !prev);
+            }}
+            className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
+          >
+            <span>{user?.role === 'admin' ? 'Rating Settings' : 'Rating Rules'}</span>
+          </button>
           <button
             type="button"
             onClick={() => void loadMetrics(true)}
@@ -164,10 +179,39 @@ export function ExecutiveDashboardSection() {
         </div>
       )}
 
+      {showRatingConfig && (
+        <RatingConfigPanel
+          onClose={() => {
+            setShowRatingConfig(false);
+          }}
+          onSaved={() => void loadMetrics(true)}
+        />
+      )}
+
       <section
         aria-label="Executive security metrics"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
       >
+        <div className="rounded-lg border border-slate-200 bg-white p-5">
+          <p className="text-xs font-medium text-slate-500">Security Rating</p>
+          <div className="mt-2 flex items-center gap-2.5">
+            <span
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-md border text-lg font-bold tabular-nums ${ratingStyles.bg} ${ratingStyles.border} ${ratingStyles.text}`}
+            >
+              {securityRating?.grade ?? 'A'}
+            </span>
+            <p className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+              {(securityRating?.score ?? 100).toFixed(1)}
+            </p>
+          </div>
+          <p className="mt-1 text-xs text-slate-600 tabular-nums">
+            {securityRating?.asset_count ?? 0} active asset(s) · worst{' '}
+            {securityRating?.worst_asset_score !== null &&
+            securityRating?.worst_asset_score !== undefined
+              ? securityRating.worst_asset_score.toFixed(1)
+              : '—'}
+          </p>
+        </div>
         <div className="rounded-lg border border-slate-200 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">Open Findings</p>
           <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
@@ -246,7 +290,12 @@ export function ExecutiveDashboardSection() {
       </section>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <SeverityDistributionPanel idPrefix="exec" metrics={dashboardMetrics} />
+        <RatingTrendPanel
+          idPrefix="exec"
+          metrics={dashboardMetrics}
+          trendWindow={trendWindow}
+          onTrendWindowChange={setTrendWindow}
+        />
         <FindingsTrendPanel
           idPrefix="exec"
           metrics={dashboardMetrics}
@@ -254,6 +303,8 @@ export function ExecutiveDashboardSection() {
           onTrendWindowChange={setTrendWindow}
         />
       </div>
+
+      <SeverityDistributionPanel idPrefix="exec" metrics={dashboardMetrics} />
 
       <GroupBacklogPanel idPrefix="exec" metrics={dashboardMetrics} />
 
@@ -283,6 +334,9 @@ export function ExecutiveDashboardSection() {
                   KEV
                 </th>
                 <th scope="col" className="px-6 py-3 text-right">
+                  Rating
+                </th>
+                <th scope="col" className="px-6 py-3 text-right">
                   Max Score
                 </th>
                 <th scope="col" className="px-6 py-3 text-right">
@@ -293,38 +347,54 @@ export function ExecutiveDashboardSection() {
             <tbody className="divide-y divide-slate-200">
               {topAssets.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-6 text-center text-xs text-slate-500">
+                  <td colSpan={7} className="px-6 py-6 text-center text-xs text-slate-500">
                     No open findings on active assets.
                   </td>
                 </tr>
               ) : (
-                topAssets.map((asset) => (
-                  <tr key={asset.asset_id} className="hover:bg-slate-50">
-                    <td className="px-6 py-3 font-medium text-slate-900">
-                      {asset.asset_name}
-                      {asset.internet_exposed && (
-                        <span className="ml-2 text-xs font-mono text-red-700">
-                          · internet-exposed
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-6 py-3 text-xs text-slate-600">
-                      {asset.environment} · {asset.owner_group_name} · Crit {asset.criticality}/5
-                    </td>
-                    <td className="px-6 py-3 text-right font-mono tabular-nums">
-                      {asset.open_count}
-                    </td>
-                    <td className="px-6 py-3 text-right font-mono tabular-nums text-red-700">
-                      {asset.kev_count}
-                    </td>
-                    <td className="px-6 py-3 text-right font-mono tabular-nums">
-                      {asset.max_risk_score.toFixed(1)}
-                    </td>
-                    <td className="px-6 py-3 text-right font-mono font-semibold tabular-nums text-slate-900">
-                      {asset.aggregate_risk_score.toFixed(1)}
-                    </td>
-                  </tr>
-                ))
+                topAssets.map((asset) => {
+                  const aStyles = getGradeStyles(asset.rating_grade);
+                  return (
+                    <tr key={asset.asset_id} className="hover:bg-slate-50">
+                      <td className="px-6 py-3 font-medium text-slate-900">
+                        {asset.asset_name}
+                        {asset.internet_exposed && (
+                          <span className="ml-2 text-xs font-mono text-red-700">
+                            · internet-exposed
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-6 py-3 text-xs text-slate-600">
+                        {asset.environment} · {asset.owner_group_name} · Crit {asset.criticality}/5
+                      </td>
+                      <td className="px-6 py-3 text-right font-mono tabular-nums">
+                        {asset.open_count}
+                      </td>
+                      <td className="px-6 py-3 text-right font-mono tabular-nums text-red-700">
+                        {asset.kev_count}
+                      </td>
+                      <td className="px-6 py-3 text-right whitespace-nowrap">
+                        {asset.rating_score !== null &&
+                        asset.rating_score !== undefined &&
+                        asset.rating_grade ? (
+                          <span
+                            className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums ${aStyles.bg} ${aStyles.border} ${aStyles.text}`}
+                          >
+                            {asset.rating_grade} · {asset.rating_score.toFixed(1)}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-6 py-3 text-right font-mono tabular-nums">
+                        {asset.max_risk_score.toFixed(1)}
+                      </td>
+                      <td className="px-6 py-3 text-right font-mono font-semibold tabular-nums text-slate-900">
+                        {asset.aggregate_risk_score.toFixed(1)}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

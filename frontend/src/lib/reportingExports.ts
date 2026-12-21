@@ -94,6 +94,20 @@ export function buildDashboardCsvStringClient(
       `without_agent=${String(metrics.agent_coverage.assets_without_agent)}`,
       `active_agents=${String(metrics.agent_coverage.active_agents)}`,
     ],
+    ...(metrics.security_rating
+      ? [
+          [
+            'summary',
+            'security_rating',
+            metrics.security_rating.scope_name,
+            metrics.security_rating.grade,
+            metrics.security_rating.score,
+            `assets=${String(metrics.security_rating.asset_count)}`,
+            `open=${String(metrics.security_rating.open_findings_count)}`,
+            `kev=${String(metrics.security_rating.kev_count)}`,
+          ],
+        ]
+      : []),
     ...metrics.open_findings_by_severity.items.map((item) => [
       'severity',
       'open_findings',
@@ -121,8 +135,10 @@ export function buildDashboardCsvStringClient(
       asset.environment,
       asset.aggregate_risk_score,
       `max_score=${String(asset.max_risk_score)}`,
-      `open=${String(asset.open_count)}`,
-      `kev=${String(asset.kev_count)}`,
+      asset.rating_score !== null && asset.rating_score !== undefined && asset.rating_grade
+        ? `rating=${asset.rating_score.toFixed(1)}(${asset.rating_grade})`
+        : `open=${String(asset.open_count)}`,
+      `open=${String(asset.open_count)};kev=${String(asset.kev_count)}`,
     ]),
     ...metrics.open_kev_findings.items
       .slice(0, 25)
@@ -144,7 +160,9 @@ export function buildDashboardCsvStringClient(
       group.open_count,
       `crit_high=${String(group.critical_high_count)}`,
       `overdue=${String(group.overdue_count)}`,
-      `avg_risk=${String(group.avg_risk_score)}`,
+      group.rating_score !== null && group.rating_score !== undefined && group.rating_grade
+        ? `avg_risk=${String(group.avg_risk_score)};rating=${group.rating_score.toFixed(1)}(${group.rating_grade})`
+        : `avg_risk=${String(group.avg_risk_score)}`,
     ]),
     ...metrics.coverage_by_source.items.map((src) => [
       'source_coverage',
@@ -217,7 +235,10 @@ export function buildCompactSecurityPdfClient(
       `Open Findings: ${String(metrics.open_findings_by_severity.total_open)}    ` +
         `Open KEV: ${String(metrics.open_kev_findings.total_open_kev)} ` +
         `(Overdue KEV: ${String(metrics.open_kev_findings.overdue_kev_count)})    ` +
-        `Covered Assets: ${String(metrics.coverage_by_source.covered_assets)}/${String(metrics.coverage_by_source.total_assets)}`,
+        `Covered Assets: ${String(metrics.coverage_by_source.covered_assets)}/${String(metrics.coverage_by_source.total_assets)}` +
+        (metrics.security_rating
+          ? `    Rating: ${metrics.security_rating.score.toFixed(1)} (${metrics.security_rating.grade})`
+          : ''),
     ],
     [
       'F1',
@@ -275,16 +296,20 @@ export function buildCompactSecurityPdfClient(
     lines.push([
       'F3',
       8,
-      `  ${padRight('Asset', 26)} ${padRight('Env', 8)} ${padRight('Crit', 4)} ${padRight('Open', 5)} ${padRight('KEV', 4)} ${padRight('Max', 6)} ${padRight('AggRisk', 8)} Group`,
+      `  ${padRight('Asset', 22)} ${padRight('Env', 7)} ${padRight('Crit', 4)} ${padRight('Open', 5)} ${padRight('KEV', 4)} ${padRight('Rating', 9)} ${padRight('AggRisk', 8)} Group`,
     ]);
     for (const asset of metrics.top_risky_assets.slice(0, 10)) {
+      const ratingLabel =
+        asset.rating_score !== null && asset.rating_score !== undefined && asset.rating_grade
+          ? `${asset.rating_score.toFixed(1)}(${asset.rating_grade})`
+          : 'n/a';
       lines.push([
         'F3',
         8,
-        `  ${padRight(asset.asset_name, 26)} ${padRight(asset.environment, 8)} ` +
+        `  ${padRight(asset.asset_name, 22)} ${padRight(asset.environment, 7)} ` +
           `${padRight(String(asset.criticality), 4)} ${padRight(String(asset.open_count), 5)} ` +
-          `${padRight(String(asset.kev_count), 4)} ${padRight(asset.max_risk_score.toFixed(1), 6)} ` +
-          `${padRight(asset.aggregate_risk_score.toFixed(1), 8)} ${asset.owner_group_name.slice(0, 18)}`,
+          `${padRight(String(asset.kev_count), 4)} ${padRight(ratingLabel, 9)} ` +
+          `${padRight(asset.aggregate_risk_score.toFixed(1), 8)} ${asset.owner_group_name.slice(0, 16)}`,
       ]);
     }
   }
@@ -310,12 +335,16 @@ export function buildCompactSecurityPdfClient(
     lines.push(['F1', 9, '']);
     lines.push(['F2', 11, '5. Findings by Group']);
     for (const grp of metrics.findings_by_group.slice(0, 12)) {
+      const ratingSuffix =
+        grp.rating_score !== null && grp.rating_score !== undefined && grp.rating_grade
+          ? ` Rating:${grp.rating_score.toFixed(1)}(${grp.rating_grade})`
+          : '';
       lines.push([
         'F3',
         8,
-        `  ${padRight(grp.group_name, 27)} Open:${padRight(String(grp.open_count), 4)} ` +
+        `  ${padRight(grp.group_name, 23)} Open:${padRight(String(grp.open_count), 4)} ` +
           `Crit/High:${padRight(String(grp.critical_high_count), 4)} ` +
-          `Overdue:${padRight(String(grp.overdue_count), 4)} AvgRisk:${grp.avg_risk_score.toFixed(1)}`,
+          `Overdue:${padRight(String(grp.overdue_count), 4)} AvgRisk:${grp.avg_risk_score.toFixed(1)}${ratingSuffix}`,
       ]);
     }
   }

@@ -119,6 +119,19 @@ def iter_dashboard_csv_chunks(
             f"active={metrics.agent_coverage.active_agents}",
         ]
     )
+    if metrics.security_rating is not None:
+        yield _encode_csv_row(
+            [
+                "summary",
+                "security_rating",
+                metrics.security_rating.scope_name,
+                metrics.security_rating.grade,
+                metrics.security_rating.score,
+                f"assets={metrics.security_rating.asset_count}",
+                f"open={metrics.security_rating.open_findings_count}",
+                f"kev={metrics.security_rating.kev_count}",
+            ]
+        )
 
     for item in metrics.open_findings_by_severity.items:
         yield _encode_csv_row(
@@ -148,8 +161,10 @@ def iter_dashboard_csv_chunks(
                 asset.environment,
                 asset.aggregate_risk_score,
                 f"max_score={asset.max_risk_score}",
-                f"open={asset.open_count}",
-                f"kev={asset.kev_count}",
+                f"rating={asset.rating_score:.1f}({asset.rating_grade})"
+                if asset.rating_score is not None and asset.rating_grade
+                else f"open={asset.open_count}",
+                f"open={asset.open_count};kev={asset.kev_count}",
             ]
         )
 
@@ -177,7 +192,11 @@ def iter_dashboard_csv_chunks(
                 group.open_count,
                 f"crit_high={group.critical_high_count}",
                 f"overdue={group.overdue_count}",
-                f"avg_risk={group.avg_risk_score}",
+                (
+                    f"avg_risk={group.avg_risk_score};rating={group.rating_score:.1f}({group.rating_grade})"
+                    if group.rating_score is not None and group.rating_grade
+                    else f"avg_risk={group.avg_risk_score}"
+                ),
             ]
         )
 
@@ -250,7 +269,12 @@ def build_compact_security_pdf(
             f"Open Findings: {metrics.open_findings_by_severity.total_open}    "
             f"Open KEV: {metrics.open_kev_findings.total_open_kev} "
             f"(Overdue KEV: {metrics.open_kev_findings.overdue_kev_count})    "
-            f"Covered Assets: {metrics.coverage_by_source.covered_assets}/{metrics.coverage_by_source.total_assets}",
+            f"Covered Assets: {metrics.coverage_by_source.covered_assets}/{metrics.coverage_by_source.total_assets}"
+            + (
+                f"    Rating: {metrics.security_rating.score:.1f} ({metrics.security_rating.grade})"
+                if metrics.security_rating is not None
+                else ""
+            ),
         ),
         (
             "F1",
@@ -315,18 +339,23 @@ def build_compact_security_pdf(
             (
                 "F3",
                 8,
-                f"  {'Asset':<26} {'Env':<8} {'Crit':<4} {'Open':<5} {'KEV':<4} {'Max':<6} {'AggRisk':<8} Group",
+                f"  {'Asset':<22} {'Env':<7} {'Crit':<4} {'Open':<5} {'KEV':<4} {'Rating':<9} {'AggRisk':<8} Group",
             )
         )
         for asset in metrics.top_risky_assets[:10]:
+            rating_str = (
+                f"{asset.rating_score:.1f}({asset.rating_grade})"
+                if asset.rating_score is not None and asset.rating_grade
+                else "n/a"
+            )
             lines.append(
                 (
                     "F3",
                     8,
-                    f"  {asset.asset_name[:25]:<26} {asset.environment[:7]:<8} "
+                    f"  {asset.asset_name[:21]:<22} {asset.environment[:6]:<7} "
                     f"{asset.criticality:<4} {asset.open_count:<5} {asset.kev_count:<4} "
-                    f"{asset.max_risk_score:<6.1f} {asset.aggregate_risk_score:<8.1f} "
-                    f"{asset.owner_group_name[:18]}",
+                    f"{rating_str:<9} {asset.aggregate_risk_score:<8.1f} "
+                    f"{asset.owner_group_name[:16]}",
                 )
             )
 
@@ -350,13 +379,18 @@ def build_compact_security_pdf(
         lines.append(("F1", 9, ""))
         lines.append(("F2", 11, "5. Findings by Group"))
         for grp in metrics.findings_by_group[:12]:
+            rating_suffix = (
+                f" Rating:{grp.rating_score:.1f}({grp.rating_grade})"
+                if grp.rating_score is not None and grp.rating_grade
+                else ""
+            )
             lines.append(
                 (
                     "F3",
                     8,
-                    f"  {grp.group_name[:26]:<27} Open:{grp.open_count:<4} "
+                    f"  {grp.group_name[:22]:<23} Open:{grp.open_count:<4} "
                     f"Crit/High:{grp.critical_high_count:<4} Overdue:{grp.overdue_count:<4} "
-                    f"AvgRisk:{grp.avg_risk_score:.1f}",
+                    f"AvgRisk:{grp.avg_risk_score:.1f}{rating_suffix}",
                 )
             )
 

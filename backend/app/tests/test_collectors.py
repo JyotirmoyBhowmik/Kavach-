@@ -181,7 +181,7 @@ async def test_collector_enrollment_one_time_token_and_signed_config(
         },
     )
     assert replay_enroll.status_code == 401
-    assert replay_enroll.json()["error"]["code"] == "COLLECTOR_ENROLLMENT_INVALID"
+    assert replay_enroll.json()["code"] == "COLLECTOR_ENROLLMENT_INVALID"
 
     # Admin GET must never expose enrollment token, API key, or signing secret
     get_resp = await client.get(f"/api/v1/collectors/{enrolled['collector_id']}", headers=headers)
@@ -288,7 +288,7 @@ async def test_collector_tampered_payload_and_tampered_config_rejected(
         headers=signed_headers,
     )
     assert resp.status_code == 401
-    assert resp.json()["error"]["code"] == "COLLECTOR_SIGNATURE_INVALID"
+    assert resp.json()["code"] == "COLLECTOR_SIGNATURE_INVALID"
 
     # Stale timestamp (> 5 minutes old) must also fail
     stale_headers = _signed_headers(
@@ -363,7 +363,7 @@ async def test_revoked_collector_rejected_immediately(
     )
     hb_resp = await client.post("/api/v1/collectors/heartbeat", content=hb_body, headers=hb_headers)
     assert hb_resp.status_code == 401
-    assert hb_resp.json()["error"]["code"] == "COLLECTOR_REVOKED"
+    assert hb_resp.json()["code"] == "COLLECTOR_REVOKED"
 
     batch_body = _sample_batch_bytes("lan-after-revoke")
     batch_headers = _signed_headers(
@@ -379,7 +379,7 @@ async def test_revoked_collector_rejected_immediately(
         headers=batch_headers,
     )
     assert batch_resp.status_code == 401
-    assert batch_resp.json()["error"]["code"] == "COLLECTOR_REVOKED"
+    assert batch_resp.json()["code"] == "COLLECTOR_REVOKED"
 
 
 @pytest.mark.asyncio
@@ -440,7 +440,7 @@ async def test_collector_rate_limit_offline_alert_mtls_and_cross_tenant_isolatio
         headers=no_mtls_headers,
     )
     assert mtls_denied.status_code == 403
-    assert mtls_denied.json()["error"]["code"] == "COLLECTOR_MTLS_REQUIRED"
+    assert mtls_denied.json()["code"] == "COLLECTOR_MTLS_REQUIRED"
 
     # Per-collector rate limit = 2/min: 1st and 2nd succeed, 3rd returns 429 + Retry-After
     valid_headers = _signed_headers(

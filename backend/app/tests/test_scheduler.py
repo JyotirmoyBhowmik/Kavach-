@@ -223,13 +223,13 @@ async def test_internal_job_signature_failures_and_replay_protection(
     # 1. Missing signature headers -> 401
     resp_missing = await client.post("/internal/jobs/run", content=body)
     assert resp_missing.status_code == 401
-    assert resp_missing.json()["error"]["code"] == "INTERNAL_JOB_SIGNATURE_INVALID"
+    assert resp_missing.json()["code"] == "INTERNAL_JOB_SIGNATURE_INVALID"
 
     # 2. Invalid signature (wrong secret) -> 401
     bad_headers = _signed_headers(body, secret="wrong-secret-key-that-is-over-32-characters-long!")
     resp_bad = await client.post("/internal/jobs/run", content=body, headers=bad_headers)
     assert resp_bad.status_code == 401
-    assert resp_bad.json()["error"]["code"] == "INTERNAL_JOB_SIGNATURE_INVALID"
+    assert resp_bad.json()["code"] == "INTERNAL_JOB_SIGNATURE_INVALID"
 
     # 3. Tampered payload after signing -> 401
     headers_for_empty = _signed_headers(body)
@@ -239,14 +239,14 @@ async def test_internal_job_signature_failures_and_replay_protection(
         headers=headers_for_empty,
     )
     assert resp_tampered.status_code == 401
-    assert resp_tampered.json()["error"]["code"] == "INTERNAL_JOB_SIGNATURE_INVALID"
+    assert resp_tampered.json()["code"] == "INTERNAL_JOB_SIGNATURE_INVALID"
 
     # 4. Stale timestamp outside replay window (>300s) -> 401
     stale_ts = int((datetime.now(UTC) - timedelta(seconds=600)).timestamp())
     stale_headers = _signed_headers(body, timestamp=stale_ts)
     resp_stale = await client.post("/internal/jobs/run", content=body, headers=stale_headers)
     assert resp_stale.status_code == 401
-    assert resp_stale.json()["error"]["code"] == "INTERNAL_JOB_SIGNATURE_INVALID"
+    assert resp_stale.json()["code"] == "INTERNAL_JOB_SIGNATURE_INVALID"
 
     # 5. Valid signed call succeeds -> 200, then exact replay with same nonce -> 401 REPLAY_DETECTED
     replay_headers = _signed_headers(body, nonce="unique-replay-test-nonce-0001")
@@ -255,7 +255,7 @@ async def test_internal_job_signature_failures_and_replay_protection(
 
     resp_replay = await client.post("/internal/jobs/run", content=body, headers=replay_headers)
     assert resp_replay.status_code == 401
-    assert resp_replay.json()["error"]["code"] == "INTERNAL_JOB_REPLAY_DETECTED"
+    assert resp_replay.json()["code"] == "INTERNAL_JOB_REPLAY_DETECTED"
 
     # 6. Missing INTERNAL_JOB_SECRET fails closed with 503
     unconfigured_settings = test_settings.model_copy(update={"internal_job_secret": ""})
@@ -274,7 +274,7 @@ async def test_internal_job_signature_failures_and_replay_protection(
         headers=_signed_headers(body),
     )
     assert resp_unconfigured.status_code == 503
-    assert resp_unconfigured.json()["error"]["code"] == "INTERNAL_JOB_NOT_CONFIGURED"
+    assert resp_unconfigured.json()["code"] == "INTERNAL_JOB_NOT_CONFIGURED"
 
 
 @pytest.mark.asyncio

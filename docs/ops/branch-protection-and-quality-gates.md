@@ -76,3 +76,4 @@ Both `frontend/scripts/verify-prod-bundle.mjs` (`npm run test:bundle`) and `fron
 - `demoFixtures` / `demo-fixtures` / `demo_fixtures`
 - Any `fixtures` module path or symbol
 - `example.local`, `Role test accounts`, `KavachAdmin!2026`, `KavachUser!2026`, `KavachE2E!`, `DEMO_TOTP_CODE`, or `DEMO_RECOVERY_CODES`
+- `Demo preview simulator`, `Fake Connector`, `type: 'fake'` / `fake_connector`, or `connectorFixtures`

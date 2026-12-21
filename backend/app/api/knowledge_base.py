@@ -248,6 +248,32 @@ async def trigger_kb_sync(
     return results
 
 
+@kb_v1_router.post(
+    "/seed-bundle",
+    dependencies=[Depends(rate_limit_tenant("assets_write"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
+    summary="Import the offline KB/CVSS seed bundle so the first scan is not empty (platform admin only)",
+)
+async def import_kb_seed_bundle(
+    payload: dict[str, object] | None = None,
+    _principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN)),
+    session: AsyncSession = Depends(get_platform_db_session),
+) -> dict[str, object]:
+    from app.repositories.kb_repository import KbRepository
+    from app.services.kb.seed_bundle import import_seed_bundle
+
+    summary = await import_seed_bundle(kb_repo=KbRepository(session), payload=payload)
+    await session.commit()
+    return {
+        "bundle_version": summary.bundle_version,
+        "advisories_parsed": summary.advisories_parsed,
+        "advisories_upserted": summary.advisories_upserted,
+        "epss_scores_applied": summary.epss_scores_applied,
+        "malformed_count": summary.malformed_count,
+        "cvss_mismatch_count": summary.cvss_mismatch_count,
+    }
+
+
 @kb_v1_router.get(
     "/alerts",
     response_model=KbSyncAlertListResponse,

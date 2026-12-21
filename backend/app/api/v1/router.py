@@ -17,6 +17,7 @@ from app.api.integrations import integrations_v1_router
 from app.api.knowledge_base import kb_v1_router
 from app.api.matching import matching_v1_router
 from app.api.notifications import notifications_v1_router
+from app.api.ratings import ratings_v1_router
 from app.api.reporting import reporting_v1_router
 from app.api.retention import retention_v1_router
 from app.api.scans import scans_v1_router
@@ -42,6 +43,7 @@ api_v1_router.include_router(matching_v1_router)
 api_v1_router.include_router(findings_v1_router)
 api_v1_router.include_router(integrations_v1_router)
 api_v1_router.include_router(kb_v1_router)
+api_v1_router.include_router(ratings_v1_router)
 api_v1_router.include_router(reporting_v1_router)
 api_v1_router.include_router(retention_v1_router)
 api_v1_router.include_router(assessments_v1_router)

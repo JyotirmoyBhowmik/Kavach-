@@ -73,3 +73,6 @@ exclude = ["alembic/"]
 asyncio_mode = "auto"
 testpaths = ["app/tests"]
 addopts = "-q --strict-markers"
+markers = [
+  "pg: tests requiring a live PostgreSQL 16 database (enabled with RUN_PG_TESTS=1)",
+]

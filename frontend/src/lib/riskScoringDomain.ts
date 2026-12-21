@@ -112,15 +112,17 @@ export function computeRiskScoreClient(
     activeWeights.internet_exposure_weight;
 
   let cvssNorm = 0;
-  let cvssRaw = 'Not scored';
+  let cvssRaw = 'CVSS pending';
   let cvssAvail = false;
+  let cvssExcluded = true;
   let cvssExpl =
-    'No CVSS base score enriched yet; contributes 0 points until NVD or scanner score arrives.';
+    'CVSS pending — excluded from risk scoring and remaining weights are re-normalized to 100%.';
   if (inputs.cvss_score !== null && Number.isFinite(inputs.cvss_score)) {
     const clamped = Math.max(0, Math.min(10, inputs.cvss_score));
     cvssNorm = roundTo(clamped * 10, 2);
     cvssRaw = `${clamped.toFixed(1)} / 10.0`;
     cvssAvail = true;
+    cvssExcluded = false;
     cvssExpl = `CVSS base score ${clamped.toFixed(1)} scales to ${String(Math.round(cvssNorm))}/100 technical severity.`;
   }
 
@@ -195,6 +197,7 @@ export function computeRiskScoreClient(
     normalized_score: number;
     weight: number;
     available: boolean;
+    excluded: boolean;
     explanation: string;
   }> = [
     {
@@ -204,6 +207,7 @@ export function computeRiskScoreClient(
       normalized_score: cvssNorm,
       weight: activeWeights.cvss_weight,
       available: cvssAvail,
+      excluded: cvssExcluded,
       explanation: cvssExpl,
     },
     {
@@ -213,6 +217,7 @@ export function computeRiskScoreClient(
       normalized_score: epssNorm,
       weight: activeWeights.epss_weight,
       available: epssAvail,
+      excluded: false,
       explanation: epssExpl,
     },
     {
@@ -222,6 +227,7 @@ export function computeRiskScoreClient(
       normalized_score: kevNorm,
       weight: activeWeights.kev_weight,
       available: true,
+      excluded: false,
       explanation: kevExpl,
     },
     {
@@ -231,6 +237,7 @@ export function computeRiskScoreClient(
       normalized_score: vendorNorm,
       weight: activeWeights.vendor_score_weight,
       available: vendorAvail,
+      excluded: false,
       explanation: vendorExpl,
     },
     {
@@ -240,6 +247,7 @@ export function computeRiskScoreClient(
       normalized_score: critNorm,
       weight: activeWeights.asset_criticality_weight,
       available: true,
+      excluded: false,
       explanation: critExpl,
     },
     {
@@ -249,14 +257,16 @@ export function computeRiskScoreClient(
       normalized_score: expNorm,
       weight: activeWeights.internet_exposure_weight,
       available: true,
+      excluded: false,
       explanation: expExpl,
     },
   ];
 
+  const activeWeightSum = specs.reduce((acc, spec) => acc + (spec.excluded ? 0 : spec.weight), 0) || denom;
   let totalScore = 0;
   const factors: RiskFactorBreakdown[] = specs.map((spec) => {
-    const ratio = spec.weight / denom;
-    const contribution = roundTo(spec.normalized_score * ratio, 2);
+    const ratio = spec.excluded ? 0 : spec.weight / activeWeightSum;
+    const contribution = spec.excluded ? 0 : roundTo(spec.normalized_score * ratio, 2);
     totalScore += contribution;
     return {
       factor: spec.factor,
@@ -267,6 +277,7 @@ export function computeRiskScoreClient(
       effective_weight_pct: roundTo(ratio * 100, 1),
       contribution,
       available: spec.available,
+      excluded: spec.excluded,
       explanation: spec.explanation,
     };
   });

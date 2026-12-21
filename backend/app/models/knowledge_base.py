@@ -96,6 +96,18 @@ class KbAdvisory(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="ck_kb_advisories_cvss_range",
         ),
         CheckConstraint(
+            "cvss_status IN ('scored', 'pending', 'rejected')",
+            name="ck_kb_advisories_cvss_status_valid",
+        ),
+        CheckConstraint(
+            "cvss_v4_score IS NULL OR (cvss_v4_score >= 0.0 AND cvss_v4_score <= 10.0)",
+            name="ck_kb_advisories_cvss_v4_range",
+        ),
+        CheckConstraint(
+            "cvss_calculated_score IS NULL OR (cvss_calculated_score >= 0.0 AND cvss_calculated_score <= 10.0)",
+            name="ck_kb_advisories_cvss_calc_range",
+        ),
+        CheckConstraint(
             "epss_score IS NULL OR (epss_score >= 0.0 AND epss_score <= 1.0)",
             name="ck_kb_advisories_epss_range",
         ),
@@ -117,6 +129,16 @@ class KbAdvisory(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     severity: Mapped[str] = mapped_column(String(16), nullable=False, default="info")
     cvss_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     cvss_vector: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    cvss_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    cvss_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    cvss_retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cvss_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    cvss_mismatch: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    cvss_calculated_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cvss_v4_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cvss_v4_vector: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    distro_severity: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    distro_severity_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
     cwe: Mapped[str | None] = mapped_column(String(64), nullable=True)
     epss_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     epss_percentile: Mapped[float | None] = mapped_column(Float, nullable=True)

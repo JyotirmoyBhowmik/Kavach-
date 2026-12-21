@@ -8,6 +8,7 @@ import {
 } from '../lib/assetDomain';
 import type { AssetRecord, TeamRecord, UserSummary } from '../types/api';
 import { AssetInstalledSoftwarePanel } from './AssetInstalledSoftwarePanel';
+import { AssetRatingCard } from './AssetRatingCard';
 
 interface AssetDetailViewProps {
   asset: AssetRecord;
@@ -254,6 +255,8 @@ export function AssetDetailView({
           )}
         </div>
       </div>
+
+      <AssetRatingCard asset={asset} />
 
       <AssetInstalledSoftwarePanel assetId={asset.id} />
     </section>

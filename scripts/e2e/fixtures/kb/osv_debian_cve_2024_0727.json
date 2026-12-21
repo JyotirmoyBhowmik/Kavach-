@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.6.0",
+  "id": "DEBIAN-CVE-2024-0727",
+  "modified": "2026-04-01T12:00:00Z",
+  "published": "2024-01-26T09:15:08Z",
+  "aliases": [
+    "CVE-2024-0727"
+  ],
+  "summary": "OpenSSL PKCS12 null pointer dereference (offline E2E fixture)",
+  "details": "Processing a maliciously formatted PKCS12 file may lead OpenSSL to crash leading to a potential Denial of Service attack (offline E2E fixture).",
+  "severity": [
+    {
+      "type": "CVSS_V3",
+      "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+    }
+  ],
+  "database_specific": {
+    "severity": "MEDIUM",
+    "cvss_score": 5.5,
+    "cwe_ids": [
+      "CWE-476"
+    ],
+    "license": "CC-BY-4.0"
+  },
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "Debian:12",
+        "name": "openssl",
+        "purl": "pkg:deb/debian/openssl?arch=source"
+      },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "3.0.11-1~deb12u2"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "references": [
+    {
+      "type": "ADVISORY",
+      "url": "https://security-tracker.debian.org/tracker/CVE-2024-0727"
+    }
+  ]
+}

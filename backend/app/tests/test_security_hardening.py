@@ -138,7 +138,7 @@ async def test_request_body_limit_middleware_blocks_oversized_content_length_and
 
         too_big = await client.post("/api/v1/echo", content=b"a" * 300)
         assert too_big.status_code == 413
-        assert too_big.json()["error"]["code"] == "REQUEST_BODY_TOO_LARGE"
+        assert too_big.json()["code"] == "REQUEST_BODY_TOO_LARGE"
         assert too_big.headers["x-content-type-options"] == "nosniff"
 
 

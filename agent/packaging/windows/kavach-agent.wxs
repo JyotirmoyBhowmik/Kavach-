@@ -57,7 +57,7 @@
             Start="auto"
             ErrorControl="normal"
             Account="LocalSystem"
-            Arguments="--config &quot;C:\ProgramData\Kavach\agent\agent.conf&quot;"
+            Arguments="--config &quot;[DATA_DIR]agent.conf&quot;"
             Vital="yes">
           <util:ServiceConfig
               FirstFailureActionType="restart"
@@ -77,17 +77,25 @@
       </Component>
     </ComponentGroup>
 
+    <?if $(sys.BUILDARCH) = arm64 ?>
+      <?define UtilCABinary = Wix4UtilCA_ARM64 ?>
+    <?else ?>
+      <?define UtilCABinary = Wix4UtilCA_X64 ?>
+    <?endif ?>
+
     <!-- Custom actions run inside kavach-agent.exe itself so zero external C++/C# CA DLLs are needed -->
     <CustomAction
         Id="SetProvisionCmd"
         Property="RunProvisionCA"
+        HideTarget="yes"
         Value="&quot;[#KavachAgentExe]&quot; --provision --config &quot;[DATA_DIR]agent.conf&quot; --server-url &quot;[SERVER_URL]&quot; --enrollment-token &quot;[ENROLLMENT_TOKEN]&quot; --proxy-url &quot;[PROXY_URL]&quot; --ca-bundle &quot;[CA_BUNDLE_PATH]&quot; --enable-wua=[ENABLE_WUA]" />
 
     <CustomAction
         Id="RunProvisionCA"
-        BinaryRef="Wix4UtilCA_X64"
+        BinaryRef="$(var.UtilCABinary)"
         DllEntry="WixQuietExec64"
         Execute="deferred"
+        HideTarget="yes"
         Impersonate="no"
         Return="check" />
 
@@ -98,7 +106,7 @@
 
     <CustomAction
         Id="RunUninstallCleanupCA"
-        BinaryRef="Wix4UtilCA_X64"
+        BinaryRef="$(var.UtilCABinary)"
         DllEntry="WixQuietExec64"
         Execute="deferred"
         Impersonate="no"

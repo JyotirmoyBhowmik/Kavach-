@@ -13,6 +13,7 @@ import {
   type BarShapeProps,
 } from 'recharts';
 import { SEVERITY_COLORS } from '../lib/reportingDomain';
+import { getGradeStyles } from '../lib/ratingDomain';
 import type { DashboardMetricsResponse } from '../types/api';
 import { ChartPanel } from './ChartPanel';
 
@@ -264,25 +265,42 @@ export function GroupBacklogPanel({
               <th scope="col" className="px-4 py-2.5 text-right">
                 Avg Risk
               </th>
+              <th scope="col" className="px-4 py-2.5 text-right">
+                Rating
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
-            {groupItems.map((g) => (
-              <tr key={g.group_id}>
-                <td className="px-4 py-2.5 font-medium text-slate-900">{g.group_name}</td>
-                <td className="px-4 py-2.5 text-right font-mono tabular-nums">{g.open_count}</td>
-                <td className="px-4 py-2.5 text-right font-mono tabular-nums">
-                  {g.critical_high_count}
-                </td>
-                <td className="px-4 py-2.5 text-right font-mono tabular-nums text-red-700">
-                  {g.overdue_count}
-                </td>
-                <td className="px-4 py-2.5 text-right font-mono tabular-nums">{g.kev_count}</td>
-                <td className="px-4 py-2.5 text-right font-mono tabular-nums">
-                  {g.avg_risk_score.toFixed(1)}
-                </td>
-              </tr>
-            ))}
+            {groupItems.map((g) => {
+              const gStyles = getGradeStyles(g.rating_grade);
+              return (
+                <tr key={g.group_id}>
+                  <td className="px-4 py-2.5 font-medium text-slate-900">{g.group_name}</td>
+                  <td className="px-4 py-2.5 text-right font-mono tabular-nums">{g.open_count}</td>
+                  <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                    {g.critical_high_count}
+                  </td>
+                  <td className="px-4 py-2.5 text-right font-mono tabular-nums text-red-700">
+                    {g.overdue_count}
+                  </td>
+                  <td className="px-4 py-2.5 text-right font-mono tabular-nums">{g.kev_count}</td>
+                  <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                    {g.avg_risk_score.toFixed(1)}
+                  </td>
+                  <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                    {g.rating_score !== null && g.rating_score !== undefined && g.rating_grade ? (
+                      <span
+                        className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums ${gStyles.bg} ${gStyles.border} ${gStyles.text}`}
+                      >
+                        {g.rating_grade} · {g.rating_score.toFixed(1)}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-400">—</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       }

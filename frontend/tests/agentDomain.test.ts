@@ -128,7 +128,7 @@ test('filterAssetPackages and formatAgentLastSeen handle empty and matching inpu
   assert.equal(filterAssetPackages(list, '', 'pypi')[0]?.name, 'fastapi');
   assert.equal(filterAssetPackages(list, 'fast', 'deb').length, 0);
 
-  assert.equal(formatAgentLastSeen(null), 'Never');
+  assert.equal(formatAgentLastSeen(null), 'Never checked in');
   assert.equal(formatAgentLastSeen('2026-12-17T00:00:00Z', Date.parse('2026-12-17T00:02:00Z')), '2m ago');
   assert.equal(formatAgentLastSeen('2026-12-17T00:00:00Z', Date.parse('2026-12-17T03:00:00Z')), '3h ago');
 });

@@ -10,6 +10,7 @@ import type {
   SourceCoverageItem,
   TeamRecord,
 } from '../types/api';
+import { computeAssetRating, computeScopeRating } from './ratingDomain';
 
 export const OPEN_METRIC_STATUSES = new Set<string>([
   'open',
@@ -50,6 +51,15 @@ export function computeTopRiskyAssets(
     const grp = groupsById.get(asset.owner_team_id);
     const scores = list.map((f) => Number(f.risk_score));
     const agg = round2(scores.reduce((a, b) => a + b, 0));
+    const rating = computeAssetRating(
+      list.map((f) => ({
+        risk_score: Number(f.risk_score),
+        status: f.status,
+        is_kev: f.is_kev,
+        internet_exposed: asset.internet_exposed,
+      })),
+      { internetExposed: asset.internet_exposed },
+    );
     riskyAssets.push({
       asset_id: asset.id,
       asset_name: asset.name,
@@ -65,6 +75,8 @@ export function computeTopRiskyAssets(
       max_risk_score: round2(Math.max(...scores)),
       avg_risk_score: round2(agg / scores.length),
       aggregate_risk_score: agg,
+      rating_score: rating.score,
+      rating_grade: rating.grade,
     });
   }
   riskyAssets.sort(
@@ -128,6 +140,35 @@ export function computeGroupFindingsBreakdown(
     const list = openByGroup.get(gid) ?? [];
     const grp = groupsById.get(gid);
     const scores = list.map((f) => Number(f.risk_score));
+    const groupAssets = Array.from(assetsById.values()).filter((a) => a.owner_team_id === gid);
+    const openByAsset = new Map<string, FindingListItem[]>();
+    for (const f of list) {
+      const bucket = openByAsset.get(f.asset_id) ?? [];
+      bucket.push(f);
+      openByAsset.set(f.asset_id, bucket);
+    }
+    const gRating = computeScopeRating(
+      groupAssets.map((a) => {
+        const aFindings = openByAsset.get(a.id) ?? [];
+        const r = computeAssetRating(
+          aFindings.map((f) => ({
+            risk_score: Number(f.risk_score),
+            status: f.status,
+            is_kev: f.is_kev,
+            internet_exposed: a.internet_exposed,
+          })),
+          { internetExposed: a.internet_exposed },
+        );
+        return {
+          score: r.score,
+          grade: r.grade,
+          criticality: a.criticality,
+          open_findings_count: r.open_findings_count,
+          kev_count: r.kev_count,
+          internet_exposed_count: r.internet_exposed_count,
+        };
+      }),
+    );
     findingsByGroup.push({
       group_id: gid,
       group_name: grp?.name ?? `Group ${gid.slice(0, 8)}`,
@@ -137,6 +178,8 @@ export function computeGroupFindingsBreakdown(
       overdue_count: list.filter((f) => f.sla_due && new Date(f.sla_due).getTime() < nowMs).length,
       kev_count: list.filter((f) => f.is_kev).length,
       avg_risk_score: scores.length ? round2(scores.reduce((a, b) => a + b, 0) / scores.length) : 0,
+      rating_score: gRating.score,
+      rating_grade: gRating.grade,
     });
   }
   findingsByGroup.sort(
