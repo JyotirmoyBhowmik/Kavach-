@@ -68,6 +68,7 @@ from app.services.finding_workflow import (
     validate_transition_or_raise,
 )
 from app.services.identity_engine import format_seen_by_label
+from app.services.patch_plan import build_mitigation_guidance, classify_fix_status
 from app.services.remediation_loop import (
     VerificationMethod,
     VerificationStatus,
@@ -313,6 +314,7 @@ class FindingService:
             verified_at=finding.verified_at,
             first_seen_at=finding.first_seen_at,
             last_seen_at=finding.last_seen_at,
+            last_inventory_at=getattr(asset, "last_inventory_at", None),
             reopened_count=int(finding.reopened_count or 0),
             port=finding.port,
             protocol=finding.protocol,
@@ -337,6 +339,21 @@ class FindingService:
                 current_status=finding.status,
             ),
             match_confidence=getattr(finding, "match_confidence", None),
+            fix_status=(
+                _fix_status := classify_fix_status(getattr(finding, "match_evidence", None))
+            ),
+            mitigation_guidance=(
+                build_mitigation_guidance(
+                    fix_status=_fix_status,
+                    package_name=str((getattr(finding, "match_evidence", None) or {}).get("package_name") or "") or None,
+                    ecosystem=str((getattr(finding, "match_evidence", None) or {}).get("ecosystem") or "") or None,
+                    cve_or_id=vuln.cve_id or vuln.external_id,
+                    is_kev=bool(vuln.is_kev),
+                    internet_exposed=bool(asset.internet_exposed),
+                )
+                or None
+            ),
+            match_evidence=dict(finding.match_evidence) if getattr(finding, "match_evidence", None) else None,
             vex_suppression_id=getattr(finding, "vex_suppression_id", None),
             verification_status=str(getattr(finding, "verification_status", "none") or "none"),
             verification_method=getattr(finding, "verification_method", None),
@@ -388,7 +405,7 @@ class FindingService:
 
         verifications = bundle.get("verifications", [])
         return FindingDetailResponse(
-            **base_item.model_dump(),
+            **base_item.model_dump(exclude={"match_evidence"}),
             vulnerability_description=vuln.description,
             cvss_vector=vuln.cvss_vector,
             cvss_version=getattr(vuln, "cvss_version", None),

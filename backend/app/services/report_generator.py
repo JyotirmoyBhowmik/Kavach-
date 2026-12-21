@@ -3,9 +3,13 @@ from __future__ import annotations
 import csv
 import io
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC
+from typing import TYPE_CHECKING
 
-from app.schemas.reporting import DashboardMetricsResponse
+from app.services.pdf_writer import MAX_PDF_PAYLOAD_BYTES, PdfDocument, TableColumn
+
+if TYPE_CHECKING:
+    from app.schemas.reporting import DashboardMetricsResponse
 
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n")
 _LEADING_FORMULA_CHARS = ("=", "+", "-", "@")
@@ -27,6 +31,17 @@ def _encode_csv_row(values: list[object]) -> bytes:
     writer = csv.writer(buf, lineterminator="\r\n")
     writer.writerow([sanitize_csv_cell(v) for v in values])
     return buf.getvalue().encode("utf-8")
+
+
+def _summarize_rating_trend(metrics: DashboardMetricsResponse) -> str:
+    trend = list(getattr(metrics, "rating_trend_90d", None) or [])
+    if not trend:
+        return "n/a (no daily rating snapshots yet)"
+    first = trend[0]
+    last = trend[-1]
+    delta = float(last.score) - float(first.score)
+    sign = "+" if delta >= 0 else ""
+    return f"{first.score:.1f} ({first.grade}) -> {last.score:.1f} ({last.grade}) [{sign}{delta:.1f} over {len(trend)}d]"
 
 
 def iter_dashboard_csv_chunks(
@@ -130,6 +145,21 @@ def iter_dashboard_csv_chunks(
                 f"assets={metrics.security_rating.asset_count}",
                 f"open={metrics.security_rating.open_findings_count}",
                 f"kev={metrics.security_rating.kev_count}",
+            ]
+        )
+    rating_trend = list(getattr(metrics, "rating_trend_90d", None) or [])
+    if rating_trend:
+        first, last = rating_trend[0], rating_trend[-1]
+        yield _encode_csv_row(
+            [
+                "summary",
+                "rating_trend_90d",
+                "score_delta",
+                f"{first.grade}->{last.grade}",
+                round(float(last.score) - float(first.score), 2),
+                f"start={first.score}",
+                f"end={last.score}",
+                f"days={len(rating_trend)}",
             ]
         )
 
@@ -238,230 +268,211 @@ def build_dashboard_csv_bytes(
     return b"".join(iter_dashboard_csv_chunks(metrics, report_type=report_type))
 
 
-def _pdf_escape(text: str) -> str:
-    cleaned = text.replace("\r", " ").replace("\n", " ").replace("\t", " ")
-    ascii_text = cleaned.encode("ascii", errors="replace").decode("ascii")
-    return ascii_text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-
-
 def build_compact_security_pdf(
     metrics: DashboardMetricsResponse,
     *,
     report_type: str = "executive",
     title: str | None = None,
 ) -> bytes:
-    """Generate a compact, serverless-friendly PDF 1.4 report (Summary + Top Risks + SLA Status)."""
+    """Generate a compact, FlateDecode-compressed US-Letter PDF 1.4 posture report."""
     resolved_title = title or (
         "Kavach Executive Security Posture Report"
         if report_type == "executive"
         else "Kavach Analyst Risk & SLA Report"
     )
     generated_str = metrics.generated_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    cov_total = max(0, int(metrics.coverage_by_source.total_assets))
+    cov_covered = max(0, int(metrics.coverage_by_source.covered_assets))
+    cov_pct = (cov_covered / cov_total * 100.0) if cov_total > 0 else 0.0
 
-    lines: list[tuple[str, int, str]] = [
-        ("F2", 15, resolved_title),
-        ("F1", 9, f"Generated: {generated_str}  |  Scope: {metrics.scope_key}  |  Type: {report_type.upper()}"),
-        ("F1", 9, "-" * 94),
-        ("F2", 11, "1. Executive Summary"),
-        (
-            "F1",
-            9,
-            f"Open Findings: {metrics.open_findings_by_severity.total_open}    "
-            f"Open KEV: {metrics.open_kev_findings.total_open_kev} "
-            f"(Overdue KEV: {metrics.open_kev_findings.overdue_kev_count})    "
-            f"Covered Assets: {metrics.coverage_by_source.covered_assets}/{metrics.coverage_by_source.total_assets}"
-            + (
-                f"    Rating: {metrics.security_rating.score:.1f} ({metrics.security_rating.grade})"
-                if metrics.security_rating is not None
-                else ""
-            ),
-        ),
-        (
-            "F1",
-            9,
-            "Open by Severity: "
-            + " | ".join(
-                f"{item.severity.upper()}: {item.count}"
-                for item in metrics.open_findings_by_severity.items
-            ),
-        ),
-        (
-            "F1",
-            9,
-            f"Overall MTTR: "
-            f"{metrics.mttr_by_severity.overall_avg_mttr_hours:.1f} hrs "
-            f"({metrics.mttr_by_severity.overall_resolved_count} resolved)"
-            if metrics.mttr_by_severity.overall_avg_mttr_hours is not None
-            else "Overall MTTR: No resolved findings recorded in window",
-        ),
-        ("F1", 9, ""),
-        ("F2", 11, "2. SLA Status & Remediation Velocity"),
-        (
-            "F1",
-            9,
-            f"SLA Compliance: {metrics.sla_compliance.compliance_pct:.1f}%    "
-            f"Compliant: {metrics.sla_compliance.compliant_count}/{metrics.sla_compliance.total_evaluated}    "
-            f"Overdue: {metrics.sla_compliance.overdue_count}    "
-            f"Approaching (48h): {metrics.sla_compliance.approaching_count}",
-        ),
-        (
-            "F1",
-            9,
-            f"90-Day Trend: +{metrics.trend_90d.total_new} new  /  -{metrics.trend_90d.total_closed} closed    "
-            f"Connectors Healthy: {metrics.connector_health.healthy_count}/{metrics.connector_health.connectors_total}    "
-            f"Collectors Online: {metrics.connector_health.collectors_online}/{metrics.connector_health.collectors_total}",
-        ),
-        (
-            "F1",
-            9,
-            f"Reopen Rate: {metrics.reopen_metrics.reopen_rate_pct:.1f}% "
-            f"({metrics.reopen_metrics.reopened_findings_count}/{metrics.reopen_metrics.ever_resolved_count}, "
-            f"{metrics.reopen_metrics.total_reopened_events} events)    "
-            f"Agent Coverage: {metrics.agent_coverage.coverage_pct:.1f}% "
-            f"({metrics.agent_coverage.assets_with_agent}/{metrics.agent_coverage.total_assets} assets)",
-        ),
-    ]
-
-    for mttr_item in metrics.mttr_by_severity.items:
-        mttr_label = (
-            f"{mttr_item.avg_mttr_hours:.1f}h ({mttr_item.resolved_count} fixed)"
-            if mttr_item.avg_mttr_hours is not None
-            else "n/a (0 fixed)"
-        )
-        lines.append(("F3", 8, f"  MTTR {mttr_item.severity.upper():<8} -> {mttr_label}"))
-
-    lines.append(("F1", 9, ""))
-    lines.append(("F2", 11, "3. Top Risks — Top 10 Risky Assets"))
-    if not metrics.top_risky_assets:
-        lines.append(("F1", 9, "  No open findings recorded on active assets."))
-    else:
-        lines.append(
-            (
-                "F3",
-                8,
-                f"  {'Asset':<22} {'Env':<7} {'Crit':<4} {'Open':<5} {'KEV':<4} {'Rating':<9} {'AggRisk':<8} Group",
-            )
-        )
-        for asset in metrics.top_risky_assets[:10]:
-            rating_str = (
-                f"{asset.rating_score:.1f}({asset.rating_grade})"
-                if asset.rating_score is not None and asset.rating_grade
-                else "n/a"
-            )
-            lines.append(
-                (
-                    "F3",
-                    8,
-                    f"  {asset.asset_name[:21]:<22} {asset.environment[:6]:<7} "
-                    f"{asset.criticality:<4} {asset.open_count:<5} {asset.kev_count:<4} "
-                    f"{rating_str:<9} {asset.aggregate_risk_score:<8.1f} "
-                    f"{asset.owner_group_name[:16]}",
-                )
-            )
-
-    lines.append(("F1", 9, ""))
-    lines.append(("F2", 11, "4. Open CISA KEV Findings (Top 10)"))
-    if not metrics.open_kev_findings.items:
-        lines.append(("F1", 9, "  No active CISA KEV findings."))
-    else:
-        for kev in metrics.open_kev_findings.items[:10]:
-            sla_flag = "OVERDUE" if kev.is_overdue else "ON_TRACK"
-            lines.append(
-                (
-                    "F3",
-                    8,
-                    f"  {(kev.cve_id or 'NO-CVE'):<15} {kev.severity.upper():<8} "
-                    f"Score {kev.risk_score:<5.1f} {sla_flag:<9} {kev.asset_name[:20]:<20} {kev.title[:28]}",
-                )
-            )
-
-    if metrics.findings_by_group:
-        lines.append(("F1", 9, ""))
-        lines.append(("F2", 11, "5. Findings by Group"))
-        for grp in metrics.findings_by_group[:12]:
-            rating_suffix = (
-                f" Rating:{grp.rating_score:.1f}({grp.rating_grade})"
-                if grp.rating_score is not None and grp.rating_grade
-                else ""
-            )
-            lines.append(
-                (
-                    "F3",
-                    8,
-                    f"  {grp.group_name[:22]:<23} Open:{grp.open_count:<4} "
-                    f"Crit/High:{grp.critical_high_count:<4} Overdue:{grp.overdue_count:<4} "
-                    f"AvgRisk:{grp.avg_risk_score:.1f}{rating_suffix}",
-                )
-            )
-
-    # Paginate into US Letter (612 x 792 pt) content streams
-    pages_ops: list[str] = []
-    current_ops: list[str] = ["BT"]
-    y = 752
-    for font_key, font_size, text in lines:
-        line_step = font_size + 4
-        if y - line_step < 50:
-            current_ops.append("ET")
-            pages_ops.append("\n".join(current_ops))
-            current_ops = ["BT"]
-            y = 752
-        escaped = _pdf_escape(text)
-        current_ops.append(f"/{font_key} {font_size} Tf 1 0 0 1 42 {y} Tm ({escaped}) Tj")
-        y -= line_step
-    current_ops.append("ET")
-    pages_ops.append("\n".join(current_ops))
-
-    # Build minimal valid PDF 1.4 objects
-    # 1: Catalog, 2: Pages, 3: F1 Helvetica, 4: F2 Helvetica-Bold, 5: F3 Courier
-    # Subsequent pairs: (page_obj, content_obj)
-    objects: list[bytes] = []
-    page_obj_ids: list[int] = []
-    next_obj_id = 6
-    page_pairs: list[tuple[int, int, str]] = []
-    for content_stream in pages_ops:
-        page_id = next_obj_id
-        content_id = next_obj_id + 1
-        next_obj_id += 2
-        page_obj_ids.append(page_id)
-        page_pairs.append((page_id, content_id, content_stream))
-
-    kids_str = " ".join(f"{pid} 0 R" for pid in page_obj_ids)
-    objects.append(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
-    objects.append(f"2 0 obj\n<< /Type /Pages /Kids [ {kids_str} ] /Count {len(page_obj_ids)} >>\nendobj\n".encode("ascii"))
-    objects.append(b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n")
-    objects.append(b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n")
-    objects.append(b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n")
-
-    for page_id, content_id, content_stream in page_pairs:
-        stream_bytes = content_stream.encode("ascii", errors="replace")
-        page_obj = (
-            f"{page_id} 0 obj\n"
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-            f"/Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> "
-            f"/Contents {content_id} 0 R >>\nendobj\n"
-        ).encode("ascii")
-        content_obj = (
-            f"{content_id} 0 obj\n<< /Length {len(stream_bytes)} >>\nstream\n".encode("ascii")
-            + stream_bytes
-            + b"\nendstream\nendobj\n"
-        )
-        objects.append(page_obj)
-        objects.append(content_obj)
-
-    buf = io.BytesIO()
-    buf.write(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
-    offsets: list[int] = [0]
-    for obj_bytes in objects:
-        offsets.append(buf.tell())
-        buf.write(obj_bytes)
-
-    xref_pos = buf.tell()
-    total_objs = len(objects) + 1
-    buf.write(f"xref\n0 {total_objs}\n".encode("ascii"))
-    buf.write(b"0000000000 65535 f \n")
-    for off in offsets[1:]:
-        buf.write(f"{off:010d} 00000 n \n".encode("ascii"))
-    buf.write(
-        f"trailer\n<< /Size {total_objs} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+    doc = PdfDocument(
+        title=resolved_title,
+        subtitle=f"Scope: {metrics.scope_key}  |  Type: {report_type.upper()}",
+        footer_left=f"Kavach {report_type.upper()} Report | {generated_str}",
+        max_bytes=MAX_PDF_PAYLOAD_BYTES,
     )
-    return buf.getvalue()
+    doc.add_title_block(
+        [
+            f"Generated: {generated_str}  |  Scope: {metrics.scope_key}  |  Type: {report_type.upper()}",
+        ]
+    )
+
+    # 1. Executive Summary: Posture, Rating & Trend
+    rating_line = (
+        f"Security Rating: {metrics.security_rating.score:.1f} ({metrics.security_rating.grade})"
+        if metrics.security_rating is not None
+        else "Security Rating: n/a"
+    )
+    doc.add_section_heading("1. Executive Summary, Rating & Trend")
+    doc.add_paragraph(
+        f"Open Findings: {metrics.open_findings_by_severity.total_open}   |   "
+        f"Open KEV: {metrics.open_kev_findings.total_open_kev} "
+        f"(Overdue KEV: {metrics.open_kev_findings.overdue_kev_count})   |   "
+        f"{rating_line}",
+        font_key="F2",
+    )
+    doc.add_paragraph(f"90-Day Rating Trend: {_summarize_rating_trend(metrics)}")
+    doc.add_paragraph(
+        "Open by Severity: "
+        + "  |  ".join(
+            f"{item.severity.upper()}: {item.count}"
+            for item in metrics.open_findings_by_severity.items
+        )
+    )
+    mttr_line = (
+        f"Overall MTTR: {metrics.mttr_by_severity.overall_avg_mttr_hours:.1f} hrs "
+        f"({metrics.mttr_by_severity.overall_resolved_count} resolved)"
+        if metrics.mttr_by_severity.overall_avg_mttr_hours is not None
+        else "Overall MTTR: No resolved findings recorded in window"
+    )
+    doc.add_paragraph(mttr_line)
+    doc.add_spacer(4)
+
+    # 2. SLA Status & Remediation Velocity
+    doc.add_section_heading("2. SLA Status, Velocity & Operational Health")
+    doc.add_paragraph(
+        f"SLA Compliance: {metrics.sla_compliance.compliance_pct:.1f}%   |   "
+        f"Compliant: {metrics.sla_compliance.compliant_count}/{metrics.sla_compliance.total_evaluated}   |   "
+        f"Overdue: {metrics.sla_compliance.overdue_count}   |   "
+        f"Approaching (48h): {metrics.sla_compliance.approaching_count}",
+    )
+    doc.add_paragraph(
+        f"90-Day Finding Velocity: +{metrics.trend_90d.total_new} new / -{metrics.trend_90d.total_closed} closed   |   "
+        f"Reopen Rate: {metrics.reopen_metrics.reopen_rate_pct:.1f}% "
+        f"({metrics.reopen_metrics.reopened_findings_count}/{metrics.reopen_metrics.ever_resolved_count}, "
+        f"{metrics.reopen_metrics.total_reopened_events} events)",
+    )
+    doc.add_paragraph(
+        f"Asset Coverage: {cov_pct:.1f}% ({cov_covered}/{cov_total} assets)   |   "
+        f"Agent Coverage: {metrics.agent_coverage.coverage_pct:.1f}% "
+        f"({metrics.agent_coverage.assets_with_agent}/{metrics.agent_coverage.total_assets} assets)   |   "
+        f"Connectors Healthy: {metrics.connector_health.healthy_count}/{metrics.connector_health.connectors_total}   |   "
+        f"Collectors Online: {metrics.connector_health.collectors_online}/{metrics.connector_health.collectors_total}",
+    )
+    doc.add_table(
+        columns=[
+            TableColumn("Severity", 110, font_key="F1"),
+            TableColumn("Resolved", 72, align="right"),
+            TableColumn("Avg MTTR (hrs)", 110, align="right"),
+            TableColumn("Avg MTTR (days)", 110, align="right"),
+            TableColumn("Notes", 130, font_key="F1"),
+        ],
+        rows=[
+            [
+                m.severity.upper(),
+                m.resolved_count,
+                f"{m.avg_mttr_hours:.1f}" if m.avg_mttr_hours is not None else "n/a",
+                f"{m.avg_mttr_days:.1f}" if m.avg_mttr_days is not None else "n/a",
+                "fixed within window" if m.resolved_count > 0 else "no resolved items",
+            ]
+            for m in metrics.mttr_by_severity.items
+        ],
+        empty_message="No MTTR data recorded.",
+    )
+
+    # 3. Top Risks — Top 10 Risky Assets
+    doc.add_section_heading("3. Top Risks - Top 10 Risky Assets")
+    doc.add_table(
+        columns=[
+            TableColumn("Asset", 128, font_key="F1", max_lines=2),
+            TableColumn("Env", 52, font_key="F1"),
+            TableColumn("Crit", 34, align="right"),
+            TableColumn("Open", 36, align="right"),
+            TableColumn("KEV", 32, align="right"),
+            TableColumn("Rating", 64),
+            TableColumn("AggRisk", 52, align="right"),
+            TableColumn("Owner Group", 134, font_key="F1", max_lines=2),
+        ],
+        rows=[
+            [
+                asset.asset_name,
+                asset.environment,
+                asset.criticality,
+                asset.open_count,
+                asset.kev_count,
+                (
+                    f"{asset.rating_score:.1f}({asset.rating_grade})"
+                    if asset.rating_score is not None and asset.rating_grade
+                    else "n/a"
+                ),
+                f"{asset.aggregate_risk_score:.1f}",
+                asset.owner_group_name,
+            ]
+            for asset in metrics.top_risky_assets[:10]
+        ],
+        empty_message="No open findings recorded on active assets.",
+    )
+
+    # 4. Open CISA KEV Findings
+    doc.add_section_heading("4. Open CISA KEV Findings")
+    doc.add_table(
+        columns=[
+            TableColumn("CVE", 90),
+            TableColumn("Sev", 48, font_key="F1"),
+            TableColumn("Risk", 38, align="right"),
+            TableColumn("SLA", 54, font_key="F1"),
+            TableColumn("Due", 58),
+            TableColumn("Asset", 104, font_key="F1", max_lines=2),
+            TableColumn("Title", 140, font_key="F1", max_lines=2),
+        ],
+        rows=[
+            [
+                kev.cve_id or "NO-CVE",
+                kev.severity.upper(),
+                f"{kev.risk_score:.1f}",
+                "OVERDUE" if kev.is_overdue else "ON_TRACK",
+                str(kev.kev_due_date) if kev.kev_due_date else "-",
+                kev.asset_name,
+                kev.title,
+            ]
+            for kev in metrics.open_kev_findings.items[:15]
+        ],
+        empty_message="No active CISA KEV findings.",
+    )
+
+    # 5. Coverage by Source
+    if metrics.coverage_by_source.items:
+        doc.add_section_heading("5. Source & Scanner Coverage")
+        doc.add_table(
+            columns=[
+                TableColumn("Source", 160, font_key="F1"),
+                TableColumn("Assets Covered", 120, align="right"),
+                TableColumn("Total Findings", 120, align="right"),
+                TableColumn("Open Findings", 132, align="right"),
+            ],
+            rows=[
+                [src.source, src.assets_count, src.findings_count, src.open_count]
+                for src in metrics.coverage_by_source.items
+            ],
+        )
+
+    # 6. Findings by Group
+    if metrics.findings_by_group:
+        doc.add_section_heading("6. Findings & Rating by Group")
+        doc.add_table(
+            columns=[
+                TableColumn("Group", 180, font_key="F1", max_lines=2),
+                TableColumn("Open", 52, align="right"),
+                TableColumn("Crit/High", 64, align="right"),
+                TableColumn("Overdue", 58, align="right"),
+                TableColumn("AvgRisk", 68, align="right"),
+                TableColumn("Rating", 110),
+            ],
+            rows=[
+                [
+                    grp.group_name,
+                    grp.open_count,
+                    grp.critical_high_count,
+                    grp.overdue_count,
+                    f"{grp.avg_risk_score:.1f}",
+                    (
+                        f"{grp.rating_score:.1f} ({grp.rating_grade})"
+                        if grp.rating_score is not None and grp.rating_grade
+                        else "n/a"
+                    ),
+                ]
+                for grp in metrics.findings_by_group[:20]
+            ],
+        )
+
+    return doc.render()

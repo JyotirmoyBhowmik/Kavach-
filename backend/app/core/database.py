@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+import logging
 from typing import Any
 from uuid import UUID
 
@@ -15,7 +16,10 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings, get_settings
+from app.core.db_retry import run_with_cold_start_retry
 from app.core.security import Principal, get_current_principal
+
+logger = logging.getLogger("kavach.database")
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
@@ -67,24 +71,50 @@ async def set_rls_context(
     tenant_id: UUID | None = None,
     bypass_rls: bool = False,
     auth_lookup: bool = False,
+    retry_on_cold_start: bool = True,
 ) -> None:
     """Bind transaction-local PostgreSQL RLS GUCs using ``set_config(..., is_local=true)``.
 
     Equivalent to ``SET LOCAL app.tenant_id = ...`` while using parameterized SQL compatible
     with Neon's PgBouncer transaction pooler (resets automatically at COMMIT/ROLLBACK).
+    Retries transient cold-start connection errors when waking a sleeping serverless DB.
     """
-    await session.execute(
-        text(
-            "SELECT "
-            "set_config('app.tenant_id', :tenant_id, true), "
-            "set_config('app.bypass_rls', :bypass_rls, true), "
-            "set_config('app.auth_lookup', :auth_lookup, true)"
-        ),
-        {
-            "tenant_id": str(tenant_id) if tenant_id is not None else "",
-            "bypass_rls": "on" if bypass_rls else "off",
-            "auth_lookup": "on" if auth_lookup else "off",
-        },
+    stmt = text(
+        "SELECT "
+        "set_config('app.tenant_id', :tenant_id, true), "
+        "set_config('app.bypass_rls', :bypass_rls, true), "
+        "set_config('app.auth_lookup', :auth_lookup, true)"
+    )
+    params = {
+        "tenant_id": str(tenant_id) if tenant_id is not None else "",
+        "bypass_rls": "on" if bypass_rls else "off",
+        "auth_lookup": "on" if auth_lookup else "off",
+    }
+
+    async def _execute_set_config() -> None:
+        await session.execute(stmt, params)
+
+    if not retry_on_cold_start:
+        await _execute_set_config()
+        return
+
+    async def _reset_before_retry(attempt: int, exc: BaseException, delay: float) -> None:
+        logger.warning(
+            "Transient database connection error while setting RLS context; retrying",
+            extra={"attempt": attempt, "retry_delay_seconds": round(delay, 3), "error_type": type(exc).__name__},
+        )
+        try:
+            await session.rollback()
+        except Exception:
+            pass
+
+    await run_with_cold_start_retry(
+        _execute_set_config,
+        max_attempts=3,
+        base_delay_seconds=0.35,
+        max_delay_seconds=2.5,
+        max_elapsed_seconds=8.0,
+        on_retry=_reset_before_retry,
     )
 
 

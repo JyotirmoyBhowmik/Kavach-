@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -254,6 +254,11 @@ def evaluate_verification_outcome(
     method: str = VerificationMethod.AGENT_INVENTORY.value,
     cve_or_id: str = "",
     asset_name: str = "",
+    before_version: str | None = None,
+    after_version: str | None = None,
+    fixed_version: str | None = None,
+    package_name: str | None = None,
+    auto_verify_on_fixed_version: bool = False,
     evidence_details: dict[str, Any] | None = None,
     observed_at: datetime | None = None,
 ) -> VerificationEvaluation:
@@ -267,6 +272,14 @@ def evaluate_verification_outcome(
         base_evidence.setdefault("cve_or_id", cve_or_id)
     if asset_name:
         base_evidence.setdefault("asset_name", asset_name)
+    if package_name:
+        base_evidence.setdefault("package_name", package_name)
+    if before_version:
+        base_evidence.setdefault("previous_version", before_version)
+    if after_version:
+        base_evidence.setdefault("observed_version", after_version)
+    if fixed_version:
+        base_evidence.setdefault("fixed_version", fixed_version)
 
     if norm_status in CLOSED_EXCEPTION_HOLD_STATUSES:
         return VerificationEvaluation(
@@ -284,6 +297,7 @@ def evaluate_verification_outcome(
         if norm_status in ("fixed", "verified"):
             base_evidence["previous_status"] = norm_status
             base_evidence["regression_detected"] = True
+            ver_note = f" (observed {after_version})" if after_version else ""
             return VerificationEvaluation(
                 outcome="regressed",
                 next_finding_status="reopened",
@@ -292,8 +306,8 @@ def evaluate_verification_outcome(
                 reset_sla=True,
                 event_type="regression_reopened",
                 summary=(
-                    f"Regression detected for {cve_or_id or 'finding'} on {asset_name or 'asset'}; "
-                    f"automatically reopened from {norm_status}."
+                    f"Regression detected for {cve_or_id or 'finding'} on {asset_name or 'asset'}"
+                    f"{ver_note}; automatically reopened from {norm_status}."
                 ),
                 evidence=base_evidence,
             )
@@ -308,10 +322,25 @@ def evaluate_verification_outcome(
             evidence=base_evidence,
         )
 
-    # Evidence disappeared in fresh observation
-    if norm_status == "fixed" and not other_active_sources:
+    # Evidence disappeared in fresh observation: auto-verify if already marked fixed OR
+    # if the new inventory concretely shows the fixed package version is now installed.
+    can_auto_verify = (
+        norm_status == "fixed"
+        or (
+            auto_verify_on_fixed_version
+            and norm_status not in ("verified", "false_positive", "risk_accepted", "accepted_risk")
+            and bool(after_version)
+            and bool(fixed_version)
+        )
+    )
+    if can_auto_verify and not other_active_sources:
         base_evidence["previous_status"] = norm_status
         base_evidence["evidence_cleared"] = True
+        upgrade_note = (
+            f" ({before_version} -> {after_version}, requires >= {fixed_version})"
+            if before_version and after_version and fixed_version
+            else (f" (observed {after_version} >= {fixed_version})" if after_version and fixed_version else "")
+        )
         return VerificationEvaluation(
             outcome="verified",
             next_finding_status="verified",
@@ -321,7 +350,7 @@ def evaluate_verification_outcome(
             event_type="verification_passed",
             summary=(
                 f"Targeted verification passed via {method}: {cve_or_id or 'finding'} "
-                f"no longer present on {asset_name or 'asset'}."
+                f"resolved on {asset_name or 'asset'}{upgrade_note}."
             ),
             evidence=base_evidence,
         )
@@ -341,6 +370,50 @@ def evaluate_verification_outcome(
             else "No state transition required."
         ),
         evidence=base_evidence,
+    )
+
+
+def evaluate_inventory_verification_transition(
+    *,
+    current_finding_status: str,
+    package_name: str,
+    ecosystem: str,
+    installed_before: str | None,
+    fixed_version: str | None,
+    after_packages: Mapping[str, str],
+    cve_or_id: str,
+    asset_name: str,
+    compare_fn: Any,
+    other_active_sources: Sequence[str] = (),
+    observed_at: datetime | None = None,
+) -> VerificationEvaluation:
+    """Compare a before-inventory finding against an after-inventory package map.
+
+    When ``after_packages[package_name]`` satisfies ``fixed_version``, auto-verifies and
+    closes with before/after/fixed version evidence. When it drops back below ``fixed_version``
+    after being ``fixed`` or ``verified``, reopens as regressed with reset SLA.
+    """
+    after_version = after_packages.get(package_name) or after_packages.get(package_name.lower())
+    still_vulnerable = False
+    if after_version and fixed_version:
+        cmp_res = compare_fn(after_version, fixed_version, ecosystem)
+        still_vulnerable = cmp_res is not None and cmp_res < 0
+    elif after_version and not fixed_version:
+        still_vulnerable = True
+
+    return evaluate_verification_outcome(
+        current_finding_status=current_finding_status,
+        detected_in_observation=still_vulnerable,
+        other_active_sources=other_active_sources,
+        method=VerificationMethod.AGENT_INVENTORY.value,
+        cve_or_id=cve_or_id,
+        asset_name=asset_name,
+        before_version=installed_before,
+        after_version=after_version,
+        fixed_version=fixed_version,
+        package_name=package_name,
+        auto_verify_on_fixed_version=bool(after_version and fixed_version and not still_vulnerable),
+        observed_at=observed_at,
     )
 
 

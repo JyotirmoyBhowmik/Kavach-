@@ -12,6 +12,7 @@ from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import extract_client_ip, rate_limit_tenant
 from app.core.security import Principal, Role, require_roles
 from app.models.agent import AgentStatus
+from app.repositories.agent_operations_repository import AgentOperationsRepository
 from app.repositories.agent_release_repository import AgentReleaseRepository
 from app.repositories.agent_repository import AgentRepository
 from app.repositories.audit_repository import AuditRepository
@@ -32,7 +33,16 @@ from app.schemas.agent import (
     EnrollmentTokenListResponse,
     EnrollmentTokenResponse,
 )
+from app.schemas.agent_operations import (
+    AgentGroupScheduleListResponse,
+    AgentGroupScheduleResponse,
+    AgentGroupScheduleUpdateRequest,
+    AgentOperationsCoverageResponse,
+    AgentScanNowRequest,
+    AgentScanNowResponse,
+)
 from app.services.agent_admin_service import AgentAdminService
+from app.services.agent_operations_service import AgentOperationsService
 from app.services.agent_release_service import AgentReleaseService
 
 agents_admin_v1_router = APIRouter(prefix="/agents", tags=["agents"])
@@ -56,6 +66,19 @@ def get_agent_release_admin_service(
 ) -> AgentReleaseService:
     return AgentReleaseService(
         release_repo=AgentReleaseRepository(session),
+        iam_repo=IamRepository(session),
+        audit_repo=AuditRepository(session),
+        settings=settings,
+    )
+
+
+def get_agent_operations_service(
+    session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
+) -> AgentOperationsService:
+    return AgentOperationsService(
+        ops_repo=AgentOperationsRepository(session),
+        agent_repo=AgentRepository(session),
         iam_repo=IamRepository(session),
         audit_repo=AuditRepository(session),
         settings=settings,
@@ -141,6 +164,70 @@ async def list_agent_offline_alerts(
     service: AgentAdminService = Depends(get_agent_admin_service),
 ) -> AgentOfflineAlertListResponse:
     result = await service.list_offline_alerts(principal=principal)
+    await session.commit()
+    return result
+
+
+@agents_admin_v1_router.get(
+    "/coverage",
+    response_model=AgentOperationsCoverageResponse,
+    dependencies=[Depends(rate_limit_tenant("agents_coverage"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
+    summary="Agent coverage dashboard: covered/uncovered assets, offline, outdated, failed collectors, bulk-offline alerts",
+)
+async def get_agent_coverage(
+    principal: Principal = Depends(
+        require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR, Role.EXECUTIVE)
+    ),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: AgentOperationsService = Depends(get_agent_operations_service),
+) -> AgentOperationsCoverageResponse:
+    result = await service.get_coverage(principal=principal)
+    await session.commit()
+    return result
+
+
+@agents_admin_v1_router.get(
+    "/schedules",
+    response_model=AgentGroupScheduleListResponse,
+    dependencies=[Depends(rate_limit_tenant("agents_schedules_list"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
+    summary="List per-group inventory schedules and jitter policies",
+)
+async def list_agent_group_schedules(
+    principal: Principal = Depends(
+        require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR)
+    ),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: AgentOperationsService = Depends(get_agent_operations_service),
+) -> AgentGroupScheduleListResponse:
+    result = await service.list_schedules(principal=principal)
+    await session.commit()
+    return result
+
+
+@agents_admin_v1_router.put(
+    "/schedules/{owner_group_id}",
+    response_model=AgentGroupScheduleResponse,
+    dependencies=[Depends(rate_limit_tenant("agents_schedules_update"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    summary="Create or update per-group inventory schedule, jitter, and bulk-offline alert thresholds (admin only)",
+)
+async def upsert_agent_group_schedule(
+    owner_group_id: UUID,
+    payload: AgentGroupScheduleUpdateRequest,
+    request: Request,
+    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
+    service: AgentOperationsService = Depends(get_agent_operations_service),
+) -> AgentGroupScheduleResponse:
+    result = await service.update_schedule(
+        owner_group_id=owner_group_id,
+        payload=payload,
+        principal=principal,
+        ip_address=extract_client_ip(request, settings),
+    )
     await session.commit()
     return result
 
@@ -337,6 +424,33 @@ async def revoke_agent(
         agent_id=agent_id,
         principal=principal,
         reason=payload.reason if payload else None,
+        ip_address=extract_client_ip(request, settings),
+    )
+    await session.commit()
+    return result
+
+
+@agents_admin_v1_router.post(
+    "/{agent_id}/scan-now",
+    response_model=AgentScanNowResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit_tenant("agents_scan_now"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}},
+    summary="Queue a signed one-time read-only scan-now flag picked up on the agent's next heartbeat",
+)
+async def trigger_agent_scan_now(
+    agent_id: UUID,
+    request: Request,
+    payload: AgentScanNowRequest | None = Body(default=None),
+    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
+    service: AgentOperationsService = Depends(get_agent_operations_service),
+) -> AgentScanNowResponse:
+    result = await service.trigger_scan_now(
+        agent_id=agent_id,
+        ttl_seconds=payload.ttl_seconds if payload else 600,
+        principal=principal,
         ip_address=extract_client_ip(request, settings),
     )
     await session.commit()

@@ -20,6 +20,7 @@ export interface AssetRecord {
   criticality: number;
   internet_exposed: boolean;
   tags: Record<string, string>;
+  last_inventory_at?: string | null;
   created_at: string;
   updated_at: string;
   deleted_at?: string | null;

@@ -24,6 +24,7 @@ from app.core.rate_limit import (
     rate_limit_ip,
 )
 from app.repositories.agent_inventory_repository import AgentInventoryRepository
+from app.repositories.agent_operations_repository import AgentOperationsRepository
 from app.repositories.agent_release_repository import AgentReleaseRepository
 from app.repositories.agent_repository import AgentRepository
 from app.repositories.agent_snapshot_repository import AgentSnapshotRepository
@@ -71,6 +72,7 @@ def get_agent_machine_service(
         audit_repo=AuditRepository(session),
         rate_limiter=rate_limiter,
         settings=settings,
+        ops_repo=AgentOperationsRepository(session),
     )
 
 
@@ -84,6 +86,7 @@ def get_agent_inventory_machine_service(
         snapshot_repo=AgentSnapshotRepository(session),
         audit_repo=AuditRepository(session),
         settings=settings,
+        ops_repo=AgentOperationsRepository(session),
     )
 
 
@@ -528,7 +531,7 @@ async def agent_get_config(
         max_requests=60,
         window_seconds=3600,
     )
-    envelope = service.get_signed_config(agent=agent)
+    envelope = await service.get_signed_config_async(agent=agent)
     await session.commit()
     maybe_304 = apply_etag_or_304(
         request,

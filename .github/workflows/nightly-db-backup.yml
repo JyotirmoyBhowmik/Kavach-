@@ -53,6 +53,18 @@ jobs:
           chmod +x scripts/backup_and_restore.sh
           ./scripts/backup_and_restore.sh backup
 
+      - name: Ping backup dead-man's-switch heartbeat (if configured)
+        if: success()
+        env:
+          BACKUP_HEARTBEAT_URL: ${{ secrets.BACKUP_HEARTBEAT_URL }}
+        run: |
+          if [ -n "$BACKUP_HEARTBEAT_URL" ]; then
+            curl -fsS --max-time 10 --retry 3 "$BACKUP_HEARTBEAT_URL" >/dev/null
+            echo "Backup heartbeat pinged successfully."
+          else
+            echo "BACKUP_HEARTBEAT_URL not set; skipping heartbeat ping."
+          fi
+
       - name: Scrub temporary backup workspace
         if: always()
         run: rm -rf /tmp/kavach-backup-*

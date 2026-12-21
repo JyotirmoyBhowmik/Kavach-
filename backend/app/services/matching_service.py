@@ -38,6 +38,10 @@ from app.services.identity_engine import (
     SourceObservation,
     reconcile_finding_sources,
 )
+from app.services.matching.comparators import (
+    compare_ecosystem_version,
+    compose_package_version,
+)
 from app.services.matching.matcher import (
     AffectedRangeInput,
     EndpointContext,
@@ -617,7 +621,54 @@ class MatchingService:
             else:
                 reconciled_status = FindingStatus.FIXED.value
 
-            if prev_status == FindingStatus.FIXED.value:
+            pkg_ver_map = {
+                (r.name or "").strip().lower(): compose_package_version(
+                    r.version,
+                    epoch=getattr(r, "epoch", None),
+                    release=getattr(r, "release", None),
+                )
+                for r in pkg_rows
+                if getattr(r, "name", None) and getattr(r, "version", None)
+            }
+            ev = dict(getattr(finding, "match_evidence", None) or {})
+            ev_pkg = str(ev.get("package_name") or "").strip()
+            ev_eco = str(ev.get("ecosystem") or "").strip().lower()
+            ev_installed_before = str(ev.get("installed_version") or "").strip() or None
+            ev_fixed_ver = str(ev.get("fixed_version") or "").strip() or None
+            observed_after_ver = pkg_ver_map.get(ev_pkg.lower()) if ev_pkg else None
+            ev_range_type = (
+                "DPKG"
+                if ev_eco.startswith("deb")
+                else "RPM"
+                if ev_eco.startswith("rpm")
+                else "APK"
+                if ev_eco.startswith("apk")
+                else "MSRC_KB"
+                if ev_eco.startswith("windows")
+                else "SEMVER"
+            )
+            confirmed_upgrade = bool(
+                observed_after_ver
+                and ev_fixed_ver
+                and compare_ecosystem_version(
+                    ev_range_type,
+                    ev_eco,
+                    observed_after_ver,
+                    ev_fixed_ver,
+                )
+                >= 0
+            )
+
+            if prev_status == FindingStatus.FIXED.value or (
+                confirmed_upgrade
+                and prev_status
+                not in (
+                    FindingStatus.VERIFIED.value,
+                    FindingStatus.RISK_ACCEPTED.value,
+                    FindingStatus.ACCEPTED_RISK.value,
+                    FindingStatus.FALSE_POSITIVE.value,
+                )
+            ):
                 vuln = await self._repo.get_vulnerability_by_id(
                     tenant_id=tenant_id,
                     vulnerability_id=finding.vulnerability_id,
@@ -629,6 +680,11 @@ class MatchingService:
                     method=finding.verification_method or VerificationMethod.AGENT_INVENTORY.value,
                     cve_or_id=(vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id),
                     asset_name=asset.name,
+                    before_version=ev_installed_before,
+                    after_version=observed_after_ver,
+                    fixed_version=ev_fixed_ver,
+                    package_name=ev_pkg or None,
+                    auto_verify_on_fixed_version=confirmed_upgrade,
                     evidence_details={
                         "asset_id": str(asset.id),
                         "snapshot_id": str(snapshot.id) if snapshot else None,
@@ -639,6 +695,7 @@ class MatchingService:
                 if eval_res.outcome == "verified":
                     finding.status = FindingStatus.VERIFIED.value
                     finding.verified_at = now
+                    finding.fixed_at = finding.fixed_at or now
                     finding.sla_due = None
                     finding.verification_status = VerificationStatus.VERIFIED.value
                     finding.verification_method = (

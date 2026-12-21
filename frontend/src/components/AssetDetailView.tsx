@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, Globe, Lock, Pencil, Trash2 } from 'lucide-react';
+import { formatInventoryFreshness, freshnessTextClass } from '../lib/agentOperations';
 import {
   ASSET_ENVIRONMENTS,
   ASSET_TYPES,
@@ -8,6 +9,7 @@ import {
 } from '../lib/assetDomain';
 import type { AssetRecord, TeamRecord, UserSummary } from '../types/api';
 import { AssetInstalledSoftwarePanel } from './AssetInstalledSoftwarePanel';
+import { AssetPatchPlanCard } from './AssetPatchPlanCard';
 import { AssetRatingCard } from './AssetRatingCard';
 
 interface AssetDetailViewProps {
@@ -49,6 +51,7 @@ export function AssetDetailView({
   const envLabel =
     ASSET_ENVIRONMENTS.find((e) => e.value === asset.environment)?.label ?? asset.environment;
   const tagEntries = Object.entries(asset.tags);
+  const freshness = formatInventoryFreshness(asset.last_inventory_at);
 
   const handleConfirmDelete = async () => {
     setDeleteError(null);
@@ -220,6 +223,19 @@ export function AssetDetailView({
               </dd>
             </div>
             <div className="grid grid-cols-1 gap-1 py-3 sm:grid-cols-3 sm:gap-4">
+              <dt className="font-medium text-slate-600">Last Inventory</dt>
+              <dd className="sm:col-span-2 tabular-nums">
+                <span className={`font-mono font-medium ${freshnessTextClass(freshness.level)}`}>
+                  {freshness.label}
+                </span>
+                {asset.last_inventory_at && (
+                  <span className="ml-2 text-xs text-slate-500">
+                    {formatIsoTimestamp(asset.last_inventory_at)}
+                  </span>
+                )}
+              </dd>
+            </div>
+            <div className="grid grid-cols-1 gap-1 py-3 sm:grid-cols-3 sm:gap-4">
               <dt className="font-medium text-slate-600">Created At</dt>
               <dd className="sm:col-span-2 text-slate-800 tabular-nums">
                 {formatIsoTimestamp(asset.created_at)}
@@ -257,6 +273,8 @@ export function AssetDetailView({
       </div>
 
       <AssetRatingCard asset={asset} />
+
+      <AssetPatchPlanCard asset={asset} />
 
       <AssetInstalledSoftwarePanel assetId={asset.id} />
     </section>

@@ -1,0 +1,401 @@
+{
+  "bundle_version": "lab-2026.12.1",
+  "description": "Offline multi-distro fixture feed bundle for the isolated Kavach Docker lab (Debian 12, Ubuntu 22.04, Rocky 9, Alpine 3.18). Zero exploit code.",
+  "ubuntu_codename": "jammy",
+  "nvd": {
+    "resultsPerPage": 4,
+    "startIndex": 0,
+    "totalResults": 4,
+    "vulnerabilities": [
+      {
+        "cve": {
+          "id": "CVE-2024-0727",
+          "vulnStatus": "Analyzed",
+          "published": "2024-01-26T09:15:08.500Z",
+          "lastModified": "2024-11-21T08:50:00.000Z",
+          "descriptions": [
+            {
+              "lang": "en",
+              "value": "Processing a malformed PKCS12 file may lead OpenSSL to crash with a NULL pointer dereference (Denial of Service)."
+            }
+          ],
+          "metrics": {
+            "cvssMetricV31": [
+              {
+                "source": "nvd@nist.gov",
+                "type": "Primary",
+                "cvssData": {
+                  "version": "3.1",
+                  "vectorString": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H",
+                  "baseScore": 5.5,
+                  "baseSeverity": "MEDIUM"
+                }
+              }
+            ]
+          },
+          "weaknesses": [
+            {
+              "description": [
+                {
+                  "lang": "en",
+                  "value": "CWE-476"
+                }
+              ]
+            }
+          ],
+          "references": [
+            {
+              "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-0727"
+            }
+          ]
+        }
+      },
+      {
+        "cve": {
+          "id": "CVE-2023-6129",
+          "vulnStatus": "Analyzed",
+          "published": "2024-01-09T11:15:09.000Z",
+          "lastModified": "2024-11-21T08:40:00.000Z",
+          "descriptions": [
+            {
+              "lang": "en",
+              "value": "The POLY1305 MAC implementation in OpenSSL can corrupt internal state on certain PowerPC CPUs when called repeatedly."
+            }
+          ],
+          "metrics": {
+            "cvssMetricV31": [
+              {
+                "source": "nvd@nist.gov",
+                "type": "Primary",
+                "cvssData": {
+                  "version": "3.1",
+                  "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                  "baseScore": 7.5,
+                  "baseSeverity": "HIGH"
+                }
+              }
+            ]
+          },
+          "weaknesses": [
+            {
+              "description": [
+                {
+                  "lang": "en",
+                  "value": "CWE-787"
+                }
+              ]
+            }
+          ],
+          "references": [
+            {
+              "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-6129"
+            }
+          ]
+        }
+      },
+      {
+        "cve": {
+          "id": "CVE-2023-38545",
+          "vulnStatus": "Analyzed",
+          "published": "2023-10-18T11:15:10.000Z",
+          "lastModified": "2024-11-21T08:15:00.000Z",
+          "descriptions": [
+            {
+              "lang": "en",
+              "value": "Heap-based buffer overflow in libcurl SOCKS5 hostname resolution."
+            }
+          ],
+          "metrics": {
+            "cvssMetricV31": [
+              {
+                "source": "nvd@nist.gov",
+                "type": "Primary",
+                "cvssData": {
+                  "version": "3.1",
+                  "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+                  "baseScore": 9.8,
+                  "baseSeverity": "CRITICAL"
+                }
+              }
+            ]
+          },
+          "weaknesses": [
+            {
+              "description": [
+                {
+                  "lang": "en",
+                  "value": "CWE-122"
+                }
+              ]
+            }
+          ],
+          "references": [
+            {
+              "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-38545"
+            }
+          ]
+        }
+      },
+      {
+        "cve": {
+          "id": "CVE-2023-45853",
+          "vulnStatus": "Analyzed",
+          "published": "2023-10-14T22:15:09.000Z",
+          "lastModified": "2024-11-21T08:05:00.000Z",
+          "descriptions": [
+            {
+              "lang": "en",
+              "value": "Integer overflow and heap buffer overflow in MiniZip zipOpenNewFileInZip4_64 bundled with zlib."
+            }
+          ],
+          "metrics": {
+            "cvssMetricV31": [
+              {
+                "source": "nvd@nist.gov",
+                "type": "Primary",
+                "cvssData": {
+                  "version": "3.1",
+                  "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+                  "baseScore": 9.8,
+                  "baseSeverity": "CRITICAL"
+                }
+              }
+            ]
+          },
+          "weaknesses": [
+            {
+              "description": [
+                {
+                  "lang": "en",
+                  "value": "CWE-787"
+                }
+              ]
+            }
+          ],
+          "references": [
+            {
+              "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-45853"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "cisa_kev": {
+    "catalogVersion": "lab-2026.12",
+    "dateReleased": "2026-12-01T00:00:00Z",
+    "vulnerabilities": [
+      {
+        "cveID": "CVE-2023-38545",
+        "vendorProject": "haxx",
+        "product": "curl",
+        "vulnerabilityName": "curl SOCKS5 Heap-Based Buffer Overflow Vulnerability",
+        "dateAdded": "2023-10-18",
+        "dueDate": "2023-11-08",
+        "shortDescription": "Fixture KEV entry demonstrating KEV prioritization alongside CVSS in the isolated lab.",
+        "requiredAction": "Upgrade curl/libcurl to the vendor-fixed release.",
+        "knownRansomwareCampaignUse": "Unknown",
+        "cwes": [
+          "CWE-122"
+        ]
+      }
+    ]
+  },
+  "debian": {
+    "openssl": {
+      "CVE-2024-0727": {
+        "description": "OpenSSL PKCS12 NULL pointer dereference.",
+        "releases": {
+          "bookworm": {
+            "status": "resolved",
+            "fixed_version": "3.0.11-1~deb12u2",
+            "urgency": "low"
+          }
+        }
+      },
+      "CVE-2023-6129": {
+        "description": "OpenSSL POLY1305 MAC corruption.",
+        "releases": {
+          "bookworm": {
+            "status": "resolved",
+            "fixed_version": "3.0.11-1~deb12u2",
+            "urgency": "medium"
+          }
+        }
+      },
+      "CVE-2023-5363": {
+        "description": "OpenSSL cipher key/IV truncation (intentionally omitted from fixture NVD to demonstrate CVSS pending).",
+        "releases": {
+          "bookworm": {
+            "status": "resolved",
+            "fixed_version": "3.0.11-1~deb12u1",
+            "urgency": "medium"
+          }
+        }
+      }
+    },
+    "libssl3": {
+      "CVE-2024-0727": {
+        "description": "OpenSSL PKCS12 NULL pointer dereference.",
+        "releases": {
+          "bookworm": {
+            "status": "resolved",
+            "fixed_version": "3.0.11-1~deb12u2",
+            "urgency": "low"
+          }
+        }
+      },
+      "CVE-2023-6129": {
+        "description": "OpenSSL POLY1305 MAC corruption.",
+        "releases": {
+          "bookworm": {
+            "status": "resolved",
+            "fixed_version": "3.0.11-1~deb12u2",
+            "urgency": "medium"
+          }
+        }
+      }
+    },
+    "zlib1g": {
+      "CVE-2023-45853": {
+        "description": "zlib/MiniZip integer overflow.",
+        "releases": {
+          "bookworm": {
+            "status": "open",
+            "urgency": "high"
+          }
+        }
+      }
+    }
+  },
+  "ubuntu_oval_xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<oval_definitions xmlns=\"http://oval.mitre.org/XMLSchema/oval-definitions-5\" xmlns:linux-def=\"http://oval.mitre.org/XMLSchema/oval-definitions-5#linux\">\n  <definitions>\n    <definition id=\"oval:com.ubuntu.jammy:def:6712100000\" version=\"1\" class=\"patch\">\n      <metadata>\n        <title>USN-6712-1 -- OpenSSL vulnerability</title>\n        <description>OpenSSL could be made to crash if it received a malformed PKCS12 file.</description>\n        <reference source=\"USN\" ref_id=\"USN-6712-1\" ref_url=\"https://ubuntu.com/security/notices/USN-6712-1\"/>\n        <reference source=\"CVE\" ref_id=\"CVE-2024-0727\" ref_url=\"https://ubuntu.com/security/CVE-2024-0727\"/>\n        <advisory>\n          <severity>Medium</severity>\n          <issued date=\"2024-03-26\"/>\n          <cve>CVE-2024-0727</cve>\n        </advisory>\n      </metadata>\n      <criteria>\n        <criterion test_ref=\"oval:com.ubuntu.jammy:tst:1\" comment=\"libssl3 is earlier than fixed\"/>\n      </criteria>\n    </definition>\n    <definition id=\"oval:com.ubuntu.jammy:def:6583100000\" version=\"1\" class=\"patch\">\n      <metadata>\n        <title>USN-6583-1 -- OpenSSL POLY1305 vulnerability</title>\n        <description>OpenSSL POLY1305 MAC corruption on affected platforms.</description>\n        <reference source=\"USN\" ref_id=\"USN-6583-1\" ref_url=\"https://ubuntu.com/security/notices/USN-6583-1\"/>\n        <reference source=\"CVE\" ref_id=\"CVE-2023-6129\" ref_url=\"https://ubuntu.com/security/CVE-2023-6129\"/>\n        <advisory>\n          <severity>Medium</severity>\n          <issued date=\"2024-01-16\"/>\n          <cve>CVE-2023-6129</cve>\n        </advisory>\n      </metadata>\n      <criteria>\n        <criterion test_ref=\"oval:com.ubuntu.jammy:tst:2\" comment=\"libssl3 is earlier than fixed\"/>\n      </criteria>\n    </definition>\n  </definitions>\n  <tests>\n    <linux-def:dpkginfo_test id=\"oval:com.ubuntu.jammy:tst:1\" version=\"1\" check=\"all\">\n      <linux-def:object object_ref=\"oval:com.ubuntu.jammy:obj:1\"/>\n      <linux-def:state state_ref=\"oval:com.ubuntu.jammy:ste:1\"/>\n    </linux-def:dpkginfo_test>\n    <linux-def:dpkginfo_test id=\"oval:com.ubuntu.jammy:tst:2\" version=\"1\" check=\"all\">\n      <linux-def:object object_ref=\"oval:com.ubuntu.jammy:obj:1\"/>\n      <linux-def:state state_ref=\"oval:com.ubuntu.jammy:ste:1\"/>\n    </linux-def:dpkginfo_test>\n  </tests>\n  <objects>\n    <linux-def:dpkginfo_object id=\"oval:com.ubuntu.jammy:obj:1\" version=\"1\">\n      <linux-def:name>libssl3</linux-def:name>\n    </linux-def:dpkginfo_object>\n  </objects>\n  <states>\n    <linux-def:dpkginfo_state id=\"oval:com.ubuntu.jammy:ste:1\" version=\"1\">\n      <linux-def:evr datatype=\"debian_evr_string\" operation=\"less than\">3.0.2-0ubuntu1.15</linux-def:evr>\n    </linux-def:dpkginfo_state>\n  </states>\n</oval_definitions>\n",
+  "rocky_csaf": [
+    {
+      "document": {
+        "category": "csaf_security_advisory",
+        "title": "Rocky Linux Security Advisory: openssl (RLSA-2024:1234)",
+        "aggregate_severity": {
+          "text": "Important"
+        },
+        "tracking": {
+          "id": "RLSA-2024:1234",
+          "initial_release_date": "2024-04-04T11:00:00Z",
+          "current_release_date": "2024-04-04T11:00:00Z"
+        }
+      },
+      "product_tree": {
+        "branches": [
+          {
+            "category": "product_version",
+            "name": "Rocky Linux 9",
+            "product": {
+              "product_id": "Rocky-9",
+              "name": "Rocky Linux 9 BaseOS"
+            }
+          }
+        ],
+        "relationships": [
+          {
+            "category": "default_component_of",
+            "product_reference": "openssl-libs-1:3.0.7-27.el9_3.x86_64",
+            "relates_to_product_reference": "Rocky-9",
+            "full_product_name": {
+              "product_id": "Rocky-9:openssl-libs-1:3.0.7-27.el9_3.x86_64",
+              "name": "openssl-libs-1:3.0.7-27.el9_3.x86_64"
+            }
+          },
+          {
+            "category": "default_component_of",
+            "product_reference": "openssl-libs-1:3.0.7-27.el9_3.aarch64",
+            "relates_to_product_reference": "Rocky-9",
+            "full_product_name": {
+              "product_id": "Rocky-9:openssl-libs-1:3.0.7-27.el9_3.aarch64",
+              "name": "openssl-libs-1:3.0.7-27.el9_3.aarch64"
+            }
+          },
+          {
+            "category": "default_component_of",
+            "product_reference": "curl-minimal-7.76.1-26.el9_3.2.x86_64",
+            "relates_to_product_reference": "Rocky-9",
+            "full_product_name": {
+              "product_id": "Rocky-9:curl-minimal-7.76.1-26.el9_3.2.x86_64",
+              "name": "curl-minimal-7.76.1-26.el9_3.2.x86_64"
+            }
+          },
+          {
+            "category": "default_component_of",
+            "product_reference": "curl-minimal-7.76.1-26.el9_3.2.aarch64",
+            "relates_to_product_reference": "Rocky-9",
+            "full_product_name": {
+              "product_id": "Rocky-9:curl-minimal-7.76.1-26.el9_3.2.aarch64",
+              "name": "curl-minimal-7.76.1-26.el9_3.2.aarch64"
+            }
+          }
+        ]
+      },
+      "vulnerabilities": [
+        {
+          "cve": "CVE-2024-0727",
+          "product_status": {
+            "fixed": [
+              "Rocky-9:openssl-libs-1:3.0.7-27.el9_3.x86_64",
+              "Rocky-9:openssl-libs-1:3.0.7-27.el9_3.aarch64"
+            ]
+          }
+        },
+        {
+          "cve": "CVE-2023-38545",
+          "product_status": {
+            "fixed": [
+              "Rocky-9:curl-minimal-7.76.1-26.el9_3.2.x86_64",
+              "Rocky-9:curl-minimal-7.76.1-26.el9_3.2.aarch64"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "alpine_secdb": {
+    "distroversion": "v3.18",
+    "reponame": "main",
+    "packages": [
+      {
+        "pkg": {
+          "name": "libcrypto3",
+          "secfixes": {
+            "3.1.4-r5": [
+              "CVE-2024-0727"
+            ],
+            "3.1.4-r3": [
+              "CVE-2023-6129"
+            ]
+          }
+        }
+      },
+      {
+        "pkg": {
+          "name": "libssl3",
+          "secfixes": {
+            "3.1.4-r5": [
+              "CVE-2024-0727"
+            ],
+            "3.1.4-r3": [
+              "CVE-2023-6129"
+            ]
+          }
+        }
+      },
+      {
+        "pkg": {
+          "name": "zlib",
+          "secfixes": {
+            "1.2.13-r2": [
+              "CVE-2023-45853"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "epss_csv": "#model_version:v2025.03.14,score_date:2026-12-01T00:00:00+0000\ncve,epss,percentile\nCVE-2024-0727,0.00850,0.42000\nCVE-2023-6129,0.00210,0.23000\nCVE-2023-38545,0.22400,0.96100\nCVE-2023-45853,0.04120,0.88000\n"
+}

@@ -665,7 +665,10 @@ def test_pure_snapshot_diff_and_export_formats_from_fixtures() -> None:
         generated_at=now,
     )
     assert pdf_bundle.payload_bytes.startswith(b"%PDF-1.4")
-    assert b"TO BE TESTED IN STAGING" in pdf_bundle.payload_bytes
+    from app.services.pdf_writer import extract_pdf_pages_text
+
+    extracted_pdf = "\n".join(extract_pdf_pages_text(pdf_bundle.payload_bytes))
+    assert "TO BE TESTED IN STAGING" in extracted_pdf
     assert pdf_bundle.content_sha256 == hashlib.sha256(pdf_bundle.payload_bytes).hexdigest()
 
     csv_bundle = build_assessment_export_bundle(

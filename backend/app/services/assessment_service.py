@@ -736,3 +736,224 @@ class AssessmentService:
             assessment.snapshot_sha256,
             iter_assessment_csv_chunks(assessment_dict, report_type=report_type.value),
         )
+
+    async def create_share_link(
+        self,
+        *,
+        principal: Principal,
+        report_id: UUID,
+        ttl_hours: int | None = None,
+        recipient_email: str | None = None,
+        ip_address: str | None = None,
+    ) -> tuple[str, datetime]:
+        from app.services.report_delivery import (
+            ReportDeliveryError,
+            create_signed_download_token,
+        )
+
+        record = await self._repo.get_report(
+            tenant_id=principal.tenant_id,
+            report_id=report_id,
+        )
+        if record is None:
+            raise NotFoundError("Assessment report not found.")
+        self._assert_report_type_allowed(
+            principal=principal,
+            report_type=AssessmentReportType(record.report_type),
+        )
+        assessment = await self._repo.get_assessment(
+            tenant_id=principal.tenant_id,
+            assessment_id=record.assessment_id,
+        )
+        if assessment is None:
+            raise NotFoundError("Parent assessment for report was not found.")
+        await self._assert_assessment_readable(
+            principal=principal,
+            assessment=assessment,
+            ip_address=ip_address,
+        )
+
+        try:
+            token, exp_dt = create_signed_download_token(
+                secret_key=self._settings.secret_key.get_secret_value(),
+                report_kind="assessment",
+                report_id=str(record.id),
+                tenant_id=str(principal.tenant_id),
+                recipient_email=recipient_email,
+                ttl_hours=ttl_hours or self._settings.report_download_link_ttl_hours,
+            )
+        except ReportDeliveryError as exc:
+            raise KavachError(
+                status_code=422,
+                code=ErrorCode.VALIDATION_ERROR.value,
+                message=str(exc),
+            ) from exc
+
+        prefix = self._settings.api_v1_prefix.rstrip("/")
+        url = f"{self._settings.frontend_url.rstrip('/')}{prefix}/assessments/reports/download-signed?token={token}"
+        await self._audit.record(
+            tenant_id=principal.tenant_id,
+            actor_user_id=principal.user_id,
+            actor_email=principal.email,
+            action="assessment_report.share_link_created",
+            target_type="assessment_report",
+            target_id=str(record.id),
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            outcome="success",
+            details={
+                "assessment_id": str(record.assessment_id),
+                "recipient_email": recipient_email,
+                "expires_at": exp_dt.isoformat(),
+            },
+        )
+        return url, exp_dt
+
+    async def download_report_signed(
+        self,
+        *,
+        principal: Principal,
+        token: str,
+        ip_address: str | None = None,
+    ) -> tuple[AssessmentReportExport, bytes]:
+        from app.services.report_delivery import (
+            ReportDeliveryError,
+            verify_signed_download_token,
+        )
+
+        try:
+            claims = verify_signed_download_token(
+                token=token,
+                secret_key=self._settings.secret_key.get_secret_value(),
+                expected_report_kind="assessment",
+                expected_tenant_id=str(principal.tenant_id),
+            )
+        except ReportDeliveryError as exc:
+            await self._record_denial(
+                principal=principal,
+                target_type="assessment_report",
+                target_id="signed_link",
+                reason=str(exc),
+                ip_address=ip_address,
+            )
+            status_code = 410 if "expired" in str(exc).lower() else 403
+            raise KavachError(
+                status_code=status_code,
+                code=ErrorCode.VALIDATION_ERROR.value,
+                message=str(exc),
+            ) from exc
+
+        record, payload = await self.download_report(
+            principal=principal,
+            report_id=UUID(claims.report_id),
+            ip_address=ip_address,
+        )
+        await self._audit.record(
+            tenant_id=principal.tenant_id,
+            actor_user_id=principal.user_id,
+            actor_email=principal.email,
+            action="assessment_report.downloaded_signed",
+            target_type="assessment_report",
+            target_id=str(record.id),
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            outcome="success",
+            details={
+                "assessment_id": str(record.assessment_id),
+                "recipient_email": claims.recipient_email,
+                "content_sha256": record.content_sha256,
+            },
+        )
+        return record, payload
+
+    async def email_report(
+        self,
+        *,
+        principal: Principal,
+        report_id: UUID,
+        recipients: list[str],
+        ttl_hours: int | None = None,
+        ip_address: str | None = None,
+    ) -> list[dict[str, object]]:
+        from app.services.report_delivery import (
+            ReportDeliveryError,
+            build_report_email_message,
+            send_report_email_async,
+            validate_report_recipients,
+        )
+
+        record = await self._repo.get_report(
+            tenant_id=principal.tenant_id,
+            report_id=report_id,
+        )
+        if record is None:
+            raise NotFoundError("Assessment report not found.")
+        try:
+            safe_recipients = validate_report_recipients(recipients)
+        except ReportDeliveryError as exc:
+            raise KavachError(
+                status_code=422,
+                code=ErrorCode.VALIDATION_ERROR.value,
+                message=str(exc),
+            ) from exc
+
+        smtp_pwd = (
+            self._settings.smtp_password.get_secret_value()
+            if self._settings.smtp_password is not None
+            else None
+        )
+        deliveries: list[dict[str, object]] = []
+        for email in safe_recipients:
+            url, exp_dt = await self.create_share_link(
+                principal=principal,
+                report_id=report_id,
+                ttl_hours=ttl_hours,
+                recipient_email=email,
+                ip_address=ip_address,
+            )
+            msg = build_report_email_message(
+                from_email=self._settings.smtp_from_email,
+                to_email=email,
+                report_title=record.title,
+                report_type=record.report_type,
+                export_format=record.format,
+                download_url=url,
+                expires_at=exp_dt,
+                content_sha256=record.content_sha256,
+            )
+            status_str, err = await send_report_email_async(
+                message=msg,
+                smtp_host=self._settings.smtp_host,
+                smtp_port=self._settings.smtp_port,
+                smtp_username=self._settings.smtp_username,
+                smtp_password=smtp_pwd,
+                smtp_use_tls=self._settings.smtp_use_tls,
+            )
+            await self._audit.record(
+                tenant_id=principal.tenant_id,
+                actor_user_id=principal.user_id,
+                actor_email=principal.email,
+                action="assessment_report.email_delivered",
+                target_type="assessment_report",
+                target_id=str(record.id),
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                outcome="success" if status_str == "sent" else status_str,
+                details={
+                    "assessment_id": str(record.assessment_id),
+                    "recipient": email,
+                    "status": status_str,
+                    "error": err,
+                    "expires_at": exp_dt.isoformat(),
+                },
+            )
+            deliveries.append(
+                {
+                    "recipient": email,
+                    "status": status_str,
+                    "error_message": err,
+                    "expires_at": exp_dt,
+                }
+            )
+        return deliveries
+

@@ -423,6 +423,25 @@ def sign_agent_config_ed25519(
     return sig_b64, kid
 
 
+def sign_agent_scan_now_ed25519(
+    *,
+    master_secret: str,
+    canonical_bytes: bytes,
+) -> tuple[str, str]:
+    """Sign a canonical scan_now directive payload with the agent config Ed25519 key."""
+    private_key, kid, _ = _derive_ed25519_signing_key(master_secret)
+    if not canonical_bytes:
+        return "", kid
+    sig_bytes = private_key.sign(canonical_bytes)
+    sig_b64 = base64.urlsafe_b64encode(sig_bytes).rstrip(b"=").decode("ascii")
+    return sig_b64, kid
+
+
+def get_agent_config_key_id(master_secret: str) -> str:
+    _, kid, _ = _derive_ed25519_signing_key(master_secret)
+    return kid
+
+
 def _derive_tenant_ca(master_secret: str, tenant_id: UUID) -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate]:
     digest = hashlib.sha256(f"kavach-tenant-mtls-ca:{master_secret}:{tenant_id}".encode("utf-8")).digest()
     scalar = int.from_bytes(digest, "big")

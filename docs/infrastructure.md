@@ -1,6 +1,10 @@
 # Kavach Production Infrastructure, ADR & Operations Guide
 
 > **Core Principle:** Free tiers (Vercel Serverless Python, Neon Free, Upstash Free, GitHub Actions cron) are for development, demos, and early pilots. Production deployments handling customer security telemetry, paying SLAs, or sustained fleet traffic require dedicated, fault-tolerant infrastructure with point-in-time recovery, private networking, managed secrets, WAF protection, and zero-downtime releases.
+>
+> **Which guide applies to you?**
+> - **Solo / personal / evaluation use ($0/mo):** See [docs/ops/free-tier-scaling-guide.md](./ops/free-tier-scaling-guide.md) (Vercel Hobby + Neon Free + Upstash Free, ~4.5 MB body cap, 0.5–1 GB DB, 500k Redis cmds/mo, cold-start retry, and inline time-budgeted jobs).
+> - **External paying customers / SLA production:** Follow this document (container platform for API, worker & scheduler + managed PostgreSQL with PITR) and track verification in [docs/ops/deployment-rehearsal-report.md](./ops/deployment-rehearsal-report.md).
 
 ---
 
@@ -113,6 +117,7 @@ Estimates reflect **AWS `ap-southeast-1` (Singapore)** or **`us-east-1` (N. Virg
 > - **VPC Interface Endpoints** (ECR, S3, CloudWatch Logs, Secrets Manager) eliminate NAT Gateway per-GB charges for container pulls and log shipping.
 > - **1-Year Compute Savings Plan + RDS Reserved Instances** cut Medium to **~$920/mo** and Large to **~$3,050/mo**.
 > - **Staging Environment** mirrors production topology at Small/minimal sizing (~$160–$220/mo, optional scheduled scale-to-zero for worker/extra API task outside business hours).
+> - **Transitional PaaS Option (1–3 pilot customers before AWS ECS):** Render Starter/Standard services (API + worker + cron + managed Postgres with PITR + Key Value) run roughly **$55–$130/mo** plus **$20/mo** Vercel Pro, avoiding initial VPC/ALB/NAT overhead while removing serverless payload/timeout ceilings.
 
 ---
 
@@ -184,6 +189,7 @@ ECS Deployment Configuration:
   3. Runs post-rollback smoke tests against `/health` and `/ready`.
   4. **Never runs destructive `alembic downgrade` automatically.** Because migrations follow expand/contract, the previous image remains schema-compatible.
 - **Catastrophic Data Loss Recovery:** Use **RDS Point-in-Time Recovery (PITR)** to restore to a new DB instance at any second within the 35-day retention window, verify RLS and schema counts, then update the Secrets Manager DB endpoint (see [docs/ops/disaster-recovery-runbook.md](./ops/disaster-recovery-runbook.md)).
+- **Rehearsal Status:** See [docs/ops/deployment-rehearsal-report.md](./ops/deployment-rehearsal-report.md) for local verification checks and live staging rehearsal commands.
 
 ### 4.5 GitHub Actions Workflows Summary
 

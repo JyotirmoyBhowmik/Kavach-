@@ -1,7 +1,9 @@
 import { KavachProblemError, type KavachApiClient, type ProblemDetails } from './client';
 import type {
+  KbFreshnessResponse,
   KbIngestionConfig,
   KbIngestionConfigUpdateRequest,
+  KbPruneResponse,
   KbSource,
   KbSyncAlert,
   KbSyncAlertListResponse,
@@ -98,3 +100,14 @@ export async function acknowledgeKbAlertApi(
   }
   return data as unknown as KbSyncAlert;
 }
+
+export async function getKbFreshnessApi(
+  client: KavachApiClient,
+): Promise<KbFreshnessResponse> {
+  return client.requestJson<KbFreshnessResponse>('/api/v1/kb/freshness');
+}
+
+export async function pruneKbApi(client: KavachApiClient): Promise<KbPruneResponse> {
+  return client.requestJson<KbPruneResponse>('/api/v1/kb/prune', { method: 'POST' });
+}
+

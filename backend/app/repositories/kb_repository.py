@@ -21,7 +21,12 @@ from app.models.knowledge_base import (
     KbSyncStatus,
     TenantKbConfig,
 )
+from app.models.scan import Vulnerability
 from app.services.cvss import should_replace_cvss
+from app.services.kb.storage_guard import (
+    compact_advisory_for_storage,
+    select_records_to_prune,
+)
 from app.services.kb.types import (
     NormalizedAdvisory,
     NormalizedAffectedRange,
@@ -214,6 +219,7 @@ class KbRepository:
         self,
         advisories: Sequence[NormalizedAdvisory],
         *,
+        drop_raw_payloads: bool = True,
         now: datetime | None = None,
     ) -> int:
         """Idempotently upsert normalized advisories, deduplicated affected ranges, and provenance."""
@@ -223,7 +229,12 @@ class KbRepository:
         upserted = 0
         sev_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
 
-        for item in advisories:
+        for raw_item in advisories:
+            item = (
+                compact_advisory_for_storage(raw_item, drop_raw_events=True, drop_raw_metadata=True)
+                if drop_raw_payloads
+                else raw_item
+            )
             stmt = select(KbAdvisory).where(KbAdvisory.advisory_id == item.advisory_id)
             row = (await self._session.execute(stmt)).scalar_one_or_none()
             if row is None:
@@ -501,6 +512,124 @@ class KbRepository:
         )
         await self._session.flush()
         return len(remove_ids)
+
+    async def get_database_size_bytes(self) -> int:
+        """Return total PostgreSQL database size in bytes (safe fallback to 0 on restricted roles)."""
+        try:
+            async with self._session.begin_nested():
+                res = await self._session.execute(text("SELECT pg_database_size(current_database())"))
+                val = res.scalar()
+                return max(0, int(val or 0))
+        except Exception:
+            return 0
+
+    async def get_kb_storage_metrics(self) -> tuple[int, int, int, dict[str, tuple[int, int]]]:
+        """Measure advisory count, package range count, total KB bytes, and (count, bytes) per feed_key."""
+        adv_count = int((await self._session.execute(select(func.count(KbAdvisory.id)))).scalar() or 0)
+        rng_count = int((await self._session.execute(select(func.count(KbAffectedPackage.id)))).scalar() or 0)
+        per_feed: dict[str, tuple[int, int]] = {}
+        total_bytes = 0
+        try:
+            async with self._session.begin_nested():
+                tbl_res = await self._session.execute(
+                    text(
+                        "SELECT "
+                        "COALESCE(pg_total_relation_size('kb_advisories'), 0) + "
+                        "COALESCE(pg_total_relation_size('kb_affected_packages'), 0) + "
+                        "COALESCE(pg_total_relation_size('kb_advisory_provenance'), 0)"
+                    )
+                )
+                total_bytes = max(0, int(tbl_res.scalar() or 0))
+
+                feed_res = await self._session.execute(
+                    text(
+                        "SELECT p.feed_key, COUNT(DISTINCT p.advisory_row_id) AS rec_count, "
+                        "COALESCE(SUM(pg_column_size(p.*)), 0) AS prov_bytes "
+                        "FROM kb_advisory_provenance p GROUP BY p.feed_key"
+                    )
+                )
+                for row in feed_res.all():
+                    per_feed[str(row[0])] = (int(row[1] or 0), max(0, int(row[2] or 0)))
+        except Exception:
+            pass
+        return adv_count, rng_count, total_bytes, per_feed
+
+    async def prune_rejected_and_superseded_advisories(
+        self,
+        *,
+        active_ecosystems: frozenset[str],
+        active_distros: frozenset[str],
+    ) -> dict[str, int]:
+        """Prune unused ranges, rejected CVEs, superseded duplicates, and unreferenced orphans."""
+        adv_rows = (await self._session.execute(select(KbAdvisory))).scalars().all()
+        rng_rows = (await self._session.execute(select(KbAffectedPackage))).scalars().all()
+
+        # Protect advisories referenced by any tenant vulnerability finding.
+        referenced_cves: set[str] = set()
+        try:
+            async with self._session.begin_nested():
+                cve_res = await self._session.execute(
+                    select(func.upper(Vulnerability.cve_id)).where(Vulnerability.cve_id.is_not(None)).distinct()
+                )
+                referenced_cves = {str(r[0]).upper() for r in cve_res.all() if r[0]}
+        except Exception:
+            referenced_cves = set()
+
+        protected_ids: set[str] = set()
+        if referenced_cves:
+            for a in adv_rows:
+                candidates = {str(a.advisory_id).upper()}
+                candidates.update(str(x).upper() for x in (a.cve_ids or []))
+                candidates.update(str(x).upper() for x in (a.aliases or []))
+                if candidates & referenced_cves:
+                    protected_ids.add(str(a.id))
+
+        plan = select_records_to_prune(
+            advisories=[
+                {
+                    "id": str(a.id),
+                    "advisory_id": a.advisory_id,
+                    "source": a.source,
+                    "cvss_status": a.cvss_status,
+                    "is_kev": bool(a.is_kev),
+                    "modified_at": a.modified_at or a.updated_at,
+                    "aliases": list(a.aliases or []),
+                }
+                for a in adv_rows
+            ],
+            ranges=[
+                {
+                    "id": str(r.id),
+                    "advisory_row_id": str(r.advisory_row_id),
+                    "ecosystem": r.ecosystem,
+                    "distro": r.distro,
+                }
+                for r in rng_rows
+            ],
+            active_ecosystems=active_ecosystems,
+            active_distros=active_distros,
+            protected_advisory_ids=frozenset(protected_ids),
+        )
+
+        if plan.prune_range_ids:
+            rng_uuids = [UUID(rid) for rid in plan.prune_range_ids]
+            await self._session.execute(
+                delete(KbAffectedPackage).where(KbAffectedPackage.id.in_(rng_uuids))
+            )
+        if plan.prune_advisory_ids:
+            adv_uuids = [UUID(aid) for aid in plan.prune_advisory_ids]
+            await self._session.execute(
+                delete(KbAdvisory).where(KbAdvisory.id.in_(adv_uuids))
+            )
+        if plan.prune_range_ids or plan.prune_advisory_ids:
+            await self._session.flush()
+
+        return {
+            "unused_ranges_pruned": plan.unused_ranges_pruned,
+            "rejected_pruned": plan.rejected_pruned,
+            "superseded_pruned": plan.superseded_pruned,
+            "orphaned_pruned": plan.orphaned_pruned,
+        }
 
     async def upsert_open_alert(
         self,

@@ -36,8 +36,10 @@ from app.schemas.finding import (
     TenantSlaPolicyResponse,
     TenantSlaPolicyUpdateRequest,
 )
+from app.schemas.patch_plan import FleetPatchPlanResponse, FleetSortKeyLiteral
 from app.services.finding_service import FindingService
 from app.services.outbound_webhook_service import OutboundWebhookService
+from app.services.patch_plan_service import PatchPlanService
 from app.services.remediation_notifications import NotificationDispatcher
 from app.services.ticketing_service import TicketingIntegrationService
 
@@ -128,6 +130,35 @@ async def list_findings(
         offset=offset,
     )
     return apply_etag_or_304(request, response, result)
+
+
+@findings_v1_router.get(
+    "/patch-plan",
+    response_model=FleetPatchPlanResponse,
+    dependencies=[Depends(rate_limit_tenant("findings_read"))],
+    summary="Aggregate open findings into a fleet-level suggested patch plan sorted by risk reduction",
+)
+async def get_fleet_patch_plan(
+    sort_by: FleetSortKeyLiteral = Query(default="risk_reduction"),
+    limit: int = Query(default=500, ge=1, le=1000),
+    principal: Principal = Depends(
+        require_role(
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            Role.EXECUTIVE,
+            required_scopes=("findings:read",),
+        )
+    ),
+    session: AsyncSession = Depends(get_tenant_db_session),
+) -> FleetPatchPlanResponse:
+    service = PatchPlanService(finding_repo=FindingRepository(session))
+    return await service.get_fleet_patch_plan(
+        principal=principal,
+        sort_by=sort_by,
+        limit=limit,
+    )
 
 
 @findings_v1_router.get(

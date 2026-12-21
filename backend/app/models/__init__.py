@@ -17,6 +17,10 @@ from app.models.agent_inventory import (
     AssetPackage,
     InventorySnapshot,
 )
+from app.models.agent_operations import (
+    AgentGroupSchedule,
+    AgentScanRequest,
+)
 from app.models.agentless import (
     AgentlessEngine,
     PlatformScanControl,
@@ -163,9 +167,11 @@ from app.models.scan import (
 
 __all__ = [
     "Agent",
+    "AgentGroupSchedule",
     "AgentIngestRecord",
     "AgentRelease",
     "AgentReleaseChannel",
+    "AgentScanRequest",
     "AgentStatus",
     "AgentlessEngine",
     "Asset",

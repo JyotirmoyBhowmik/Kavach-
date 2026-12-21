@@ -1,6 +1,12 @@
 import type { FormEvent } from 'react';
 import { AlertTriangle, CheckCircle2, RotateCcw, ShieldCheck } from 'lucide-react';
 import type { KavachApiClient } from '../api/client';
+import { formatInventoryFreshness, freshnessTextClass } from '../lib/agentOperations';
+import {
+  buildMitigationGuidance,
+  classifyFixStatus,
+  formatFixStatusLabel,
+} from '../lib/patchPlanDomain';
 import {
   FINDING_STATUS_LABELS,
   VERIFICATION_METHOD_LABELS,
@@ -244,6 +250,37 @@ export function FindingDetailView({
           </p>
         )}
 
+        {(() => {
+          const fixStatus = detail.fix_status ?? classifyFixStatus(detail.match_evidence);
+          if (fixStatus === 'fix_available') return null;
+          const mitigation =
+            detail.mitigation_guidance ||
+            buildMitigationGuidance({
+              fixStatus,
+              packageName: detail.match_evidence?.package_name ?? null,
+              ecosystem: detail.match_evidence?.ecosystem ?? null,
+              cveOrId: detail.cve_id ?? detail.external_id,
+              isKev: detail.is_kev,
+              internetExposed: detail.internet_exposed,
+            });
+          return (
+            <div
+              role="note"
+              className="flex flex-wrap items-start justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950"
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="font-semibold">
+                  {formatFixStatusLabel(fixStatus)} — Compensating Controls &amp; Mitigation
+                </p>
+                <p className="leading-relaxed text-amber-900">{mitigation}</p>
+              </div>
+              <span className="shrink-0 rounded border border-amber-400 bg-white px-2 py-0.5 font-medium text-amber-950">
+                Use Exception or VEX below
+              </span>
+            </div>
+          );
+        })()}
+
         <CvssBreakdownCard
           cvssScore={detail.cvss_score}
           cvssVector={detail.cvss_vector}
@@ -268,6 +305,19 @@ export function FindingDetailView({
             <span className="font-mono tabular-nums">{formatDateTime(detail.first_seen_at)}</span>
             {' · '}Last seen{' '}
             <span className="font-mono tabular-nums">{formatDateTime(detail.last_seen_at)}</span>
+            {' · '}Last inventory{' '}
+            {(() => {
+              const inv = formatInventoryFreshness(detail.last_inventory_at);
+              return (
+                <span
+                  className={`font-mono tabular-nums ${freshnessTextClass(inv.level)}`}
+                  title={inv.title}
+                >
+                  {inv.label}
+                  {detail.last_inventory_at ? ` (${formatDateTime(detail.last_inventory_at)})` : ''}
+                </span>
+              );
+            })()}
           </p>
           {detail.has_source_conflict && detail.conflict_summary && (
             <div className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">

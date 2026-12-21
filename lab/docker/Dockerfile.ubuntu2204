@@ -1,0 +1,21 @@
+# Pinned older Ubuntu 22.04 (jammy) lab target for safe, local Kavach testing.
+# Contains NO exploit code and NO intentionally malicious software.
+FROM golang:1.24-alpine AS agent-builder
+WORKDIR /src/agent
+COPY agent/go.mod ./
+COPY agent/cmd ./cmd
+COPY agent/internal ./internal
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/kavach-agent ./cmd/kavach-agent
+
+FROM ubuntu:jammy-20240125
+LABEL org.opencontainers.image.title="kavach-lab-ubuntu2204" \
+      org.opencontainers.image.description="Pinned Ubuntu 22.04 (2024-01-25) lab target running the read-only Kavach agent (no exploits)"
+
+# Deliberately do NOT run apt-get upgrade so pinned older base packages remain intact for matching demos.
+COPY --from=agent-builder /out/kavach-agent /usr/local/bin/kavach-agent
+COPY lab/agent-entrypoint.sh /usr/local/bin/agent-entrypoint.sh
+RUN chmod 0755 /usr/local/bin/kavach-agent /usr/local/bin/agent-entrypoint.sh \
+    && mkdir -p /etc/kavach-agent /var/lib/kavach-agent/spool \
+    && chmod 0700 /etc/kavach-agent /var/lib/kavach-agent /var/lib/kavach-agent/spool
+
+ENTRYPOINT ["/usr/local/bin/agent-entrypoint.sh"]

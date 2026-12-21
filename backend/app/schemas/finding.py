@@ -216,6 +216,7 @@ class FindingListItemResponse(BaseModel):
     verified_at: datetime | None = None
     first_seen_at: datetime
     last_seen_at: datetime
+    last_inventory_at: datetime | None = None
     reopened_count: int = 0
     port: int | None = None
     protocol: str | None = None
@@ -233,6 +234,9 @@ class FindingListItemResponse(BaseModel):
     pending_exceptions_count: int = 0
     allowed_transitions: list[str] = Field(default_factory=list)
     match_confidence: str | None = None
+    fix_status: str = "no_fix_available"
+    mitigation_guidance: str | None = None
+    match_evidence: dict[str, Any] | None = None
     vex_suppression_id: UUID | None = None
     verification_status: str = "none"
     verification_method: str | None = None

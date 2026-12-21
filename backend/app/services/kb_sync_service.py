@@ -28,10 +28,14 @@ from app.schemas.knowledge_base import (
     KbAdvisoryListResponse,
     KbAdvisorySummaryResponse,
     KbAffectedPackageResponse,
+    KbDbSizeGuardResponse,
     KbEffectiveScopeResponse,
+    KbFeedFreshnessItemResponse,
+    KbFreshnessResponse,
     KbIngestionConfigResponse,
     KbIngestionConfigUpdateRequest,
     KbProvenanceResponse,
+    KbPruneResponse,
     KbSyncAlertListResponse,
     KbSyncAlertResponse,
     KbSyncStateResponse,
@@ -54,6 +58,10 @@ from app.services.kb.parsers import (
     parse_osv_modified_csv,
     parse_osv_zip_bytes,
     parse_ubuntu_oval_bytes,
+)
+from app.services.kb.storage_guard import (
+    evaluate_db_size_guard,
+    evaluate_feed_freshness,
 )
 from app.services.kb.types import (
     EffectiveKbScope,
@@ -346,6 +354,34 @@ class KbFeedSyncService:
             bool(cfg.prune_unused_ranges) if cfg is not None else self._settings.kb_prune_unused_ranges
         )
 
+        # Enforce Neon Free / small-DB size guard before ingesting new batches.
+        db_bytes = await self._repo.get_database_size_bytes()
+        guard = evaluate_db_size_guard(
+            used_bytes=db_bytes,
+            limit_bytes=self._settings.kb_db_size_limit_mb * 1024 * 1024,
+            warn_pct=self._settings.kb_db_warn_percent,
+            block_pct=self._settings.kb_db_block_percent,
+        )
+        if guard.ingestion_blocked:
+            logger.warning("kb_sync.blocked_db_size_guard", extra={"usage_pct": guard.usage_pct, "used_mb": guard.used_mb})
+            if should_prune:
+                await self._repo.prune_rejected_and_superseded_advisories(
+                    active_ecosystems=scope.normalized_ecosystems,
+                    active_distros=scope.active_distros,
+                )
+            return [
+                KbSyncStepResult(
+                    feed_key=t.feed_key,
+                    source=t.source,
+                    scope=t.scope,
+                    status=KbSyncStatus.SKIPPED_INACTIVE,
+                    error_message=guard.warning_message,
+                )
+                for t in plan
+            ]
+        if guard.status == "warning":
+            logger.warning("kb_sync.db_size_warning", extra={"usage_pct": guard.usage_pct, "used_mb": guard.used_mb})
+
         for target in plan:
             step = await self._sync_single_target(
                 target=target,
@@ -356,13 +392,14 @@ class KbFeedSyncService:
             )
             results.append(step)
 
-        if should_prune and (scope.normalized_ecosystems or scope.active_distros):
-            pruned = await self._repo.prune_unused_package_ranges(
+        if should_prune:
+            prune_counts = await self._repo.prune_rejected_and_superseded_advisories(
                 active_ecosystems=scope.normalized_ecosystems,
                 active_distros=scope.active_distros,
             )
-            if pruned > 0 and results:
-                results[-1].ranges_pruned = pruned
+            total_pruned = sum(prune_counts.values())
+            if total_pruned > 0 and results:
+                results[-1].ranges_pruned = total_pruned
 
         if self._matching_repo is not None and sum(r.items_upserted for r in results) > 0:
             await self._matching_repo.mark_all_tenants_pending_rematch(
@@ -496,7 +533,11 @@ class KbFeedSyncService:
         batch: ParseBatchResult,
         now: datetime,
     ) -> KbSyncStepResult:
-        upserted = await self._repo.upsert_normalized_advisories(batch.advisories, now=now)
+        upserted = await self._repo.upsert_normalized_advisories(
+            batch.advisories,
+            drop_raw_payloads=self._settings.kb_drop_raw_payloads,
+            now=now,
+        )
         return KbSyncStepResult(
             feed_key=target.feed_key,
             source=target.source,
@@ -1043,6 +1084,137 @@ class KbQueryService:
     async def list_sync_states(self) -> list[KbSyncStateResponse]:
         states = await self._repo.list_sync_states()
         return [_state_to_response(s) for s in states]
+
+    async def get_freshness_report(self, *, now: datetime | None = None) -> KbFreshnessResponse:
+        ts = now or datetime.now(UTC)
+        sync_service = self._sync or KbFeedSyncService(kb_repo=self._repo, settings=self._settings)
+        cfg, scope = await sync_service.get_effective_config_and_scope()
+        overrides = dict(cfg.source_intervals_hours) if cfg and cfg.source_intervals_hours else {}
+
+        db_bytes = await self._repo.get_database_size_bytes()
+        guard = evaluate_db_size_guard(
+            used_bytes=db_bytes,
+            limit_bytes=self._settings.kb_db_size_limit_mb * 1024 * 1024,
+            warn_pct=self._settings.kb_db_warn_percent,
+            block_pct=self._settings.kb_db_block_percent,
+        )
+        adv_count, rng_count, kb_bytes, per_feed = await self._repo.get_kb_storage_metrics()
+        states = await self._repo.list_sync_states()
+
+        feed_items: list[KbFeedFreshnessItemResponse] = []
+        for st in states:
+            stored_count, stored_bytes = per_feed.get(st.feed_key, (int(st.items_upserted or 0), 0))
+            item = evaluate_feed_freshness(
+                feed_key=st.feed_key,
+                source=st.source,
+                scope=st.scope,
+                status=st.status,
+                last_sync_at=st.last_sync_at,
+                last_success_at=st.last_success_at,
+                expected_interval_hours=overrides.get(st.source),
+                record_count=stored_count,
+                stored_bytes=stored_bytes,
+                consecutive_failures=int(st.consecutive_failures or 0),
+                failure_alert_threshold=self._settings.kb_failure_alert_threshold,
+                now=ts,
+            )
+            feed_items.append(
+                KbFeedFreshnessItemResponse(
+                    feed_key=item.feed_key,
+                    source=item.source,
+                    scope=item.scope,
+                    status=item.status,
+                    freshness_status=item.freshness_status,
+                    last_sync_at=item.last_sync_at,
+                    last_success_at=item.last_success_at,
+                    expected_interval_hours=item.expected_interval_hours,
+                    lag_hours=item.lag_hours,
+                    record_count=item.record_count,
+                    stored_bytes=item.stored_bytes,
+                    consecutive_failures=item.consecutive_failures,
+                    is_stale=item.is_stale,
+                    alert_message=item.alert_message,
+                )
+            )
+
+        stale_count = sum(1 for f in feed_items if f.is_stale)
+        return KbFreshnessResponse(
+            generated_at=ts,
+            db_guard=KbDbSizeGuardResponse(
+                used_bytes=guard.used_bytes,
+                limit_bytes=guard.limit_bytes,
+                used_mb=guard.used_mb,
+                limit_mb=guard.limit_mb,
+                usage_pct=guard.usage_pct,
+                warn_pct=guard.warn_pct,
+                block_pct=guard.block_pct,
+                status=guard.status,
+                ingestion_blocked=guard.ingestion_blocked,
+                warning_message=guard.warning_message,
+            ),
+            auto_discover_from_inventory=(
+                bool(cfg.auto_discover_from_inventory)
+                if cfg is not None
+                else self._settings.kb_auto_discover_from_inventory
+            ),
+            drop_raw_payloads=self._settings.kb_drop_raw_payloads,
+            total_advisories=adv_count,
+            total_package_ranges=rng_count,
+            total_kb_bytes=kb_bytes,
+            stale_feed_count=stale_count,
+            feeds=feed_items,
+            effective_scope=_scope_to_response(scope),
+        )
+
+    async def prune_storage(
+        self,
+        *,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> KbPruneResponse:
+        sync_service = self._sync or KbFeedSyncService(kb_repo=self._repo, settings=self._settings)
+        _cfg, scope = await sync_service.get_effective_config_and_scope()
+        counts = await self._repo.prune_rejected_and_superseded_advisories(
+            active_ecosystems=scope.normalized_ecosystems,
+            active_distros=scope.active_distros,
+        )
+        db_bytes = await self._repo.get_database_size_bytes()
+        guard = evaluate_db_size_guard(
+            used_bytes=db_bytes,
+            limit_bytes=self._settings.kb_db_size_limit_mb * 1024 * 1024,
+            warn_pct=self._settings.kb_db_warn_percent,
+            block_pct=self._settings.kb_db_block_percent,
+        )
+        await self._audit.create_event(
+            tenant_id=principal.tenant_id,
+            actor_user_id=principal.user_id,
+            actor_email=principal.email,
+            action="kb.storage_pruned",
+            target_type="kb_storage",
+            target_id="default",
+            outcome="success",
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            details=counts,
+        )
+        return KbPruneResponse(
+            unused_ranges_pruned=counts["unused_ranges_pruned"],
+            rejected_pruned=counts["rejected_pruned"],
+            superseded_pruned=counts["superseded_pruned"],
+            orphaned_pruned=counts["orphaned_pruned"],
+            db_guard=KbDbSizeGuardResponse(
+                used_bytes=guard.used_bytes,
+                limit_bytes=guard.limit_bytes,
+                used_mb=guard.used_mb,
+                limit_mb=guard.limit_mb,
+                usage_pct=guard.usage_pct,
+                warn_pct=guard.warn_pct,
+                block_pct=guard.block_pct,
+                status=guard.status,
+                ingestion_blocked=guard.ingestion_blocked,
+                warning_message=guard.warning_message,
+            ),
+        )
 
     async def trigger_sync(
         self,

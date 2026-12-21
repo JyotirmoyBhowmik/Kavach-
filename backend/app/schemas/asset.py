@@ -189,6 +189,7 @@ class AssetResponse(BaseModel):
     criticality: int
     internet_exposed: bool
     tags: dict[str, str]
+    last_inventory_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

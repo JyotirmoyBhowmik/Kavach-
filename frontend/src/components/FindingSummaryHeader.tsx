@@ -6,10 +6,11 @@ import {
   ListFilter,
   RefreshCw,
   SlidersHorizontal,
+  Wrench,
 } from 'lucide-react';
 import type { MatchJobStatus } from '../types/api';
 
-export type FindingsWorkspaceTab = 'list' | 'kanban' | 'inbox' | 'settings';
+export type FindingsWorkspaceTab = 'list' | 'kanban' | 'patch-plan' | 'inbox' | 'settings';
 
 interface FindingSummaryHeaderProps {
   activeTab: FindingsWorkspaceTab;
@@ -59,6 +60,7 @@ export function FindingSummaryHeader({
   const tabs = [
     ['list', 'List', ListFilter],
     ['kanban', 'Kanban', Columns3],
+    ['patch-plan', 'Patch Plan', Wrench],
     [
       'inbox',
       `Inbox${unreadNotificationsCount > 0 ? ` (${String(unreadNotificationsCount)})` : ''}`,

@@ -246,3 +246,40 @@ class ReportExportSummary(BaseModel):
 class ReportExportListResponse(BaseModel):
     items: list[ReportExportSummary]
     total: int = Field(ge=0)
+
+
+class ReportShareLinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ttl_hours: int = Field(default=24, ge=1, le=168)
+    recipient_email: str | None = Field(default=None, max_length=254)
+
+
+class ReportShareLinkResponse(BaseModel):
+    report_id: UUID
+    report_kind: str
+    download_url: str
+    expires_at: datetime
+
+
+class ReportEmailDeliverRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recipients: list[str] = Field(min_length=1, max_length=25)
+    ttl_hours: int = Field(default=24, ge=1, le=168)
+
+
+class ReportEmailDeliveryItem(BaseModel):
+    recipient: str
+    status: str
+    error_message: str | None = None
+    expires_at: datetime
+
+
+class ReportEmailDeliverResponse(BaseModel):
+    report_id: UUID
+    report_kind: str
+    deliveries: list[ReportEmailDeliveryItem]
+    sent_count: int = Field(ge=0)
+    failed_count: int = Field(ge=0)
+

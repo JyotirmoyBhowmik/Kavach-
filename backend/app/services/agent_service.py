@@ -40,6 +40,12 @@ from app.services.agent_identity import (
     resolve_or_create_asset_for_agent,
 )
 
+from app.repositories.agent_operations_repository import AgentOperationsRepository
+from app.services.agent_operations_service import (
+    scan_request_to_directive,
+    schedule_spec_from_row,
+)
+
 AGENT_CERT_ROTATION_WINDOW_DAYS: int = 3
 
 
@@ -54,12 +60,22 @@ class AgentService:
         audit_repo: AuditRepository,
         rate_limiter: AuthRateLimiter,
         settings: Settings,
+        ops_repo: AgentOperationsRepository | None = None,
     ) -> None:
         self._repo = agent_repo
         self._connector_repo = connector_repo
         self._audit_repo = audit_repo
         self._rate_limiter = rate_limiter
         self._settings = settings
+        self._ops = ops_repo
+
+    async def _load_group_schedule(self, *, tenant_id: UUID, owner_group_id: UUID):
+        if self._ops is None:
+            return None
+        row = await self._ops.get_group_schedule(
+            tenant_id=tenant_id, owner_group_id=owner_group_id
+        )
+        return schedule_spec_from_row(row)
 
     async def enroll(
         self,
@@ -166,6 +182,9 @@ class AgentService:
                 "clone_detected": clone_detected,
             },
         )
+        group_schedule = await self._load_group_schedule(
+            tenant_id=agent.tenant_id, owner_group_id=agent.owner_group_id
+        )
         return AgentEnrollResponse(
             agent_id=agent.id,
             tenant_id=agent.tenant_id,
@@ -176,7 +195,9 @@ class AgentService:
             certificate_fingerprint_sha256=cert_sha256,
             certificate_expires_at=cert_expires_at,
             config_public_keys=[get_agent_config_public_key_jwk(secret)],
-            signed_config=build_signed_config(agent, settings=self._settings, now=now),
+            signed_config=build_signed_config(
+                agent, settings=self._settings, now=now, group_schedule=group_schedule
+            ),
         )
 
     def _verify_mtls_proxy_secret(self, proxy_auth_header: str | None) -> None:
@@ -387,6 +408,9 @@ class AgentService:
             ip_address=ip_address,
             details={"new_fingerprint": cert_sha256},
         )
+        group_schedule = await self._load_group_schedule(
+            tenant_id=agent.tenant_id, owner_group_id=agent.owner_group_id
+        )
         return AgentRotateResponse(
             agent_id=agent.id,
             client_certificate_pem=cert_pem,
@@ -394,7 +418,9 @@ class AgentService:
             certificate_fingerprint_sha256=cert_sha256,
             certificate_expires_at=cert_expires_at,
             previous_cert_grace_until=grace_until,
-            signed_config=build_signed_config(agent, settings=self._settings, now=now),
+            signed_config=build_signed_config(
+                agent, settings=self._settings, now=now, group_schedule=group_schedule
+            ),
         )
 
     async def heartbeat(
@@ -411,12 +437,29 @@ class AgentService:
         agent.uptime_seconds = payload.uptime_seconds
         agent.resource_use = payload.resource_use.model_dump(mode="json")
         agent.health_status = payload.health.status
+        agent.collector_errors = [item.model_dump(mode="json") for item in payload.health.collector_errors]
         agent.last_seen = now
         agent.offline_alerted_at = None
         if payload.update_status is not None:
             agent.update_status = payload.update_status.model_dump(mode="json")
             agent.update_reported_at = now
         await self._repo.save_agent(agent)
+
+        if self._ops is not None and payload.completed_scan_now_nonce:
+            consumed = await self._ops.mark_scan_request_consumed(
+                tenant_id=agent.tenant_id,
+                agent_id=agent.id,
+                nonce=payload.completed_scan_now_nonce,
+                now=now,
+            )
+            if consumed:
+                await self._audit(
+                    tenant_id=agent.tenant_id,
+                    actor_id=agent.id,
+                    action="agent.scan_now_consumed",
+                    ip_address=ip_address,
+                    details={"nonce": payload.completed_scan_now_nonce},
+                )
 
         if payload.update_status is not None and payload.update_status.state in (
             "verified",
@@ -454,17 +497,47 @@ class AgentService:
             and payload.last_snapshot_sha256 is not None
             and payload.last_snapshot_sha256 != agent.last_state_digest_sha256
         )
+        group_schedule = await self._load_group_schedule(
+            tenant_id=agent.tenant_id, owner_group_id=agent.owner_group_id
+        )
+        scan_now_directive = None
+        if self._ops is not None:
+            pending_req = await self._ops.claim_next_pending_scan_request(
+                tenant_id=agent.tenant_id, agent_id=agent.id, now=now
+            )
+            if pending_req is not None:
+                scan_now_directive = scan_request_to_directive(pending_req)
+                await self._audit(
+                    tenant_id=agent.tenant_id,
+                    actor_id=agent.id,
+                    action="agent.scan_now_delivered",
+                    ip_address=ip_address,
+                    details={"request_id": str(pending_req.id), "expires_at": pending_req.expires_at.isoformat()},
+                )
         return AgentHeartbeatResponse(
             agent_id=agent.id,
             status=AgentStatus.ACTIVE,
             server_time=now,
             rotation_recommended=rotation_recommended,
             resync_snapshot_required=resync_needed,
-            signed_config=build_signed_config(agent, settings=self._settings, now=now),
+            signed_config=build_signed_config(
+                agent, settings=self._settings, now=now, group_schedule=group_schedule
+            ),
+            scan_now=scan_now_directive,
         )
 
-    def get_signed_config(self, *, agent: Agent) -> SignedAgentConfigEnvelope:
-        return build_signed_config(agent, settings=self._settings, now=datetime.now(UTC))
+    def get_signed_config(
+        self, *, agent: Agent, group_schedule: object | None = None
+    ) -> SignedAgentConfigEnvelope:
+        return build_signed_config(
+            agent, settings=self._settings, now=datetime.now(UTC), group_schedule=group_schedule
+        )
+
+    async def get_signed_config_async(self, *, agent: Agent) -> SignedAgentConfigEnvelope:
+        group_schedule = await self._load_group_schedule(
+            tenant_id=agent.tenant_id, owner_group_id=agent.owner_group_id
+        )
+        return self.get_signed_config(agent=agent, group_schedule=group_schedule)
 
     async def _audit(
         self,

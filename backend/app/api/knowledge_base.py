@@ -18,8 +18,10 @@ from app.repositories.matching_repository import MatchingRepository
 from app.schemas.knowledge_base import (
     KbAdvisoryDetailResponse,
     KbAdvisoryListResponse,
+    KbFreshnessResponse,
     KbIngestionConfigResponse,
     KbIngestionConfigUpdateRequest,
+    KbPruneResponse,
     KbSyncAlertListResponse,
     KbSyncAlertResponse,
     KbSyncStateResponse,
@@ -219,6 +221,42 @@ async def get_kb_sync_status(
     service: KbQueryService = Depends(get_kb_query_service),
 ) -> list[KbSyncStateResponse]:
     return await service.list_sync_states()
+
+
+@kb_v1_router.get(
+    "/freshness",
+    response_model=KbFreshnessResponse,
+    dependencies=[Depends(rate_limit_tenant("assets_read"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
+    summary="KB freshness dashboard: last sync per feed, lag vs cadence, record counts, stored size, and DB size guard",
+)
+async def get_kb_freshness(
+    _principal: Principal = Depends(
+        require_role(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
+    ),
+    service: KbQueryService = Depends(get_kb_query_service),
+) -> KbFreshnessResponse:
+    return await service.get_freshness_report()
+
+
+@kb_v1_router.post(
+    "/prune",
+    response_model=KbPruneResponse,
+    dependencies=[Depends(rate_limit_tenant("assets_write"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
+    summary="Prune unused ecosystem/distro ranges, rejected CVEs, superseded duplicates, and orphaned KB rows (platform admin only)",
+)
+async def prune_kb_storage(
+    request: Request,
+    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN)),
+    session: AsyncSession = Depends(get_platform_db_session),
+    settings: Settings = Depends(get_settings),
+    service: KbQueryService = Depends(get_kb_query_service),
+) -> KbPruneResponse:
+    client_ip = extract_client_ip(request, settings)
+    result = await service.prune_storage(principal=principal, ip_address=client_ip)
+    await session.commit()
+    return result
 
 
 @kb_v1_router.post(

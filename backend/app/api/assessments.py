@@ -26,6 +26,13 @@ from app.schemas.assessments import (
     AssessmentReportListResponse,
     AssessmentReportSummaryResponse,
 )
+from app.schemas.reporting import (
+    ReportEmailDeliverRequest,
+    ReportEmailDeliverResponse,
+    ReportEmailDeliveryItem,
+    ReportShareLinkRequest,
+    ReportShareLinkResponse,
+)
 from app.services.assessment_service import AssessmentService
 
 assessments_v1_router = APIRouter(tags=["assessments-and-reports"])
@@ -111,6 +118,113 @@ async def create_assessment(
     )
     await session.commit()
     return result
+
+
+@assessments_v1_router.get(
+    "/assessments/reports/download-signed",
+    dependencies=[Depends(rate_limit_tenant("reports_read"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        410: {"model": ErrorEnvelope},
+    },
+    summary="Download an assessment report via HMAC-signed, expiring, tenant-scoped token (audit-logged)",
+)
+async def download_assessment_report_signed(
+    request: Request,
+    token: str = Query(..., min_length=16, max_length=2048),
+    principal: Principal = Depends(require_role(*_READ_ROLES, required_scopes=("reports:read",))),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
+    service: AssessmentService = Depends(get_assessment_service),
+) -> Response:
+    record, payload = await service.download_report_signed(
+        principal=principal,
+        token=token,
+        ip_address=extract_client_ip(request, settings),
+    )
+    await session.commit()
+    return Response(
+        content=payload,
+        media_type=record.content_type,
+        headers={
+            "Content-Disposition": build_content_disposition(
+                record.filename, fallback="kavach-assessment-report.bin"
+            ),
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+            "Content-Length": str(len(payload)),
+            "X-Content-SHA256": record.content_sha256,
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@assessments_v1_router.post(
+    "/assessments/reports/{report_id}/share-link",
+    response_model=ReportShareLinkResponse,
+    dependencies=[Depends(rate_limit_tenant("reports_write"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    summary="Mint a tenant-scoped, HMAC-signed, expiring download link for an assessment report",
+)
+async def create_assessment_report_share_link(
+    report_id: UUID,
+    payload: ReportShareLinkRequest,
+    request: Request,
+    principal: Principal = Depends(require_role(*_READ_ROLES, required_scopes=("reports:write",))),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
+    service: AssessmentService = Depends(get_assessment_service),
+) -> ReportShareLinkResponse:
+    url, exp_dt = await service.create_share_link(
+        principal=principal,
+        report_id=report_id,
+        ttl_hours=payload.ttl_hours,
+        recipient_email=payload.recipient_email,
+        ip_address=extract_client_ip(request, settings),
+    )
+    await session.commit()
+    return ReportShareLinkResponse(
+        report_id=report_id,
+        report_kind="assessment",
+        download_url=url,
+        expires_at=exp_dt,
+    )
+
+
+@assessments_v1_router.post(
+    "/assessments/reports/{report_id}/email",
+    response_model=ReportEmailDeliverResponse,
+    dependencies=[Depends(rate_limit_tenant("reports_write"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    summary="Deliver an assessment report by email with signed, expiring download links",
+)
+async def email_assessment_report(
+    report_id: UUID,
+    payload: ReportEmailDeliverRequest,
+    request: Request,
+    principal: Principal = Depends(require_role(*_GENERATE_REPORT_ROLES, required_scopes=("reports:write",))),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
+    service: AssessmentService = Depends(get_assessment_service),
+) -> ReportEmailDeliverResponse:
+    deliveries = await service.email_report(
+        principal=principal,
+        report_id=report_id,
+        recipients=payload.recipients,
+        ttl_hours=payload.ttl_hours,
+        ip_address=extract_client_ip(request, settings),
+    )
+    await session.commit()
+    items = [ReportEmailDeliveryItem.model_validate(d) for d in deliveries]
+    return ReportEmailDeliverResponse(
+        report_id=report_id,
+        report_kind="assessment",
+        deliveries=items,
+        sent_count=sum(1 for i in items if i.status == "sent"),
+        failed_count=sum(1 for i in items if i.status == "failed"),
+    )
 
 
 @assessments_v1_router.get(

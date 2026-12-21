@@ -16,6 +16,7 @@ from app.repositories.agent_repository import AgentRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.iam_repository import IamRepository
 from app.schemas.agent import (
+    AgentCollectorErrorItem,
     AgentHeartbeatUpdateStatus,
     AgentListResponse,
     AgentOfflineAlert,
@@ -28,7 +29,9 @@ from app.schemas.agent import (
     EnrollmentTokenListResponse,
     EnrollmentTokenResponse,
 )
+from app.schemas.agent_operations import BulkOfflineAlertItem
 from app.services.agent_identity import blocklist_revoked_fingerprints, is_agent_offline
+from app.services.agent_operations import AgentSnapshot, evaluate_bulk_offline_alerts
 
 
 class AgentAdminService:
@@ -300,8 +303,44 @@ class AgentAdminService:
                         ),
                     )
                 )
+        bulk_raw = evaluate_bulk_offline_alerts(
+            agents=[
+                AgentSnapshot(
+                    agent_id=str(r.id),
+                    asset_id=str(r.asset_id),
+                    owner_group_id=str(r.owner_group_id),
+                    hostname=r.hostname,
+                    status=r.status,
+                    version=r.version,
+                    last_seen=r.last_seen,
+                    created_at=r.created_at,
+                )
+                for r in rows
+            ],
+            now=current_time,
+            default_threshold_seconds=threshold,
+        )
+        bulk_items = [
+            BulkOfflineAlertItem(
+                scope=b.scope,  # type: ignore[arg-type]
+                group_id=UUID(b.group_id) if b.group_id else None,
+                group_name=b.group_name,
+                offline_count=b.offline_count,
+                total_count=b.total_count,
+                offline_pct=b.offline_pct,
+                threshold_count=b.threshold_count,
+                threshold_pct=b.threshold_pct,
+                severity=b.severity,  # type: ignore[arg-type]
+                message=b.message,
+                affected_agent_ids=[UUID(aid) for aid in b.affected_agent_ids],
+            )
+            for b in bulk_raw
+        ]
         return AgentOfflineAlertListResponse(
-            items=alerts, total=len(alerts), threshold_seconds=threshold
+            items=alerts,
+            total=len(alerts),
+            threshold_seconds=threshold,
+            bulk_offline_alerts=bulk_items,
         )
 
     async def _load_authorized_agent(
@@ -359,6 +398,12 @@ class AgentAdminService:
             uptime_seconds=row.uptime_seconds, health_status=row.health_status,
             config_version=row.config_version, config=AgentPolicyConfig.model_validate(row.config or {}),
             last_inventory_sequence=row.last_inventory_sequence,
+            last_inventory_at=getattr(row, "last_inventory_at", None),
+            collector_errors=[
+                AgentCollectorErrorItem.model_validate(item)
+                for item in (getattr(row, "collector_errors", None) or [])
+                if isinstance(item, dict)
+            ],
             last_state_digest_sha256=row.last_state_digest_sha256,
             update_status=(
                 AgentHeartbeatUpdateStatus.model_validate(row.update_status)

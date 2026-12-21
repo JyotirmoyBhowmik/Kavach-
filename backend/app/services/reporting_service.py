@@ -454,3 +454,246 @@ class ReportingService:
             },
         )
         return filename, iter_dashboard_csv_chunks(metrics, report_type=effective_type.value)
+
+    async def create_share_link(
+        self,
+        *,
+        principal: Principal,
+        report_id: UUID,
+        ttl_hours: int | None = None,
+        recipient_email: str | None = None,
+        ip_address: str | None = None,
+    ) -> tuple[str, datetime]:
+        from app.services.report_delivery import (
+            ReportDeliveryError,
+            create_signed_download_token,
+        )
+
+        record = await self._repo.get_report_export(
+            tenant_id=principal.tenant_id,
+            report_id=report_id,
+        )
+        if record is None:
+            raise NotFoundError("Requested report export was not found.")
+        if record.requested_by_user_id != principal.user_id and not principal.has_tenant_wide_read:
+            raise AuthorizationError("Only the requester or tenant admin may create a share link.")
+
+        try:
+            token, exp_dt = create_signed_download_token(
+                secret_key=self._settings.secret_key.get_secret_value(),
+                report_kind="dashboard",
+                report_id=str(record.id),
+                tenant_id=str(principal.tenant_id),
+                recipient_email=recipient_email,
+                ttl_hours=ttl_hours or self._settings.report_download_link_ttl_hours,
+            )
+        except ReportDeliveryError as exc:
+            raise KavachError(
+                status_code=422,
+                code=ErrorCode.VALIDATION_ERROR,
+                message=str(exc),
+            ) from exc
+
+        prefix = self._settings.api_v1_prefix.rstrip("/")
+        url = f"{self._settings.frontend_url.rstrip('/')}{prefix}/reports/download-signed?token={token}"
+        await self._audit.create_event(
+            tenant_id=principal.tenant_id,
+            actor_user_id=principal.user_id,
+            actor_email=principal.email,
+            action="report.share_link_created",
+            target_type="report_export",
+            target_id=str(record.id),
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            outcome="success",
+            details={
+                "recipient_email": recipient_email,
+                "expires_at": exp_dt.isoformat(),
+                "scope_key": record.scope_key,
+            },
+        )
+        return url, exp_dt
+
+    async def download_report_signed(
+        self,
+        *,
+        principal: Principal,
+        token: str,
+        ip_address: str | None = None,
+    ) -> ReportExport:
+        from app.services.report_delivery import (
+            ReportDeliveryError,
+            verify_signed_download_token,
+        )
+
+        try:
+            claims = verify_signed_download_token(
+                token=token,
+                secret_key=self._settings.secret_key.get_secret_value(),
+                expected_report_kind="dashboard",
+                expected_tenant_id=str(principal.tenant_id),
+            )
+        except ReportDeliveryError as exc:
+            await self._audit.create_event(
+                tenant_id=principal.tenant_id,
+                actor_user_id=principal.user_id,
+                actor_email=principal.email,
+                action="permission.denied",
+                target_type="report_export",
+                target_id="signed_link",
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                outcome="denied",
+                details={"reason": str(exc)},
+            )
+            status_code = 410 if "expired" in str(exc).lower() else 403
+            raise KavachError(
+                status_code=status_code,
+                code=ErrorCode.VALIDATION_ERROR,
+                message=str(exc),
+            ) from exc
+
+        record = await self._repo.get_report_export(
+            tenant_id=principal.tenant_id,
+            report_id=UUID(claims.report_id),
+        )
+        if record is None:
+            raise NotFoundError("Requested report export was not found.")
+        now = datetime.now(UTC)
+        exp = record.expires_at.replace(tzinfo=UTC) if record.expires_at.tzinfo is None else record.expires_at
+        if exp <= now:
+            raise KavachError(
+                status_code=410,
+                code=ErrorCode.NOT_FOUND,
+                message="Report export has expired. Generate a new export.",
+            )
+        if hashlib.sha256(record.payload_bytes).hexdigest() != record.sha256:
+            raise KavachError(
+                status_code=500,
+                code=ErrorCode.INTERNAL_ERROR,
+                message="Report integrity verification failed.",
+            )
+        await self._audit.create_event(
+            tenant_id=principal.tenant_id,
+            actor_user_id=principal.user_id,
+            actor_email=principal.email,
+            action="report.downloaded_signed",
+            target_type="report_export",
+            target_id=str(record.id),
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            outcome="success",
+            details={
+                "recipient_email": claims.recipient_email,
+                "format": record.format,
+                "size_bytes": record.size_bytes,
+                "sha256": record.sha256,
+            },
+        )
+        return record
+
+    async def email_report(
+        self,
+        *,
+        principal: Principal,
+        report_id: UUID,
+        recipients: list[str],
+        ttl_hours: int | None = None,
+        ip_address: str | None = None,
+    ) -> list[dict[str, object]]:
+        from app.services.report_delivery import (
+            ReportDeliveryError,
+            build_report_email_message,
+            send_report_email_async,
+            validate_report_recipients,
+        )
+
+        record = await self._repo.get_report_export(
+            tenant_id=principal.tenant_id,
+            report_id=report_id,
+        )
+        if record is None:
+            raise NotFoundError("Requested report export was not found.")
+        if record.requested_by_user_id != principal.user_id and not principal.has_tenant_wide_read:
+            raise AuthorizationError("Only the requester or tenant admin may email this report.")
+
+        try:
+            safe_recipients = validate_report_recipients(recipients)
+        except ReportDeliveryError as exc:
+            raise KavachError(
+                status_code=422,
+                code=ErrorCode.VALIDATION_ERROR,
+                message=str(exc),
+            ) from exc
+
+        smtp_pwd = (
+            self._settings.smtp_password.get_secret_value()
+            if self._settings.smtp_password is not None
+            else None
+        )
+        deliveries: list[dict[str, object]] = []
+        summary = dict(record.summary_json or {})
+        highlights = [
+            f"Open findings: {summary.get('total_open', 'n/a')}",
+            f"Open KEV: {summary.get('open_kev', 'n/a')}",
+            f"SLA compliance: {summary.get('sla_compliance_pct', 'n/a')}%",
+        ]
+        if summary.get("security_rating_grade"):
+            highlights.append(
+                f"Security rating: {summary.get('security_rating_score')} ({summary.get('security_rating_grade')})"
+            )
+
+        for email in safe_recipients:
+            url, exp_dt = await self.create_share_link(
+                principal=principal,
+                report_id=report_id,
+                ttl_hours=ttl_hours,
+                recipient_email=email,
+                ip_address=ip_address,
+            )
+            msg = build_report_email_message(
+                from_email=self._settings.smtp_from_email,
+                to_email=email,
+                report_title=record.title,
+                report_type=record.report_type,
+                export_format=record.format,
+                download_url=url,
+                expires_at=exp_dt,
+                content_sha256=record.sha256,
+                summary_highlights=highlights,
+            )
+            status_str, err = await send_report_email_async(
+                message=msg,
+                smtp_host=self._settings.smtp_host,
+                smtp_port=self._settings.smtp_port,
+                smtp_username=self._settings.smtp_username,
+                smtp_password=smtp_pwd,
+                smtp_use_tls=self._settings.smtp_use_tls,
+            )
+            await self._audit.create_event(
+                tenant_id=principal.tenant_id,
+                actor_user_id=principal.user_id,
+                actor_email=principal.email,
+                action="report.email_delivered",
+                target_type="report_export",
+                target_id=str(record.id),
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                outcome="success" if status_str == "sent" else status_str,
+                details={
+                    "recipient": email,
+                    "status": status_str,
+                    "error": err,
+                    "expires_at": exp_dt.isoformat(),
+                },
+            )
+            deliveries.append(
+                {
+                    "recipient": email,
+                    "status": status_str,
+                    "error_message": err,
+                    "expires_at": exp_dt,
+                }
+            )
+        return deliveries
+

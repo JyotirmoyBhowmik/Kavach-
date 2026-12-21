@@ -51,6 +51,7 @@ def _asset_to_response(asset: Asset) -> AssetResponse:
         criticality=asset.criticality,
         internet_exposed=asset.internet_exposed,
         tags={str(k): str(v) for k, v in (asset.tags or {}).items()},
+        last_inventory_at=getattr(asset, "last_inventory_at", None),
         created_at=asset.created_at,
         updated_at=asset.updated_at,
     )

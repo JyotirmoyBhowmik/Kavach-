@@ -31,6 +31,7 @@ from app.schemas.agent_inventory import (
     PortSectionDiff,
     ServiceSectionDiff,
 )
+from app.schemas.agent_operations import BulkOfflineAlertItem, SignedScanNowDirective
 
 __all__ = [
     "AgentCollectorErrorItem",
@@ -254,6 +255,7 @@ class AgentHeartbeatRequest(BaseModel):
     config_version: int = Field(ge=1)
     last_inventory_sequence: int = Field(ge=0)
     last_snapshot_sha256: str | None = Field(default=None, pattern=HEX64_PATTERN)
+    completed_scan_now_nonce: str | None = Field(default=None, min_length=16, max_length=128)
     update_status: AgentHeartbeatUpdateStatus | None = None
     resource_use: AgentHeartbeatResourceUse
     health: AgentHeartbeatHealth
@@ -266,6 +268,7 @@ class AgentHeartbeatResponse(BaseModel):
     rotation_recommended: bool
     resync_snapshot_required: bool
     signed_config: SignedAgentConfigEnvelope
+    scan_now: SignedScanNowDirective | None = None
 
 
 class EnrollmentTokenCreateRequest(BaseModel):
@@ -326,6 +329,8 @@ class AgentSummaryResponse(BaseModel):
     config_version: int
     config: AgentPolicyConfig
     last_inventory_sequence: int
+    last_inventory_at: datetime | None = None
+    collector_errors: list[AgentCollectorErrorItem] = Field(default_factory=list)
     last_state_digest_sha256: str | None
     update_status: AgentHeartbeatUpdateStatus | None = None
     update_reported_at: datetime | None = None
@@ -359,6 +364,7 @@ class AgentOfflineAlertListResponse(BaseModel):
     items: list[AgentOfflineAlert]
     total: int
     threshold_seconds: int
+    bulk_offline_alerts: list[BulkOfflineAlertItem] = Field(default_factory=list)
 
 
 class AgentRevokeRequest(BaseModel):

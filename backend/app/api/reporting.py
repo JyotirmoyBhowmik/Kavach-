@@ -25,9 +25,14 @@ from app.schemas.reporting import (
     OpenFindingsBySeverityResponse,
     OpenKevResponse,
     ReopenRateResponse,
+    ReportEmailDeliverRequest,
+    ReportEmailDeliverResponse,
+    ReportEmailDeliveryItem,
     ReportExportCreateRequest,
     ReportExportListResponse,
     ReportExportSummary,
+    ReportShareLinkRequest,
+    ReportShareLinkResponse,
     SlaComplianceResponse,
     SourceCoverageResponse,
     TopRiskyAssetsResponse,
@@ -301,7 +306,7 @@ async def create_report_export(
     result = await service.create_report_export(
         principal=principal,
         payload=payload,
-        ip_address=request.client.host if request.client else None,
+        ip_address=extract_client_ip(request, get_settings()),
     )
     await session.commit()
     return result
@@ -325,7 +330,7 @@ async def stream_csv_report(
     filename, chunk_iter = await service.stream_csv_report(
         principal=principal,
         report_type=report_type,
-        ip_address=request.client.host if request.client else None,
+        ip_address=extract_client_ip(request, get_settings()),
     )
     await session.commit()
     return StreamingResponse(
@@ -379,3 +384,118 @@ async def download_report_export(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@reporting_v1_router.get(
+    "/reports/download-signed",
+    dependencies=[
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("reports:read",))),
+        Depends(rate_limit_tenant("reports_read")),
+    ],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        410: {"model": ErrorEnvelope},
+    },
+    summary="Download a report via HMAC-signed, expiring, tenant-scoped download token (audit-logged)",
+)
+async def download_report_signed(
+    request: Request,
+    token: str = Query(..., min_length=16, max_length=2048),
+    principal: Principal = Depends(require_scope("reports:read")),
+    service: ReportingService = Depends(get_reporting_service),
+    session: AsyncSession = Depends(get_tenant_db_session),
+) -> Response:
+    settings = get_settings()
+    record = await service.download_report_signed(
+        principal=principal,
+        token=token,
+        ip_address=extract_client_ip(request, settings),
+    )
+    await session.commit()
+    return Response(
+        content=record.payload_bytes,
+        media_type=record.content_type,
+        headers={
+            "Content-Disposition": build_content_disposition(record.filename, fallback="kavach-report.bin"),
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+            "Content-Length": str(record.size_bytes),
+            "X-Report-SHA256": record.sha256,
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@reporting_v1_router.post(
+    "/reports/{report_id}/share-link",
+    response_model=ReportShareLinkResponse,
+    dependencies=[
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("reports:write",))),
+        Depends(rate_limit_tenant("reports_write")),
+    ],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    summary="Mint a tenant-scoped, HMAC-signed, expiring download link for a dashboard report",
+)
+async def create_report_share_link(
+    report_id: UUID,
+    payload: ReportShareLinkRequest,
+    request: Request,
+    principal: Principal = Depends(require_scope("reports:write")),
+    service: ReportingService = Depends(get_reporting_service),
+    session: AsyncSession = Depends(get_tenant_db_session),
+) -> ReportShareLinkResponse:
+    settings = get_settings()
+    url, exp_dt = await service.create_share_link(
+        principal=principal,
+        report_id=report_id,
+        ttl_hours=payload.ttl_hours,
+        recipient_email=payload.recipient_email,
+        ip_address=extract_client_ip(request, settings),
+    )
+    await session.commit()
+    return ReportShareLinkResponse(
+        report_id=report_id,
+        report_kind="dashboard",
+        download_url=url,
+        expires_at=exp_dt,
+    )
+
+
+@reporting_v1_router.post(
+    "/reports/{report_id}/email",
+    response_model=ReportEmailDeliverResponse,
+    dependencies=[
+        Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("reports:write",))),
+        Depends(rate_limit_tenant("reports_write")),
+    ],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    summary="Deliver a report by email with signed, expiring download links to chosen recipients",
+)
+async def email_report_export(
+    report_id: UUID,
+    payload: ReportEmailDeliverRequest,
+    request: Request,
+    principal: Principal = Depends(require_scope("reports:write")),
+    service: ReportingService = Depends(get_reporting_service),
+    session: AsyncSession = Depends(get_tenant_db_session),
+) -> ReportEmailDeliverResponse:
+    settings = get_settings()
+    deliveries = await service.email_report(
+        principal=principal,
+        report_id=report_id,
+        recipients=payload.recipients,
+        ttl_hours=payload.ttl_hours,
+        ip_address=extract_client_ip(request, settings),
+    )
+    await session.commit()
+    items = [ReportEmailDeliveryItem.model_validate(d) for d in deliveries]
+    return ReportEmailDeliverResponse(
+        report_id=report_id,
+        report_kind="dashboard",
+        deliveries=items,
+        sent_count=sum(1 for i in items if i.status == "sent"),
+        failed_count=sum(1 for i in items if i.status == "failed"),
+    )
+

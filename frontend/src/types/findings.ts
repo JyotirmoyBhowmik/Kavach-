@@ -294,6 +294,7 @@ export interface FindingListItem {
   verified_at: string | null;
   first_seen_at: string;
   last_seen_at: string;
+  last_inventory_at?: string | null;
   reopened_count: number;
   verification_status?: VerificationStatus;
   verification_method?: VerificationMethod | null;
@@ -313,6 +314,9 @@ export interface FindingListItem {
   distro_severity?: string | null;
   distro_severity_source?: string | null;
   match_confidence: MatchConfidence | null;
+  fix_status?: 'fix_available' | 'no_fix_available' | 'wont_fix';
+  mitigation_guidance?: string | null;
+  match_evidence?: MatchEvidence | null;
   vex_suppression_id: string | null;
   comments_count: number;
   attachments_count: number;

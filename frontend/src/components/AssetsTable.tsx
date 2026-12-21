@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, Globe, Lock, Trash2 } from 'lucide-react';
+import { formatInventoryFreshness, freshnessTextClass } from '../lib/agentOperations';
 import { ASSET_TYPES, canMutateAssetForTeam, type AssetQueryResult } from '../lib/assetDomain';
 import type { AssetSortField, SortDirection, TeamRecord, UserSummary } from '../types/api';
 
@@ -163,6 +164,9 @@ export function AssetsTable({
                 <th scope="col" className="px-3 py-3 whitespace-nowrap">
                   Owner Team
                 </th>
+                <th scope="col" className="px-3 py-3 whitespace-nowrap">
+                  Last Inventory
+                </th>
                 <th scope="col" className="px-3 py-3 text-right whitespace-nowrap">
                   Actions
                 </th>
@@ -171,13 +175,13 @@ export function AssetsTable({
             <tbody className="divide-y divide-slate-200 bg-white">
               {loading && queryResult.items.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={10} className="px-4 py-10 text-center text-sm text-slate-500">
                     Loading asset inventory…
                   </td>
                 </tr>
               ) : queryResult.items.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={10} className="px-4 py-10 text-center text-sm text-slate-500">
                     No active assets match your current filters.
                   </td>
                 </tr>
@@ -188,6 +192,7 @@ export function AssetsTable({
                   const typeLabel =
                     ASSET_TYPES.find((t) => t.value === asset.type)?.label ?? asset.type;
                   const tagCount = Object.keys(asset.tags).length;
+                  const freshness = formatInventoryFreshness(asset.last_inventory_at);
 
                   return (
                     <tr key={asset.id} className="hover:bg-slate-50/70">
@@ -257,6 +262,12 @@ export function AssetsTable({
                       </td>
                       <td className="px-3 py-3 text-xs text-slate-700 whitespace-nowrap">
                         {team?.name ?? asset.owner_team_id}
+                      </td>
+                      <td
+                        className={`px-3 py-3 font-mono text-xs tabular-nums whitespace-nowrap ${freshnessTextClass(freshness.level)}`}
+                        title={freshness.title}
+                      >
+                        {freshness.label}
                       </td>
                       <td className="px-3 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">

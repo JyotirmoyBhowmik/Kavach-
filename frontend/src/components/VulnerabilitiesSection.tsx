@@ -337,7 +337,7 @@ export function VulnerabilitiesSection() {
             className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
           >
             <Database className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>KB Feeds &amp; Scope</span>
+            <span>KB Freshness &amp; Scope</span>
           </button>
           <button
             type="button"

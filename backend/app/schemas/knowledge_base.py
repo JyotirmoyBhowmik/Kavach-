@@ -233,3 +233,63 @@ class KbSyncTriggerRequest(BaseModel):
     sources: list[KbSource] | None = None
     force: bool = False
     prune_unused: bool = True
+
+
+class KbDbSizeGuardResponse(BaseModel):
+    """PostgreSQL storage budget usage relative to Neon Free 1 GB (or configured limit)."""
+
+    used_bytes: int = 0
+    limit_bytes: int = 1024 * 1024 * 1024
+    used_mb: float = 0.0
+    limit_mb: float = 1024.0
+    usage_pct: float = 0.0
+    warn_pct: float = 70.0
+    block_pct: float = 92.0
+    status: str = "ok"
+    ingestion_blocked: bool = False
+    warning_message: str | None = None
+
+
+class KbFeedFreshnessItemResponse(BaseModel):
+    """Freshness, record count, lag, stored bytes, and stale alert state for one KB feed."""
+
+    feed_key: str
+    source: str
+    scope: str
+    status: str
+    freshness_status: str
+    last_sync_at: datetime | None = None
+    last_success_at: datetime | None = None
+    expected_interval_hours: int
+    lag_hours: float | None = None
+    record_count: int = 0
+    stored_bytes: int = 0
+    consecutive_failures: int = 0
+    is_stale: bool = False
+    alert_message: str | None = None
+
+
+class KbFreshnessResponse(BaseModel):
+    """Aggregate KB freshness page payload combining DB size guard, active scope, and feed health."""
+
+    generated_at: datetime
+    db_guard: KbDbSizeGuardResponse
+    auto_discover_from_inventory: bool = True
+    drop_raw_payloads: bool = True
+    total_advisories: int = 0
+    total_package_ranges: int = 0
+    total_kb_bytes: int = 0
+    stale_feed_count: int = 0
+    feeds: list[KbFeedFreshnessItemResponse] = Field(default_factory=list)
+    effective_scope: KbEffectiveScopeResponse
+
+
+class KbPruneResponse(BaseModel):
+    """Summary of storage reclaimed by pruning unused, rejected, superseded, and orphaned records."""
+
+    unused_ranges_pruned: int = 0
+    rejected_pruned: int = 0
+    superseded_pruned: int = 0
+    orphaned_pruned: int = 0
+    db_guard: KbDbSizeGuardResponse
+

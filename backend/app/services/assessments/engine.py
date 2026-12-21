@@ -100,8 +100,12 @@ class AssessmentFindingInput:
     last_seen_at: datetime
     sla_due: datetime | None = None
     cvss_score: float | None = None
+    cvss_vector: str | None = None
+    cvss_source: str | None = None
     epss_score: float | None = None
     is_kev: bool = False
+    kev_due_date: str | None = None
+    reboot_required: bool = False
     match_confidence: str | None = None
     match_explanation: str | None = None
     match_evidence: dict[str, Any] | None = None
@@ -400,8 +404,12 @@ def build_assessment_snapshot(
                 "is_open": is_open,
                 "risk_score": round(float(f.risk_score), 1),
                 "cvss_score": round(float(f.cvss_score), 1) if f.cvss_score is not None else None,
+                "cvss_vector": f.cvss_vector or me.get("cvss_vector"),
+                "cvss_source": f.cvss_source or me.get("cvss_source"),
                 "epss_score": round(float(f.epss_score), 4) if f.epss_score is not None else None,
                 "is_kev": bool(f.is_kev),
+                "kev_due_date": f.kev_due_date or me.get("kev_due_date"),
+                "reboot_required": bool(f.reboot_required or me.get("reboot_required")),
                 "sla_due": _iso_or_none(f.sla_due),
                 "sla_status": sla_status,
                 "scanner": f.scanner,
@@ -428,9 +436,27 @@ def build_assessment_snapshot(
         total_open=open_findings_count,
     )
 
+    covered_count = len({inv.asset_id for inv in sorted_inv})
+    coverage_pct = round((covered_count / len(asset_map)) * 100.0, 1) if asset_map else 0.0
+    kev_items = [
+        {
+            "finding_id": item["finding_id"],
+            "asset_name": item["asset_name"],
+            "cve_id": item["cve_id"] or item["external_id"],
+            "title": item["title"],
+            "severity": item["severity"],
+            "risk_score": item["risk_score"],
+            "sla_status": item["sla_status"],
+            "kev_due_date": item["kev_due_date"],
+        }
+        for item in findings_snapshot
+        if item["is_open"] and item["is_kev"]
+    ][:15]
+
     risk_summary: dict[str, Any] = {
         "total_assets": len(asset_map),
-        "covered_assets_with_inventory": len({inv.asset_id for inv in sorted_inv}),
+        "covered_assets_with_inventory": covered_count,
+        "coverage_pct": coverage_pct,
         "total_findings": len(findings_snapshot),
         "open_findings": open_findings_count,
         "resolved_findings": resolved_findings_count,
@@ -438,6 +464,7 @@ def build_assessment_snapshot(
         "open_by_severity": open_by_severity,
         "kev_open_count": kev_open_count,
         "kev_overdue_count": kev_overdue_count,
+        "kev_items": kev_items,
         "sla_summary": {
             "total_evaluated": sla_total,
             "compliant_count": sla_compliant,

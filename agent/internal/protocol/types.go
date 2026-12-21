@@ -177,11 +177,29 @@ type HeartbeatRequest struct {
 	AgentVersion          string                 `json:"agent_version"`
 	UptimeSeconds         int64                  `json:"uptime_seconds"`
 	ConfigVersion         int                    `json:"config_version"`
-	LastInventorySequence int                    `json:"last_inventory_sequence"`
-	LastSnapshotSHA256    *string                `json:"last_snapshot_sha256,omitempty"`
-	UpdateStatus          *HeartbeatUpdateStatus `json:"update_status,omitempty"`
-	ResourceUse           HeartbeatResourceUse   `json:"resource_use"`
-	Health                HeartbeatHealth        `json:"health"`
+	LastInventorySequence  int                    `json:"last_inventory_sequence"`
+	LastSnapshotSHA256     *string                `json:"last_snapshot_sha256,omitempty"`
+	CompletedScanNowNonce  *string                `json:"completed_scan_now_nonce,omitempty"`
+	UpdateStatus           *HeartbeatUpdateStatus `json:"update_status,omitempty"`
+	ResourceUse            HeartbeatResourceUse   `json:"resource_use"`
+	Health                 HeartbeatHealth        `json:"health"`
+}
+
+// SignedScanNowDirective represents a server-signed one-time flag that ONLY triggers
+// the compiled-in fixed read-only collectors. It carries no commands or script paths.
+type SignedScanNowDirective struct {
+	SchemaVersion    string `json:"schema_version"`
+	Action           string `json:"action"`
+	CollectorProfile string `json:"collector_profile"`
+	AgentID          string `json:"agent_id"`
+	TenantID         string `json:"tenant_id"`
+	OwnerGroupID     string `json:"owner_group_id"`
+	Nonce            string `json:"nonce"`
+	IssuedAt         string `json:"issued_at"`
+	ExpiresAt        string `json:"expires_at"`
+	Algorithm        string `json:"algorithm"`
+	KeyID            string `json:"key_id"`
+	Signature        string `json:"signature"`
 }
 
 // HeartbeatResponse matches POST /agent/v1/heartbeat response.
@@ -192,6 +210,7 @@ type HeartbeatResponse struct {
 	RotationRecommended    bool                      `json:"rotation_recommended"`
 	ResyncSnapshotRequired bool                      `json:"resync_snapshot_required"`
 	SignedConfig           SignedAgentConfigEnvelope `json:"signed_config"`
+	ScanNow                *SignedScanNowDirective   `json:"scan_now,omitempty"`
 }
 
 // InventorySnapshotRequest matches POST /agent/v1/inventory full snapshot.

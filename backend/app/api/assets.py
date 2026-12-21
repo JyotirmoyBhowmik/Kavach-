@@ -16,9 +16,12 @@ from app.repositories.agent_snapshot_repository import AgentSnapshotRepository
 from app.repositories.asset_repository import AssetRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.enrichment_repository import EnrichmentRepository
+from app.repositories.finding_repository import FindingRepository
 from app.repositories.iam_repository import IamRepository
 from app.schemas.agent import AssetAgentInventoryResponse
+from app.schemas.patch_plan import AssetPatchPlanResponse
 from app.services.agent_inventory_read_service import AgentInventoryReadService
+from app.services.patch_plan_service import PatchPlanService
 from app.schemas.asset import (
     AssetBulkDeleteRequest,
     AssetBulkDeleteResponse,
@@ -351,3 +354,28 @@ async def get_asset_inventory(
     )
     await session.commit()
     return apply_etag_or_304(request, response, result)
+
+
+@assets_v1_router.get(
+    "/{asset_id}/patch-plan",
+    response_model=AssetPatchPlanResponse,
+    dependencies=[Depends(rate_limit_tenant("assets_read"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
+    summary="Group open findings for an asset into a suggested per-package patch plan",
+)
+async def get_asset_patch_plan(
+    asset_id: UUID,
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, Role.ANALYST, Role.REMEDIATOR, Role.AUDITOR)
+    ),
+    session: AsyncSession = Depends(get_tenant_db_session),
+) -> AssetPatchPlanResponse:
+    service = PatchPlanService(
+        finding_repo=FindingRepository(session),
+        asset_repo=AssetRepository(session),
+    )
+    return await service.get_asset_patch_plan(principal=principal, asset_id=asset_id)

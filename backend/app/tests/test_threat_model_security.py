@@ -752,3 +752,96 @@ def test_agent_config_signature_and_cors_wildcard_rejected() -> None:
     tampered = {**canonical, "config": {"heartbeat_interval_seconds": 9999}}
     with pytest.raises(Exception):
         pub_key.verify(sig_bytes, json.dumps(tampered, sort_keys=True, separators=(",", ":")).encode())
+
+
+# ---------------------------------------------------------------------------
+# 8. Cloned Agent Detection (TM-AGT-02) & reports:write Enforcement (TM-INS-01)
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_cloned_agent_detection_and_audit_event() -> None:
+    from app.schemas.agent import IdentitySignals
+    from app.services.agent_identity import resolve_or_create_asset_for_agent
+
+    tenant_id = uuid4()
+    group_id = uuid4()
+    asset_id = uuid4()
+    prior_agent = SimpleNamespace(
+        id=uuid4(),
+        asset_id=uuid4(),
+        status=AgentStatus.ACTIVE.value,
+        bios_system_uuid="11111111-1111-1111-1111-111111111111",
+        boot_id="boot-orig",
+    )
+    agent_repo = MagicMock()
+    agent_repo.list_active_by_machine_id = AsyncMock(return_value=[prior_agent])
+    agent_repo.save_agent = AsyncMock()
+    connector_repo = MagicMock()
+    connector_repo.resolve_or_create_asset = AsyncMock(return_value=SimpleNamespace(id=asset_id))
+    audit_repo = MagicMock()
+    audit_repo.create_event = AsyncMock()
+
+    signals = IdentitySignals(
+        machine_id_sha256=hashlib.sha256(b"cloned-vm").hexdigest(),
+        hostname="cloned-host-02",
+        bios_system_uuid="22222222-2222-2222-2222-222222222222",
+        boot_id="boot-cloned",
+        primary_ips=["10.0.1.50"],
+    )
+    resolved_id, clone_detected = await resolve_or_create_asset_for_agent(
+        agent_repo=agent_repo,
+        connector_repo=connector_repo,
+        audit_repo=audit_repo,
+        tenant_id=tenant_id,
+        owner_group_id=group_id,
+        agent_id=uuid4(),
+        signals=signals,
+        ip_address="10.0.1.50",
+    )
+    assert resolved_id == asset_id
+    assert clone_detected is True
+    assert any(
+        call.kwargs.get("action") == "asset.clone_detected"
+        for call in audit_repo.create_event.await_args_list
+    )
+
+
+@pytest.mark.asyncio
+async def test_report_creation_and_share_links_require_reports_write_scope() -> None:
+    from app.api.assessments import assessments_v1_router, get_assessment_service
+    from app.api.reporting import get_reporting_service, reporting_v1_router
+
+    app = FastAPI()
+    register_exception_handlers(app)
+    app.include_router(reporting_v1_router, prefix="/api/v1")
+    app.include_router(assessments_v1_router, prefix="/api/v1")
+
+    read_only_key = Principal(
+        user_id=uuid4(),
+        tenant_id=uuid4(),
+        email="ro-key@tenant.example",
+        role=Role.TENANT_ADMIN,
+        api_key_id=uuid4(),
+        api_key_scopes=("reports:read",),
+        auth_method="api_key",
+    )
+    fake_session = SimpleNamespace(commit=AsyncMock(), rollback=AsyncMock())
+    app.dependency_overrides[get_current_principal] = lambda: read_only_key
+    app.dependency_overrides[get_tenant_db_session] = lambda: fake_session
+    app.dependency_overrides[get_reporting_service] = lambda: MagicMock()
+    app.dependency_overrides[get_assessment_service] = lambda: MagicMock()
+
+    rid = uuid4()
+    aid = uuid4()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="https://api.kavach.example") as client:
+        for path, body in (
+            ("/api/v1/reports", {"report_type": "executive", "format": "pdf"}),
+            (f"/api/v1/reports/{rid}/share-link", {"ttl_hours": 24}),
+            (f"/api/v1/reports/{rid}/email", {"recipients": ["ciso@example.com"], "ttl_hours": 24}),
+            (f"/api/v1/assessments/{aid}/reports", {"report_type": "executive_summary", "format": "pdf"}),
+            (f"/api/v1/assessments/reports/{rid}/share-link", {"ttl_hours": 24}),
+            (f"/api/v1/assessments/reports/{rid}/email", {"recipients": ["ciso@example.com"], "ttl_hours": 24}),
+        ):
+            res = await client.post(path, json=body)
+            assert res.status_code == 403, f"Expected 403 for reports:read key on POST {path}, got {res.status_code}"
+

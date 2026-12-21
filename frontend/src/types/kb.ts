@@ -109,3 +109,59 @@ export interface KbIngestionConfigUpdateRequest {
   epss_store_all: boolean;
   source_intervals_hours: Record<string, number>;
 }
+
+export type KbDbGuardStatus = 'ok' | 'warning' | 'blocked';
+
+export type KbFeedFreshnessStatus = 'fresh' | 'stale' | 'failing' | 'never_synced';
+
+export interface KbDbSizeGuard {
+  used_bytes: number;
+  limit_bytes: number;
+  used_mb: number;
+  limit_mb: number;
+  usage_pct: number;
+  warn_pct: number;
+  block_pct: number;
+  status: KbDbGuardStatus;
+  ingestion_blocked: boolean;
+  warning_message?: string | null;
+}
+
+export interface KbFeedFreshnessItem {
+  feed_key: string;
+  source: string;
+  scope: string;
+  status: string;
+  freshness_status: KbFeedFreshnessStatus;
+  last_sync_at?: string | null;
+  last_success_at?: string | null;
+  expected_interval_hours: number;
+  lag_hours?: number | null;
+  record_count: number;
+  stored_bytes: number;
+  consecutive_failures: number;
+  is_stale: boolean;
+  alert_message?: string | null;
+}
+
+export interface KbFreshnessResponse {
+  generated_at: string;
+  db_guard: KbDbSizeGuard;
+  auto_discover_from_inventory: boolean;
+  drop_raw_payloads: boolean;
+  total_advisories: number;
+  total_package_ranges: number;
+  total_kb_bytes: number;
+  stale_feed_count: number;
+  feeds: KbFeedFreshnessItem[];
+  effective_scope: KbEffectiveScope;
+}
+
+export interface KbPruneResponse {
+  unused_ranges_pruned: number;
+  rejected_pruned: number;
+  superseded_pruned: number;
+  orphaned_pruned: number;
+  db_guard: KbDbSizeGuard;
+}
+

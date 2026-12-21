@@ -32,9 +32,20 @@ def get_config_signing_secret(settings: Settings) -> str:
 
 
 def build_signed_config(
-    agent: Agent, *, settings: Settings, now: datetime
+    agent: Agent,
+    *,
+    settings: Settings,
+    now: datetime,
+    group_schedule: object | None = None,
 ) -> SignedAgentConfigEnvelope:
-    policy = AgentPolicyConfig.model_validate(agent.config or {})
+    from app.services.agent_operations import apply_group_schedule_to_policy
+
+    base_dict, effective_version = apply_group_schedule_to_policy(
+        agent.config or {},
+        int(agent.config_version or 1),
+        group_schedule,  # type: ignore[arg-type]
+    )
+    policy = AgentPolicyConfig.model_validate(base_dict)
     if settings.agent_min_supported_version:
         floor = settings.agent_min_supported_version.strip().lstrip("v")
         try:
@@ -51,7 +62,7 @@ def build_signed_config(
         agent_id=agent.id,
         tenant_id=agent.tenant_id,
         owner_group_id=agent.owner_group_id,
-        config_version=int(agent.config_version or 1),
+        config_version=effective_version,
         issued_at=issued,
         expires_at=expires,
         config=cfg_dict,
@@ -61,7 +72,7 @@ def build_signed_config(
         agent_id=agent.id,
         tenant_id=agent.tenant_id,
         owner_group_id=agent.owner_group_id,
-        config_version=int(agent.config_version or 1),
+        config_version=effective_version,
         issued_at=issued,
         expires_at=expires,
         algorithm="ed25519",

@@ -84,4 +84,18 @@ func TestVerifySignedConfigValidAndSecurityChecks(t *testing.T) {
 	if err := VerifySignedConfig(env, []ConfigPublicKeyJWK{jwk}, env.AgentID, env.TenantID, env.OwnerGroupID, 1, "1.0.0", now); err == nil {
 		t.Fatal("expected min_agent_version fail-closed rejection")
 	}
+
+	// Verify per-group 6h schedule with jitter is accepted when signed & monotonic
+	env.Config.MinAgentVersion = nil
+	env.ConfigVersion = 4
+	env.Config.Schedule = ScheduleConfig{
+		HeartbeatIntervalSeconds: 60,
+		DeltaIntervalSeconds:     21600,
+		SnapshotIntervalHours:    24,
+		JitterPercent:            15,
+	}
+	testSignEnvelope(t, priv, kid, &env)
+	if err := VerifySignedConfig(env, []ConfigPublicKeyJWK{jwk}, env.AgentID, env.TenantID, env.OwnerGroupID, 2, "1.0.0", now); err != nil {
+		t.Fatalf("expected updated 6h schedule signed config to verify, got %v", err)
+	}
 }

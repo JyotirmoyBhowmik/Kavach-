@@ -209,6 +209,12 @@ class Agent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     config: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     last_snapshot_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     last_inventory_sequence: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_inventory_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    collector_errors: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
     last_state_digest_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     update_status: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     update_reported_at: Mapped[datetime | None] = mapped_column(

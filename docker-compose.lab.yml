@@ -1,0 +1,95 @@
+# Isolated local lab overlay for demonstrating and testing Kavach safely.
+# Usage (from repository root):
+#   docker compose -f docker-compose.yml -f docker-compose.lab.yml up -d --build
+#   python3 lab/run_lab.py --email <admin> --password <pass> --tenant-slug <slug>
+#
+# All lab targets are pinned older official Linux base images running ONLY the
+# read-only Kavach agent. No exploit code, no malicious software, and no host
+# ports are exposed on the lab target containers.
+
+services:
+  lab-debian12:
+    build:
+      context: .
+      dockerfile: lab/docker/Dockerfile.debian12
+    hostname: lab-debian-12
+    restart: unless-stopped
+    environment:
+      KAVACH_SERVER_URL: ${LAB_AGENT_SERVER_URL:-http://api:8000}
+      KAVACH_ALLOW_INSECURE_HTTP_FOR_DEV: "true"
+      KAVACH_LOG_LEVEL: ${LAB_AGENT_LOG_LEVEL:-INFO}
+    volumes:
+      - kavach_lab_debian12_state:/var/lib/kavach-agent
+    depends_on:
+      api:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - kavach_edge
+
+  lab-ubuntu2204:
+    build:
+      context: .
+      dockerfile: lab/docker/Dockerfile.ubuntu2204
+    hostname: lab-ubuntu-2204
+    restart: unless-stopped
+    environment:
+      KAVACH_SERVER_URL: ${LAB_AGENT_SERVER_URL:-http://api:8000}
+      KAVACH_ALLOW_INSECURE_HTTP_FOR_DEV: "true"
+      KAVACH_LOG_LEVEL: ${LAB_AGENT_LOG_LEVEL:-INFO}
+    volumes:
+      - kavach_lab_ubuntu2204_state:/var/lib/kavach-agent
+    depends_on:
+      api:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - kavach_edge
+
+  lab-rocky9:
+    build:
+      context: .
+      dockerfile: lab/docker/Dockerfile.rocky9
+    hostname: lab-rocky-9
+    restart: unless-stopped
+    environment:
+      KAVACH_SERVER_URL: ${LAB_AGENT_SERVER_URL:-http://api:8000}
+      KAVACH_ALLOW_INSECURE_HTTP_FOR_DEV: "true"
+      KAVACH_LOG_LEVEL: ${LAB_AGENT_LOG_LEVEL:-INFO}
+    volumes:
+      - kavach_lab_rocky9_state:/var/lib/kavach-agent
+    depends_on:
+      api:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - kavach_edge
+
+  lab-alpine318:
+    build:
+      context: .
+      dockerfile: lab/docker/Dockerfile.alpine318
+    hostname: lab-alpine-318
+    restart: unless-stopped
+    environment:
+      KAVACH_SERVER_URL: ${LAB_AGENT_SERVER_URL:-http://api:8000}
+      KAVACH_ALLOW_INSECURE_HTTP_FOR_DEV: "true"
+      KAVACH_LOG_LEVEL: ${LAB_AGENT_LOG_LEVEL:-INFO}
+    volumes:
+      - kavach_lab_alpine318_state:/var/lib/kavach-agent
+    depends_on:
+      api:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - kavach_edge
+
+volumes:
+  kavach_lab_debian12_state:
+  kavach_lab_ubuntu2204_state:
+  kavach_lab_rocky9_state:
+  kavach_lab_alpine318_state:

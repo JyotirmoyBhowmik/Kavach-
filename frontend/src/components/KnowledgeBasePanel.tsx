@@ -3,14 +3,23 @@ import { AlertTriangle, CheckCircle2, Database, RefreshCw, Save, X } from 'lucid
 import {
   acknowledgeKbAlertApi,
   getKbConfigApi,
+  getKbFreshnessApi,
   getKbSyncStatusApi,
   listKbAlertsApi,
+  pruneKbApi,
   triggerKbSyncApi,
   updateKbConfigApi,
 } from '../api/kbApi';
 import { useAuth } from '../context/AuthContext';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
-import type { KbIngestionConfig, KbSource, KbSyncAlert, KbSyncState } from '../types/kb';
+import type {
+  KbFreshnessResponse,
+  KbIngestionConfig,
+  KbSource,
+  KbSyncAlert,
+  KbSyncState,
+} from '../types/kb';
+import { KbFreshnessView } from './KbFreshnessView';
 
 const ALL_SOURCES: readonly { id: KbSource; label: string }[] = [
   { id: 'osv', label: 'OSV' },
@@ -32,7 +41,9 @@ interface KnowledgeBasePanelProps {
 
 export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps) {
   const { apiClient } = useAuth();
+  const [activeTab, setActiveTab] = useState<'freshness' | 'config'>('freshness');
   const [config, setConfig] = useState<KbIngestionConfig | null>(null);
+  const [freshness, setFreshness] = useState<KbFreshnessResponse | null>(null);
   const [states, setStates] = useState<KbSyncState[]>([]);
   const [alerts, setAlerts] = useState<KbSyncAlert[]>([]);
   const [ecosystemsInput, setEcosystemsInput] = useState('');
@@ -43,6 +54,7 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isPruning, setIsPruning] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -50,12 +62,14 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const [cfgRes, statesRes, alertsRes] = await Promise.all([
+      const [cfgRes, statesRes, alertsRes, freshRes] = await Promise.all([
         getKbConfigApi(apiClient),
         getKbSyncStatusApi(apiClient),
         listKbAlertsApi(apiClient),
+        getKbFreshnessApi(apiClient).catch(() => null),
       ]);
       setConfig(cfgRes);
+      setFreshness(freshRes);
       setStates(statesRes);
       setAlerts(alertsRes.items.filter((a) => a.status !== 'resolved'));
       setAutoDiscover(cfgRes.auto_discover_from_inventory);
@@ -138,6 +152,24 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
     }
   };
 
+  const handlePrune = async () => {
+    setErrorMessage(null);
+    setFeedback(null);
+    setIsPruning(true);
+    try {
+      const res = await pruneKbApi(apiClient);
+      setFeedback(
+        `Pruned ${String(res.unused_ranges_pruned)} unused ranges, ${String(res.rejected_pruned)} rejected, ` +
+          `${String(res.superseded_pruned)} superseded, and ${String(res.orphaned_pruned)} orphaned records.`,
+      );
+      await loadKb();
+    } catch (err: unknown) {
+      setErrorMessage(extractApiErrorMessage(err));
+    } finally {
+      setIsPruning(false);
+    }
+  };
+
   return (
     <section
       aria-label="Vulnerability Knowledge Base Feeds and Scope"
@@ -215,7 +247,50 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
         </div>
       )}
 
-      {isLoading ? (
+      <div role="tablist" aria-label="Knowledge Base views" className="flex items-center gap-2 border-b border-slate-200 pb-2">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'freshness'}
+          onClick={() => {
+            setActiveTab('freshness');
+          }}
+          className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+            activeTab === 'freshness'
+              ? 'bg-slate-900 text-white'
+              : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          Freshness &amp; Storage
+          {freshness && freshness.stale_feed_count > 0 ? ` (${String(freshness.stale_feed_count)} stale)` : ''}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'config'}
+          onClick={() => {
+            setActiveTab('config');
+          }}
+          className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+            activeTab === 'config'
+              ? 'bg-slate-900 text-white'
+              : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          Scope &amp; Sync Config
+        </button>
+      </div>
+
+      {activeTab === 'freshness' ? (
+        <KbFreshnessView
+          freshness={freshness}
+          isAdmin={isAdmin}
+          isLoading={isLoading}
+          isPruning={isPruning}
+          onRefresh={() => void loadKb()}
+          onPrune={() => void handlePrune()}
+        />
+      ) : isLoading ? (
         <p className="text-xs text-slate-600">Loading knowledge base state...</p>
       ) : (
         <div className="grid gap-5 lg:grid-cols-2">

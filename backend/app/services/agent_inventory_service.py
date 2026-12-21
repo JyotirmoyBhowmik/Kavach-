@@ -92,12 +92,23 @@ class AgentInventoryService:
         snapshot_repo: AgentSnapshotRepository,
         audit_repo: AuditRepository,
         settings: Settings,
+        ops_repo: object | None = None,
     ) -> None:
         self._agent_repo = agent_repo
         self._inv_repo = inventory_repo
         self._snapshot_repo = snapshot_repo
         self._audit_repo = audit_repo
         self._settings = settings
+        self._ops = ops_repo
+
+    async def _touch_asset_freshness(self, *, agent: Agent, collected_at: datetime) -> None:
+        agent.last_inventory_at = collected_at
+        if self._ops is not None:
+            await self._ops.touch_asset_last_inventory(  # type: ignore[attr-defined]
+                tenant_id=agent.tenant_id,
+                asset_id=agent.asset_id,
+                collected_at=collected_at,
+            )
 
     async def ingest_inventory(
         self,
@@ -186,6 +197,7 @@ class AgentInventoryService:
             agent.status = AgentStatus.ACTIVE.value
             agent.offline_alerted_at = None
             agent.last_inventory_sequence = max(agent.last_inventory_sequence, payload.sequence)
+            await self._touch_asset_freshness(agent=agent, collected_at=now)
             await self._agent_repo.save_agent(agent)
             return AgentInventoryIngestResponse(
                 agent_id=agent.id,
@@ -245,6 +257,7 @@ class AgentInventoryService:
         agent.last_snapshot_id = payload.snapshot_id
         agent.last_inventory_sequence = payload.sequence
         agent.last_state_digest_sha256 = payload.state_digest_sha256
+        await self._touch_asset_freshness(agent=agent, collected_at=now)
         await self._agent_repo.save_agent(agent)
 
         return AgentInventoryIngestResponse(
@@ -352,6 +365,7 @@ class AgentInventoryService:
         agent.last_snapshot_id = new_snapshot_id
         agent.last_inventory_sequence = payload.sequence
         agent.last_state_digest_sha256 = payload.new_state_digest_sha256
+        await self._touch_asset_freshness(agent=agent, collected_at=now)
         await self._agent_repo.save_agent(agent)
 
         return AgentInventoryIngestResponse(

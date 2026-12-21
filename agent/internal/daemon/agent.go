@@ -40,23 +40,27 @@ type PersistentState struct {
 	LastSnapshotID      string                              `json:"last_snapshot_id,omitempty"`
 	LastStateDigest     string                              `json:"last_state_digest,omitempty"`
 	LastFullSnapshotAt  time.Time                           `json:"last_full_snapshot_at,omitempty"`
-	LastSnapshot        *protocol.InventorySnapshotRequest  `json:"last_snapshot,omitempty"`
-	LastCollectionDurMs int64                               `json:"last_collection_dur_ms"`
+	LastSnapshot           *protocol.InventorySnapshotRequest `json:"last_snapshot,omitempty"`
+	LastCollectionDurMs    int64                              `json:"last_collection_dur_ms"`
+	ConsumedScanNowNonces  []string                           `json:"consumed_scan_now_nonces,omitempty"`
+	PendingScanNowAckNonce string                             `json:"pending_scan_now_ack_nonce,omitempty"`
 }
 
 // Agent coordinates enrollment, mTLS rotation, heartbeats, snapshots/deltas, disk spooling, and auto-updates.
 type Agent struct {
-	cfg        config.Config
-	env        collectors.Env
-	client     *client.Client
-	spool      *spool.Spool
-	log        *slog.Logger
-	startedAt  time.Time
-	cpu        *CPUTracker
-	state      *PersistentState
-	updater    *updater.Manager
-	forceFull  bool
-	enrollFile string
+	cfg                 config.Config
+	env                 collectors.Env
+	client              *client.Client
+	spool               *spool.Spool
+	log                 *slog.Logger
+	startedAt           time.Time
+	cpu                 *CPUTracker
+	state               *PersistentState
+	updater             *updater.Manager
+	forceFull           bool
+	pendingScanNow      bool
+	lastCollectorErrors []protocol.CollectorErrorItem
+	enrollFile          string
 }
 
 // New constructs an initialized Kavach endpoint agent daemon.
@@ -379,6 +383,18 @@ func (a *Agent) Run(ctx context.Context) error {
 			}
 			attempt = 0
 			_ = a.drainSpool(ctx)
+			if a.pendingScanNow {
+				a.pendingScanNow = false
+				a.log.Info("executing verified one-time scan_now via fixed read-only collectors")
+				if err := a.CollectAndUpload(ctx); err != nil {
+					if client.IsRevoked(err) {
+						a.log.Error("agent revoked; wiping credentials and exiting")
+						a.wipeCredentials()
+						return err
+					}
+					a.log.Warn("scan_now inventory cycle deferred to spool", "err", err.Error())
+				}
+			}
 
 			if a.updater != nil && a.state.SignedConfig.Config.UpdatePolicy.AutoUpdate && time.Since(lastUpdateCheck) >= updateInterval {
 				lastUpdateCheck = time.Now().UTC()
@@ -430,6 +446,20 @@ func (a *Agent) SendHeartbeat(ctx context.Context) error {
 		updStatus = a.updater.StatusForHeartbeat()
 	}
 
+	var ackNoncePtr *string
+	if a.state.PendingScanNowAckNonce != "" && !a.pendingScanNow {
+		n := a.state.PendingScanNowAckNonce
+		ackNoncePtr = &n
+	}
+	colErrs := a.lastCollectorErrors
+	if colErrs == nil {
+		colErrs = []protocol.CollectorErrorItem{}
+	}
+	healthStatus := "healthy"
+	if len(colErrs) > 0 {
+		healthStatus = "degraded"
+	}
+
 	req := protocol.HeartbeatRequest{
 		SchemaVersion:         protocol.SchemaVersion,
 		SentAt:                time.Now().UTC().Format(time.RFC3339),
@@ -438,6 +468,7 @@ func (a *Agent) SendHeartbeat(ctx context.Context) error {
 		ConfigVersion:         a.state.SignedConfig.ConfigVersion,
 		LastInventorySequence: a.state.LastSequence,
 		LastSnapshotSHA256:    digestPtr,
+		CompletedScanNowNonce: ackNoncePtr,
 		UpdateStatus:          updStatus,
 		ResourceUse: protocol.HeartbeatResourceUse{
 			CPUPercentAvg:            a.cpu.SamplePercent(),
@@ -448,14 +479,18 @@ func (a *Agent) SendHeartbeat(ctx context.Context) error {
 			LastCollectionDurationMs: durPtr,
 		},
 		Health: protocol.HeartbeatHealth{
-			Status:          "healthy",
-			CollectorErrors: []protocol.CollectorErrorItem{},
+			Status:          healthStatus,
+			CollectorErrors: colErrs,
 		},
 	}
 
 	resp, err := a.client.Heartbeat(ctx, req)
 	if err != nil {
 		return err
+	}
+	if ackNoncePtr != nil {
+		a.state.PendingScanNowAckNonce = ""
+		_ = a.saveState(a.state)
 	}
 
 	if a.updater != nil {
@@ -466,6 +501,28 @@ func (a *Agent) SendHeartbeat(ctx context.Context) error {
 
 	if err := a.applySignedConfig(resp.SignedConfig); err != nil {
 		return fmt.Errorf("apply signed config from heartbeat: %w", err)
+	}
+	if resp.ScanNow != nil {
+		if verr := protocol.VerifySignedScanNowDirective(
+			*resp.ScanNow,
+			a.state.ConfigPublicKeys,
+			a.state.AgentID,
+			a.state.TenantID,
+			a.state.OwnerGroupID,
+			a.state.ConsumedScanNowNonces,
+			time.Now().UTC(),
+		); verr != nil {
+			a.log.Warn("rejected scan_now directive from heartbeat", "err", verr.Error())
+		} else {
+			a.state.ConsumedScanNowNonces = protocol.RecordConsumedScanNowNonce(
+				a.state.ConsumedScanNowNonces, resp.ScanNow.Nonce,
+			)
+			a.state.PendingScanNowAckNonce = resp.ScanNow.Nonce
+			a.pendingScanNow = true
+			if serr := a.saveState(a.state); serr != nil {
+				a.log.Warn("failed to persist consumed scan_now nonce", "err", serr.Error())
+			}
+		}
 	}
 	if resp.ResyncSnapshotRequired {
 		a.forceFull = true
@@ -576,6 +633,7 @@ func (a *Agent) CollectAndUpload(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	a.lastCollectorErrors = res.CollectorErrors
 	a.state.LastCollectionDurMs = res.DurationMs
 
 	snapInterval := time.Duration(maxInt(a.state.SignedConfig.Config.Schedule.SnapshotIntervalHours, 24)) * time.Hour

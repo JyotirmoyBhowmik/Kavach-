@@ -432,6 +432,10 @@ class Settings(BaseSettings):
     kb_enabled_distros: Annotated[list[str], NoDecode] = Field(default_factory=list)
     kb_prune_unused_ranges: bool = Field(default=True)
     kb_epss_store_all: bool = Field(default=False)
+    kb_drop_raw_payloads: bool = Field(default=True)
+    kb_db_size_limit_mb: int = Field(default=1024, ge=64, le=102400)
+    kb_db_warn_percent: float = Field(default=70.0, ge=10.0, le=95.0)
+    kb_db_block_percent: float = Field(default=92.0, ge=50.0, le=99.0)
     kb_failure_alert_threshold: int = Field(default=3, ge=1, le=20)
     kb_osv_sync_interval_hours: int = Field(default=2, ge=1, le=168)
     kb_distro_sync_interval_hours: int = Field(default=6, ge=1, le=168)
@@ -460,6 +464,7 @@ class Settings(BaseSettings):
     # Dashboards & serverless report exports
     dashboard_cache_ttl_seconds: int = Field(default=120, ge=10, le=3600)
     report_export_ttl_hours: int = Field(default=168, ge=1, le=720)
+    report_download_link_ttl_hours: int = Field(default=24, ge=1, le=168)
 
     # Observability & error tracking (Sentry Developer free tier: keep traces_sample_rate conservative)
     sentry_dsn: SecretStr | None = Field(default=None)

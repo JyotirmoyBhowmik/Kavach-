@@ -16,6 +16,7 @@ import { FindingFilterBar } from './FindingFilterBar';
 import { FindingInboxTab } from './FindingInboxAndSettings';
 import { FindingKanbanBoard, FindingListView } from './FindingListAndKanban';
 import { FindingSummaryHeader, type FindingsWorkspaceTab } from './FindingSummaryHeader';
+import { FleetPatchPlanPanel } from './FleetPatchPlanPanel';
 import { useFindingsBulkActions } from './useFindingsBulkActions';
 
 export function FindingsSection() {
@@ -400,6 +401,15 @@ export function FindingsSection() {
               setErrorMessage(extractApiErrorMessage(err));
             }
           }}
+        />
+      )}
+
+      {activeTab === 'patch-plan' && (
+        <FleetPatchPlanPanel
+          apiClient={apiClient}
+          isLiveBackend={isLiveBackend}
+          findingsList={findingsList}
+          onSelectFinding={setSelectedFindingId}
         />
       )}
 

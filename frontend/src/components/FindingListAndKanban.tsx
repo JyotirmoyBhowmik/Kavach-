@@ -1,3 +1,4 @@
+import { formatInventoryFreshness, freshnessTextClass } from '../lib/agentOperations';
 import {
   allowedTransitionsForRole,
   FINDING_STATUS_LABELS,
@@ -222,6 +223,18 @@ export function FindingListView({
                             <span className="font-semibold text-red-700">KEV</span>
                           </>
                         )}
+                        {item.fix_status === 'wont_fix' && (
+                          <>
+                            {' · '}
+                            <span className="font-medium text-amber-800">Won&apos;t fix</span>
+                          </>
+                        )}
+                        {item.fix_status === 'no_fix_available' && (
+                          <>
+                            {' · '}
+                            <span className="font-medium text-slate-600">No fix</span>
+                          </>
+                        )}
                         {item.pending_exceptions_count > 0 && (
                           <>
                             {' · '}
@@ -242,6 +255,18 @@ export function FindingListView({
                       </p>
                       <p className="mt-0.5 text-xs text-slate-500">
                         {item.asset_name} · {item.asset_environment}
+                        {' · '}
+                        {(() => {
+                          const inv = formatInventoryFreshness(item.last_inventory_at);
+                          return (
+                            <span
+                              className={`font-mono tabular-nums ${freshnessTextClass(inv.level)}`}
+                              title={inv.title}
+                            >
+                              Inv {inv.label}
+                            </span>
+                          );
+                        })()}
                         {item.comments_count > 0
                           ? ` · ${String(item.comments_count)} comments`
                           : ''}
@@ -388,6 +413,17 @@ export function FindingKanbanBoard({
                           >
                             {formatSlaCountdown(item)}
                           </p>
+                          {(() => {
+                            const inv = formatInventoryFreshness(item.last_inventory_at);
+                            return (
+                              <p
+                                className={`font-mono text-[11px] tabular-nums ${freshnessTextClass(inv.level)}`}
+                                title={inv.title}
+                              >
+                                Last inv: {inv.label}
+                              </p>
+                            );
+                          })()}
                           {(item.reopened_count > 0 ||
                             (item.verification_status && item.verification_status !== 'none')) && (
                             <div className="flex flex-wrap gap-1 pt-0.5">

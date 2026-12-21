@@ -14,6 +14,7 @@ from uuid import UUID
 
 from app.core.config import Settings
 from app.core.database import get_session_factory, set_rls_context
+from app.core.db_retry import InlineJobBudget
 from app.core.encryption import CredentialEncryptionService, redact_sensitive_dict
 from app.core.errors import (
     AuthenticationError,
@@ -396,8 +397,12 @@ class SchedulerService:
             if payload.time_budget_seconds is not None
             else float(self._settings.scheduler_invocation_budget_seconds)
         )
-        total_budget = max(0.5, min(total_budget, 55.0))
-        deadline = started_mono + total_budget
+        budget = InlineJobBudget(
+            total_budget_seconds=total_budget,
+            reserve_seconds=0.15,
+            clock_fn=time.monotonic,
+        )
+        total_budget = budget.clamped_total_seconds
         max_connectors = (
             int(payload.max_connectors)
             if payload.max_connectors is not None
@@ -422,7 +427,7 @@ class SchedulerService:
 
         # Phase 2: Stuck-run reaper (each connector runs in its own RLS + advisory-locked transaction)
         for stale_run, stale_connector in stuck_candidates:
-            if (deadline - time.monotonic()) <= 0.15:
+            if not budget.can_start_step(0.0):
                 break
             reap_result, was_locked = await self._reap_stuck_run(
                 tenant_id=stale_connector.tenant_id,
@@ -459,13 +464,15 @@ class SchedulerService:
         for candidate, _had_partial in eligible_due:
             if executed_count >= max_connectors:
                 break
-            remaining = deadline - time.monotonic()
-            if remaining <= 0.2:
+            if not budget.can_start_step(0.05):
                 break
 
             candidates_considered += 1
             remaining_slots = max(1, max_connectors - executed_count)
-            step_budget = max(0.25, min(remaining - 0.1, total_budget / remaining_slots))
+            step_budget = budget.slice_budget(
+                remaining_slots=remaining_slots,
+                min_step_seconds=0.25,
+            )
 
             step_result, was_locked = await self._execute_connector_step(
                 tenant_id=candidate.tenant_id,
@@ -496,7 +503,7 @@ class SchedulerService:
                 or (EnrichmentFeed.CISA_KEV, EnrichmentFeed.EPSS, EnrichmentFeed.NVD)
             )
             for feed in target_feeds:
-                if (deadline - time.monotonic()) <= 0.25:
+                if not budget.can_start_step(0.1):
                     break
                 async with self._sessions.open_system_session() as sys_ctx:
                     if sys_ctx.enrichment_repo is None:
@@ -514,7 +521,7 @@ class SchedulerService:
 
         # Phase 4b: Scoped Vulnerability Knowledge Base sync (OSV, NVD, KEV, EPSS, Distros, MSRC)
         kb_sync_results: list[KbSyncStepResult] = []
-        if payload.include_kb_sync and not payload.dry_run and (deadline - time.monotonic()) > 0.25:
+        if payload.include_kb_sync and not payload.dry_run and budget.can_start_step(0.1):
             async with self._sessions.open_system_session() as sys_ctx:
                 if sys_ctx.kb_repo is not None:
                     kb_svc = KbFeedSyncService(
@@ -532,18 +539,17 @@ class SchedulerService:
 
         # Phase 4c: Incremental resumable vulnerability matching for tenants with KB/inventory/VEX updates
         matching_results: list[MatchRunSummaryResponse] = []
-        if payload.include_matching and not payload.dry_run and (deadline - time.monotonic()) > 0.35:
+        if payload.include_matching and not payload.dry_run and budget.can_start_step(0.2):
             match_tenants: list[UUID] = []
             async with self._sessions.open_system_session() as sys_ctx:
                 if sys_ctx.matching_repo is not None:
                     match_tenants = await sys_ctx.matching_repo.list_tenants_needing_matching(limit=25)
             for tid in match_tenants:
-                remaining_match = deadline - time.monotonic()
-                if remaining_match <= 0.3:
+                if not budget.can_start_step(0.15):
                     break
-                slice_budget = min(
-                    float(self._settings.matching_invocation_budget_seconds),
-                    max(0.25, remaining_match - 0.15),
+                slice_budget = budget.slice_budget(
+                    max_step_seconds=float(self._settings.matching_invocation_budget_seconds),
+                    min_step_seconds=0.25,
                 )
                 async with self._sessions.open_tenant_session(tid) as ctx:
                     if ctx.matching_service is None:
@@ -560,7 +566,7 @@ class SchedulerService:
 
         # Phase 5: Remediation SLA approaching/breached & expired-exception auto-reopen sweep
         remediation_sweep: RemediationSweepSummaryResponse | None = None
-        if payload.include_remediation_sweep and not payload.dry_run and (deadline - time.monotonic()) > 0.2:
+        if payload.include_remediation_sweep and not payload.dry_run and budget.can_start_step(0.05):
             tenant_ids_to_sweep: list[UUID] = []
             async with self._sessions.open_system_session() as sys_ctx:
                 if sys_ctx.finding_repo is not None:
@@ -572,7 +578,7 @@ class SchedulerService:
             agg_approaching = 0
             agg_breached = 0
             for tid in tenant_ids_to_sweep:
-                if (deadline - time.monotonic()) <= 0.15:
+                if not budget.can_start_step(0.0):
                     break
                 async with self._sessions.open_tenant_session(tid) as ctx:
                     if ctx.finding_service is None:
@@ -596,7 +602,7 @@ class SchedulerService:
 
         # Phase 6: Outbound webhook retry sweep
         webhook_retries: OutboundWebhookRetrySummaryResponse | None = None
-        if payload.include_webhook_retries and not payload.dry_run and (deadline - time.monotonic()) > 0.2:
+        if payload.include_webhook_retries and not payload.dry_run and budget.can_start_step(0.05):
             webhook_tenant_ids: list[UUID] = []
             async with self._sessions.open_system_session() as sys_ctx:
                 if sys_ctx.integration_repo is not None:
@@ -605,7 +611,7 @@ class SchedulerService:
                     )
             agg_wh = OutboundWebhookRetrySummaryResponse()
             for tid in webhook_tenant_ids:
-                if (deadline - time.monotonic()) <= 0.15:
+                if not budget.can_start_step(0.0):
                     break
                 async with self._sessions.open_tenant_session(tid) as ctx:
                     if ctx.outbound_webhook_service is None:
