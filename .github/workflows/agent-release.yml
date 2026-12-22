@@ -25,8 +25,8 @@ jobs:
       run:
         working-directory: agent
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: agent/go.mod
       - run: go test -race -v ./...
@@ -37,10 +37,10 @@ jobs:
     needs: test-and-vet
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: agent/go.mod
       - name: Resolve Version
@@ -83,7 +83,7 @@ jobs:
           cd ..\..\..
           & $signtool sign /fd SHA256 /f $pfxPath /p $env:PFX_PASS /tr http://timestamp.digicert.com /td SHA256 $msi
           Remove-Item -Force $pfxPath
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-msi
           path: agent/dist-win/*.msi
@@ -92,13 +92,13 @@ jobs:
     needs: windows-msi
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: agent/go.mod
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install cryptography
@@ -107,7 +107,7 @@ jobs:
       - name: Export Reproducible SOURCE_DATE_EPOCH
         run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - name: Run GoReleaser (Linux deb/rpm/tar.gz, Windows zip, SBOM, Checksums, Cosign)
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: "~> 2"
