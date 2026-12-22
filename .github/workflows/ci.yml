@@ -53,8 +53,8 @@ jobs:
       JOBS_MODE: inline
       RUN_PG_TESTS: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -128,8 +128,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -156,8 +156,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [backend-quality, frontend-quality]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -193,7 +193,7 @@ jobs:
         run: docker compose logs --tail=200
       - name: Upload Playwright report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-e2e-artifacts
           path: |
@@ -209,8 +209,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [backend-quality, frontend-quality]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Build Debian 12 Go agent fixture container
@@ -240,10 +240,10 @@ jobs:
     name: Security (pip-audit, npm audit, Trivy & Gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -254,7 +254,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install pip-audit==2.7.3
           pip-audit -r requirements.txt --strict --desc
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -269,7 +269,7 @@ jobs:
           docker run --rm -v "${{ github.workspace }}:/repo" ghcr.io/gitleaks/gitleaks:v8.24.0 \
             detect --source=/repo --verbose --redact
       - name: Run Trivy filesystem vulnerability & misconfiguration scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -280,7 +280,7 @@ jobs:
           ignore-unfixed: true
       - name: Upload Trivy filesystem SARIF report
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-fs
@@ -289,7 +289,7 @@ jobs:
         run: docker build -t kavach-backend:${{ github.sha }} -f ./backend/Dockerfile ./backend
       - name: Scan Backend Docker image with Trivy
         if: hashFiles('backend/Dockerfile') != ''
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: kavach-backend:${{ github.sha }}
           format: sarif
@@ -299,7 +299,7 @@ jobs:
           ignore-unfixed: true
       - name: Upload Backend image SARIF report
         if: always() && hashFiles('backend/Dockerfile') != ''
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-backend-image.sarif
           category: trivy-backend-image
@@ -311,8 +311,8 @@ jobs:
       run:
         working-directory: agent
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: agent/go.mod
       - name: Run go vet (linux & windows)
@@ -321,7 +321,7 @@ jobs:
           GOOS=windows GOARCH=amd64 go vet ./...
           GOOS=linux GOARCH=arm64 go vet ./...
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v6
+        uses: golangci/golangci-lint-action@v9
         with:
           version: v1.64.8
           working-directory: agent
@@ -340,7 +340,7 @@ jobs:
         working-directory: .
         run: |
           shellcheck -s sh agent/scripts/install.sh agent/packaging/scripts/postinstall.sh agent/packaging/scripts/preremove.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kavach-agent-binaries
           path: agent/bin/*
@@ -367,8 +367,8 @@ jobs:
             pkg_mgr: apk
             method: tarball
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: kavach-agent-binaries
           path: agent/bin
@@ -418,8 +418,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [backend-quality, agent-quality]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: agent/go.mod
       - name: Start Kavach stack via Docker Compose
@@ -449,10 +449,10 @@ jobs:
     runs-on: windows-latest
     needs: [agent-quality]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: agent/go.mod
       - name: Install WiX Toolset v4
@@ -464,7 +464,7 @@ jobs:
           cd agent/packaging/windows
           .\build-msi.ps1 -Version "0.0.0" -Arch amd64 -OutDir "..\..\dist-win-ci"
           Get-Item "..\..\dist-win-ci\*.msi"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kavach-agent-msi-ci
           path: agent/dist-win-ci/*.msi
@@ -479,10 +479,10 @@ jobs:
       name: preview
       url: ${{ steps.vercel_frontend.outputs.preview_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Create or reset ephemeral Neon branch for PR
         id: neon_branch
-        uses: neondatabase/create-branch-action@v5
+        uses: neondatabase/create-branch-action@v6
         with:
           project_id: ${{ secrets.NEON_PROJECT_ID }}
           parent_branch: ${{ vars.NEON_PREVIEW_PARENT_BRANCH || 'main' }}
@@ -551,10 +551,10 @@ jobs:
       name: production
       url: ${{ vars.PRODUCTION_FRONTEND_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Create pre-migration Neon recovery branch
         if: secrets.NEON_API_KEY != '' && secrets.NEON_PROJECT_ID != ''
-        uses: neondatabase/create-branch-action@v5
+        uses: neondatabase/create-branch-action@v6
         with:
           project_id: ${{ secrets.NEON_PROJECT_ID }}
           parent_branch: main
