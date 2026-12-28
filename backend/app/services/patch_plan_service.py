@@ -6,7 +6,7 @@ from dataclasses import asdict
 from uuid import UUID
 
 from app.core.errors import NotFoundError
-from app.core.security import Principal
+from app.core.security import Principal, Role
 from app.repositories.asset_repository import AssetRepository
 from app.repositories.finding_repository import FindingRepository
 from app.schemas.patch_plan import (
