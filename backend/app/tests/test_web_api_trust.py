@@ -476,3 +476,14 @@ def test_frontend_vercel_json_defines_strict_csp_security_headers_and_spa_rewrit
     assert "max-age=" in root_headers["strict-transport-security"]
     assert root_headers["x-content-type-options"] == "nosniff"
     assert root_headers["referrer-policy"] == "strict-origin-when-cross-origin"
+
+
+def test_unhandled_exception_middleware_wraps_acting_audit_inside_cors() -> None:
+    app, _settings, _store, _user = _build_trust_app()
+    names = [m.cls.__name__ for m in app.user_middleware]
+    # Starlette stores middleware outermost-first (index 0 runs last on add_middleware, outermost on request)
+    assert names.index("CORSMiddleware") < names.index("UnhandledExceptionMiddleware")
+    assert names.index("UnhandledExceptionMiddleware") < names.index("RequestBodyLimitMiddleware")
+    assert names.index("UnhandledExceptionMiddleware") < names.index("ApiVersionMiddleware")
+    assert names.index("UnhandledExceptionMiddleware") < names.index("ActingAuditMiddleware")
+

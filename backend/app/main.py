@@ -170,9 +170,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     # Starlette executes the last-added middleware outermost:
-    # RequestContextLogging -> SecurityHeaders -> CORS -> RequestBodyLimit -> ApiVersion -> UnhandledException -> routes.
-    # This ensures preflight OPTIONS, 413 body rejections, and 500 error responses carry security + CORS + request_id headers.
-    application.add_middleware(UnhandledExceptionMiddleware)
+    # RequestContextLogging -> SecurityHeaders -> CORS -> UnhandledException -> RequestBodyLimit -> ApiVersion -> ActingAudit -> routes.
+    # This ensures preflight OPTIONS, 413 body rejections, ActingAudit failures, and 500 error responses carry security + CORS + request_id headers.
     application.add_middleware(ActingAuditMiddleware)
     application.add_middleware(ApiVersionMiddleware, api_version=cfg.api_version)
     application.add_middleware(
@@ -180,6 +179,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         default_max_bytes=cfg.max_request_body_bytes,
         upload_max_bytes=cfg.max_upload_request_body_bytes,
     )
+    application.add_middleware(UnhandledExceptionMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origins,
