@@ -3,14 +3,15 @@
     Verifiable PowerShell installer for Kavach Endpoint Agent on Windows (amd64 / arm64).
     Downloads the signed MSI + checksums.txt, verifies SHA-256 and Authenticode signature BEFORE installing silently.
 .EXAMPLE
-    irm https://github.com/jyotirmoyb/kavach/releases/latest/download/install.ps1 | iex
-    .\install.ps1 -Version 1.2.0 -ServerUrl https://api.kavach.example.com -EnrollmentToken kvt_live_...
+    irm https://api.kavach.jyotirmoyb.com/api/v1/agent/downloads/install-ps1 | iex
+    .\install.ps1 -Version 1.0.0 -ServerUrl https://api.kavach.jyotirmoyb.com -EnrollmentToken kvt_live_...
 #>
 [CmdletBinding()]
 param(
     [string]$ServerUrl = "",
     [string]$EnrollmentToken = "",
     [string]$Version = "latest",
+    [string]$Repo = $(if ($env:KAVACH_AGENT_RELEASE_REPO) { $env:KAVACH_AGENT_RELEASE_REPO } elseif ($env:AGENT_RELEASE_REPO) { $env:AGENT_RELEASE_REPO } else { "JyotirmoyBhowmik/Kavach-" }),
     [string]$BaseUrl = "",
     [string]$ProxyUrl = "",
     [string]$CaBundlePath = "",
@@ -24,7 +25,6 @@ param(
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
 
-$Repo = "jyotirmoyb/kavach"
 $Arch = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [System.Runtime.InteropServices.Architecture]::Arm64) { "arm64" } else { "amd64" }
 
 if ($Version -eq "latest") {

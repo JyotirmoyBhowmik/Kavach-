@@ -1,4 +1,4 @@
-import { AlertTriangle, Laptop, Play, ShieldOff } from 'lucide-react';
+import { AlertTriangle, Laptop, Pencil, Play, PowerOff, ShieldOff } from 'lucide-react';
 import { formatAgentLastSeen } from '../lib/agentDomain';
 import {
   formatInventoryFreshness,
@@ -15,9 +15,14 @@ interface AgentFleetTableProps {
   teamMap: ReadonlyMap<string, TeamRecord>;
   isAdmin: boolean;
   canScanNow: boolean;
+  selectedIds?: readonly string[];
+  onToggleSelect?: (agentId: string) => void;
+  onToggleSelectAllVisible?: () => void;
   scanNowByAgent: Readonly<Record<string, AgentScanNowResponse>>;
   scanNowBusyId: string | null;
   onScanNow: (agent: AgentSummary) => void;
+  onManageAgent?: (agent: AgentSummary) => void;
+  onDecommissionTarget?: (agent: AgentSummary) => void;
   onRevokeTarget: (agent: AgentSummary) => void;
 }
 
@@ -28,9 +33,14 @@ export function AgentFleetTable({
   teamMap,
   isAdmin,
   canScanNow,
+  selectedIds = [],
+  onToggleSelect,
+  onToggleSelectAllVisible,
   scanNowByAgent,
   scanNowBusyId,
   onScanNow,
+  onManageAgent,
+  onDecommissionTarget,
   onRevokeTarget,
 }: AgentFleetTableProps) {
   if (loading && agents.length === 0) {
@@ -48,12 +58,16 @@ export function AgentFleetTable({
         <h2 className="mt-3 text-sm font-semibold text-slate-900">No endpoint agents found</h2>
         <p className="mt-1 max-w-md text-xs text-slate-500">
           {statusFilter === 'all'
-            ? 'Generate a short-lived enrollment token above to enroll your first read-only Linux, macOS, or Windows host agent.'
+            ? 'Generate a short-lived enrollment token above to enroll your first read-only Linux or Windows host agent.'
             : `No agents currently match the "${statusFilter}" filter.`}
         </p>
       </div>
     );
   }
+
+  const selectableIds = agents.filter((a) => a.status !== 'revoked').map((a) => a.id);
+  const allSelected =
+    selectableIds.length > 0 && selectableIds.every((id) => selectedIds.includes(id));
 
   return (
     <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
@@ -61,6 +75,17 @@ export function AgentFleetTable({
         <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
           <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-600">
             <tr>
+              {onToggleSelect && (
+                <th scope="col" className="w-10 px-4 py-3">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible agents"
+                    checked={allSelected}
+                    onChange={() => onToggleSelectAllVisible?.()}
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                </th>
+              )}
               <th scope="col" className="px-4 py-3">Host / Group</th>
               <th scope="col" className="px-4 py-3">OS &amp; Arch</th>
               <th scope="col" className="px-4 py-3">Version</th>
@@ -76,15 +101,29 @@ export function AgentFleetTable({
             {agents.map((agent) => {
               const group = teamMap.get(agent.owner_group_id);
               const offlineFlag = agent.status === 'offline' || agent.is_offline;
+              const isDecommissioned = agent.status === 'decommissioned';
               const freshness = formatInventoryFreshness(agent.last_inventory_at);
               const errCount = agent.collector_errors?.length ?? 0;
               const scanState = scanNowByAgent[agent.id];
               const scanExpired = scanState ? isScanNowExpired(scanState.expires_at) : false;
               const canTrigger =
                 canScanNow && agent.status !== 'revoked' && agent.status !== 'decommissioned';
+              const isSelected = selectedIds.includes(agent.id);
 
               return (
                 <tr key={agent.id} className="hover:bg-slate-50">
+                  {onToggleSelect && (
+                    <td className="px-4 py-3">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select agent ${agent.hostname}`}
+                        disabled={agent.status === 'revoked'}
+                        checked={isSelected}
+                        onChange={() => onToggleSelect(agent.id)}
+                        className="h-4 w-4 rounded border-slate-300 disabled:opacity-40"
+                      />
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     <p className="font-medium text-slate-900">{agent.hostname}</p>
                     <p className="mt-0.5 font-mono text-xs text-slate-500">
@@ -123,6 +162,10 @@ export function AgentFleetTable({
                         <span className="inline-block rounded border border-slate-300 bg-slate-100 px-2 py-0.5 text-slate-700">
                           Revoked
                         </span>
+                      ) : isDecommissioned ? (
+                        <span className="inline-block rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-amber-900">
+                          Decommissioned
+                        </span>
                       ) : offlineFlag ? (
                         <span className="inline-block rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-800">
                           Offline
@@ -147,7 +190,7 @@ export function AgentFleetTable({
                   </td>
                   {(isAdmin || canScanNow) && (
                     <td className="px-4 py-3 text-right">
-                      <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                         {scanState && (
                           <span
                             className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${
@@ -170,12 +213,37 @@ export function AgentFleetTable({
                               onScanNow(agent);
                             }}
                             aria-label={`Scan now ${agent.hostname}`}
-                            className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                           >
                             <Play className="h-3 w-3" aria-hidden="true" />
                             <span>{scanNowBusyId === agent.id ? 'Queuing...' : 'Scan Now'}</span>
                           </button>
                         )}
+                        {isAdmin && onManageAgent && agent.status !== 'revoked' && (
+                          <button
+                            type="button"
+                            onClick={() => onManageAgent(agent)}
+                            aria-label={`Manage agent ${agent.hostname}`}
+                            className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            <Pencil className="h-3 w-3" aria-hidden="true" />
+                            <span>Manage</span>
+                          </button>
+                        )}
+                        {isAdmin &&
+                          onDecommissionTarget &&
+                          agent.status !== 'revoked' &&
+                          agent.status !== 'decommissioned' && (
+                            <button
+                              type="button"
+                              onClick={() => onDecommissionTarget(agent)}
+                              aria-label={`Decommission agent ${agent.hostname}`}
+                              className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2 py-1 text-xs font-medium text-amber-900 hover:bg-amber-50"
+                            >
+                              <PowerOff className="h-3 w-3" aria-hidden="true" />
+                              <span>Decommission</span>
+                            </button>
+                          )}
                         {isAdmin && agent.status !== 'revoked' && (
                           <button
                             type="button"
@@ -183,7 +251,7 @@ export function AgentFleetTable({
                               onRevokeTarget(agent);
                             }}
                             aria-label={`Revoke agent ${agent.hostname}`}
-                            className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
+                            className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
                           >
                             <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Revoke</span>

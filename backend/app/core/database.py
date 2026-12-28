@@ -5,8 +5,8 @@ import logging
 from typing import Any
 from uuid import UUID
 
-from fastapi import Depends
-from sqlalchemy import text
+from fastapi import Depends, Request
+from sqlalchemy import event, inspect, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -17,6 +17,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings, get_settings
 from app.core.db_retry import run_with_cold_start_retry
+from app.core.errors import AuthorizationError
 from app.core.security import Principal, get_current_principal
 
 logger = logging.getLogger("kavach.database")
@@ -133,12 +134,68 @@ async def get_auth_db_session() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
-async def get_tenant_db_session(
+def _attach_acting_fk_guard(session: AsyncSession, principal: Principal) -> None:
+    """Clear nullable cross-tenant actor_user_id/*_by_user_id columns when acting across tenants."""
+    if not principal.is_acting or principal.actor_tenant_id == principal.tenant_id:
+        return
+
+    actor_uid = principal.user_id
+
+    @event.listens_for(session.sync_session, "before_flush")
+    def _clear_cross_tenant_actor_fks(sync_session: Any, _flush_ctx: Any, _instances: Any) -> None:
+        for obj in (*sync_session.new, *sync_session.dirty):
+            mapper = inspect(type(obj), raiseerr=False)
+            if mapper is None:
+                continue
+            for col in mapper.columns:
+                if (
+                    col.nullable
+                    and (col.key == "actor_user_id" or col.key == "author_user_id" or col.key.endswith("_by_user_id"))
+                    and getattr(obj, col.key, None) == actor_uid
+                ):
+                    setattr(obj, col.key, None)
+
+
+async def get_self_db_session(
     principal: Principal = Depends(get_current_principal),
 ) -> AsyncGenerator[AsyncSession, None]:
-    """Yield an AsyncSession locked to ``principal.tenant_id`` via PostgreSQL ``SET LOCAL`` RLS."""
+    """Yield an AsyncSession bound strictly to caller's own home tenant (for /auth/* self routes & /sessions/*)."""
     session_factory = get_session_factory()
     async with session_factory() as session:
+        await set_rls_context(
+            session,
+            tenant_id=principal.home_tenant_id,
+            bypass_rls=False,
+            auth_lookup=False,
+        )
+        yield session
+
+
+async def get_tenant_db_session(
+    request: Request,
+    principal: Principal = Depends(get_current_principal),
+) -> AsyncGenerator[AsyncSession, None]:
+    """Yield an AsyncSession locked to ``principal.tenant_id`` via PostgreSQL ``SET LOCAL`` RLS.
+
+    Platform admins without an active acting session cannot open a tenant workspace session.
+    Read-only acting sessions reject non-safe HTTP methods before executing tenant mutations.
+    """
+    if principal.is_platform_admin and not principal.is_acting:
+        raise AuthorizationError(
+            "Platform administrators must start an acting session (POST /api/v1/platform/act-as) to access tenant data."
+        )
+    if (
+        principal.is_acting
+        and principal.acting_read_only
+        and request.method.upper() not in ("GET", "HEAD", "OPTIONS")
+    ):
+        raise AuthorizationError(
+            "Acting session is read-only. Start a write-enabled acting session with a reason to modify data."
+        )
+
+    session_factory = get_session_factory()
+    async with session_factory() as session:
+        _attach_acting_fk_guard(session, principal)
         await set_rls_context(
             session,
             tenant_id=principal.tenant_id,
@@ -151,12 +208,12 @@ async def get_tenant_db_session(
 async def get_platform_db_session(
     principal: Principal = Depends(get_current_principal),
 ) -> AsyncGenerator[AsyncSession, None]:
-    """Yield an AsyncSession with platform-admin RLS context for tenant provisioning routes only."""
+    """Yield an AsyncSession with platform-admin RLS context for tenant provisioning and platform console routes."""
     session_factory = get_session_factory()
     async with session_factory() as session:
         await set_rls_context(
             session,
-            tenant_id=principal.tenant_id,
+            tenant_id=principal.home_tenant_id,
             bypass_rls=principal.is_platform_admin,
             auth_lookup=False,
         )

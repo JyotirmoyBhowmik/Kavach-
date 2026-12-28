@@ -395,6 +395,7 @@ class Settings(BaseSettings):
         ]
     )
     agent_min_supported_version: str | None = Field(default=None)
+    agent_release_repo: str = Field(default="JyotirmoyBhowmik/Kavach-", min_length=3, max_length=120)
 
     # Serverless sync scheduler (/internal/jobs/run) settings (no Celery required)
     internal_job_secret: SecretStr | None = Field(default=None)
@@ -527,6 +528,19 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("agent_release_repo", mode="before")
+    @classmethod
+    def validate_agent_release_repo(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("AGENT_RELEASE_REPO must be a string in 'owner/repo' format.")
+        cleaned = value.strip().strip("/")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", cleaned) or ".." in cleaned:
+            raise ValueError(
+                "AGENT_RELEASE_REPO must be a valid GitHub 'owner/repo' slug "
+                f"(got {value!r})."
+            )
+        return cleaned
 
     @field_validator("cors_origins", mode="before")
     @classmethod

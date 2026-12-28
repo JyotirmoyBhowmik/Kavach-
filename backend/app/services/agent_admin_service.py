@@ -76,11 +76,11 @@ class AgentAdminService:
             expires_at=expires_at,
             allowed_cidr=payload.allowed_cidr,
             scope_config=payload.config.model_dump(mode="json"),
-            created_by_user_id=principal.user_id,
+            created_by_user_id=principal.audit_actor_user_id,
         )
         await self._audit(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="agent.enrollment_token_created",
             target_type="enrollment_token",
@@ -125,11 +125,11 @@ class AgentAdminService:
             raise NotFoundError("Enrollment token was not found.")
         now = datetime.now(UTC)
         await self._repo.revoke_enrollment_token(
-            token=token_row, revoked_by_user_id=principal.user_id, now=now
+            token=token_row, revoked_by_user_id=principal.audit_actor_user_id, now=now
         )
         await self._audit(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="agent.enrollment_token_revoked",
             target_type="enrollment_token",
@@ -211,23 +211,52 @@ class AgentAdminService:
         agent = await self._load_authorized_agent(
             agent_id=agent_id, principal=principal, ip_address=ip_address
         )
-        if agent.status == AgentStatus.REVOKED.value:
-            raise ConflictError("Revoked agents cannot be updated.")
+        if agent.status in (AgentStatus.REVOKED.value, AgentStatus.SUPERSEDED.value):
+            raise ConflictError(f"Agents in status '{agent.status}' cannot be updated.")
+        changes: dict[str, Any] = {}
+        if payload.hostname is not None:
+            cleaned_hostname = payload.hostname.strip()
+            if not cleaned_hostname:
+                raise ConflictError("Agent hostname cannot be empty.")
+            if cleaned_hostname != agent.hostname:
+                changes["hostname"] = {"from": agent.hostname, "to": cleaned_hostname}
+                agent.hostname = cleaned_hostname
+        if payload.owner_group_id is not None and payload.owner_group_id != agent.owner_group_id:
+            target_group = await self._iam_repo.get_group_by_id(
+                tenant_id=principal.tenant_id,
+                group_id=payload.owner_group_id,
+            )
+            if target_group is None:
+                raise NotFoundError("Target owner group was not found in the active tenant.")
+            changes["owner_group_id"] = {
+                "from": str(agent.owner_group_id),
+                "to": str(payload.owner_group_id),
+            }
+            agent.owner_group_id = payload.owner_group_id
+            agent.config_version = int(agent.config_version or 1) + 1
         if payload.config is not None:
             agent.config = payload.config.model_dump(mode="json")
             agent.config_version = int(agent.config_version or 1) + 1
-        if payload.status is not None:
+            changes["config_version"] = agent.config_version
+        if payload.status is not None and payload.status != agent.status:
+            changes["status"] = {"from": agent.status, "to": payload.status}
             agent.status = payload.status
+            if payload.status == AgentStatus.DECOMMISSIONED.value:
+                agent.offline_alerted_at = None
         await self._repo.save_agent(agent)
         await self._audit(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="agent.updated",
             target_type="agent",
             target_id=str(agent.id),
             ip_address=ip_address,
-            details={"config_version": agent.config_version, "status": agent.status},
+            details={
+                "config_version": agent.config_version,
+                "status": agent.status,
+                "changes": changes,
+            },
         )
         return self._agent_to_response(agent, now=datetime.now(UTC))
 
@@ -249,7 +278,7 @@ class AgentAdminService:
 
         agent.status = AgentStatus.REVOKED.value
         agent.revoked_at = now
-        agent.revoked_by_user_id = principal.user_id
+        agent.revoked_by_user_id = principal.audit_actor_user_id
         agent.revoked_reason = reason
         agent.credential_fingerprint = None
         agent.previous_credential_fingerprint = None
@@ -263,7 +292,7 @@ class AgentAdminService:
         )
         await self._audit(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="agent.revoked",
             target_type="agent",

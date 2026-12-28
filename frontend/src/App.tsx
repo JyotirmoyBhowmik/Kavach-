@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
   BarChart3,
+  Building2,
   ClipboardList,
   FileCheck2,
   FileClock,
@@ -27,6 +28,7 @@ import {
 import { AccessControlSection } from './components/AccessControlSection';
 import { AgentlessSection } from './components/AgentlessSection';
 import { AgentsSection } from './components/AgentsSection';
+import { ActingTenantBanner } from './components/ActingTenantBanner';
 import { AnalystDashboardSection } from './components/AnalystDashboardSection';
 import { ArchitectureSection } from './components/ArchitectureSection';
 import { AssessmentsSection } from './components/AssessmentsSection';
@@ -41,6 +43,7 @@ import { LoginPage } from './components/LoginPage';
 import { MfaSetupSection } from './components/MfaSetupSection';
 import { MfaVerifyStep } from './components/MfaVerifyStep';
 import { OverviewSection } from './components/OverviewSection';
+import { PlatformConsoleSection } from './components/PlatformConsoleSection';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { ScansSection } from './components/ScansSection';
 import { UsersTeamsSection } from './components/UsersTeamsSection';
@@ -56,6 +59,7 @@ import {
 import type { AppRouteId } from './types/api';
 
 const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
+  'platform-console': Building2,
   executive: BarChart3,
   'analyst-dashboard': LineChart,
   overview: Activity,
@@ -77,9 +81,10 @@ const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
 };
 
 export default function App() {
-  const { user, isAuthenticated, isBootstrapping, pendingMfa, logout } = useAuth();
+  const { user, actingSession, isAuthenticated, isBootstrapping, pendingMfa, logout } = useAuth();
+  const isPlatformAdmin = Boolean(user?.is_platform_admin);
   const [activeSection, setActiveSection] = useState<AppRouteId>(() =>
-    user ? getDefaultRouteForRole(user.role) : 'overview',
+    user ? getDefaultRouteForRole(user.role, Boolean(user.is_platform_admin)) : 'overview',
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -97,11 +102,13 @@ export default function App() {
   const [previousUserId, setPreviousUserId] = useState<string | null>(() => user?.id ?? null);
 
   // Synchronously align activeSection when the signed-in user identity changes so
-  // switching from an admin page to an executive account does not trigger a false 403 audit log.
+  // switching accounts lands cleanly on the default route for that account.
   const userChanged = Boolean(user && user.id !== previousUserId);
   const resolvedSection: AppRouteId =
-    user && userChanged && !isRoleAllowedOnRoute(user.role, activeSection)
-      ? getDefaultRouteForRole(user.role)
+    user &&
+    userChanged &&
+    (isPlatformAdmin || !isRoleAllowedOnRoute(user.role, activeSection, isPlatformAdmin))
+      ? getDefaultRouteForRole(user.role, isPlatformAdmin)
       : activeSection;
 
   useEffect(() => {
@@ -111,11 +118,11 @@ export default function App() {
     }
     if (user.id !== previousUserId) {
       setPreviousUserId(user.id);
-      if (!isRoleAllowedOnRoute(user.role, activeSection)) {
-        setActiveSection(getDefaultRouteForRole(user.role));
+      if (isPlatformAdmin || !isRoleAllowedOnRoute(user.role, activeSection, isPlatformAdmin)) {
+        setActiveSection(getDefaultRouteForRole(user.role, isPlatformAdmin));
       }
     }
-  }, [activeSection, previousUserId, user]);
+  }, [activeSection, isPlatformAdmin, previousUserId, user]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -146,7 +153,7 @@ export default function App() {
     return pendingMfa ? <MfaVerifyStep /> : <LoginPage />;
   }
 
-  const navItems = getNavRoutesForRole(user.role);
+  const navItems = getNavRoutesForRole(user.role, isPlatformAdmin);
   const currentNav = navItems.find((item) => item.id === resolvedSection) ??
     navItems[0] ?? { id: 'mfa-security' as const, label: 'MFA & Session', allowedRoles: [] };
 
@@ -177,10 +184,10 @@ export default function App() {
         >
           <div className="flex h-16 items-center border-b border-slate-200 px-6">
             <a
-              href={`#${getDefaultRouteForRole(user.role)}`}
+              href={`#${getDefaultRouteForRole(user.role, isPlatformAdmin)}`}
               onClick={(event) => {
                 event.preventDefault();
-                handleSelectSection(getDefaultRouteForRole(user.role));
+                handleSelectSection(getDefaultRouteForRole(user.role, isPlatformAdmin));
               }}
               className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap"
             >
@@ -217,7 +224,10 @@ export default function App() {
             <p className="font-medium text-slate-900 truncate">{user.full_name}</p>
             <p className="mt-0.5 font-mono truncate">{user.email}</p>
             <p className="mt-1 font-mono text-slate-500">
-              Role: <span className="font-semibold text-slate-800">{user.role}</span>
+              Role:{' '}
+              <span className="font-semibold text-slate-800">
+                {isPlatformAdmin ? 'platform_admin' : user.role}
+              </span>
             </p>
           </div>
         </aside>
@@ -277,7 +287,9 @@ export default function App() {
               </nav>
               <div className="border-t border-slate-200 px-5 py-4 text-xs text-slate-600">
                 <p className="font-medium text-slate-900 truncate">{user.full_name}</p>
-                <p className="mt-0.5 font-mono text-slate-500">Role: {user.role}</p>
+                <p className="mt-0.5 font-mono text-slate-500">
+                  Role: {isPlatformAdmin ? 'platform_admin' : user.role}
+                </p>
               </div>
             </div>
           </div>
@@ -311,7 +323,12 @@ export default function App() {
 
             <div className="flex items-center gap-4 shrink-0">
               <span className="hidden md:inline font-mono text-xs text-slate-600 whitespace-nowrap">
-                {user.role} · {user.email}
+                {actingSession
+                  ? `acting:${actingSession.target_tenant_slug}`
+                  : isPlatformAdmin
+                    ? 'platform_admin'
+                    : user.role}{' '}
+                · {user.email}
               </span>
               <button
                 type="button"
@@ -324,9 +341,24 @@ export default function App() {
             </div>
           </header>
 
+          <ActingTenantBanner
+            onExited={() => {
+              if (resolvedSection !== 'platform-console' && resolvedSection !== 'mfa-security') {
+                handleSelectSection('platform-console');
+              }
+            }}
+          />
+
           <main id="main-content" className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-6xl">
               <ProtectedRoute routeId={resolvedSection} onNavigateFallback={handleSelectSection}>
+                {resolvedSection === 'platform-console' && (
+                  <PlatformConsoleSection
+                    onEnteredActingTenant={() => {
+                      handleSelectSection('overview');
+                    }}
+                  />
+                )}
                 {resolvedSection === 'executive' && <ExecutiveDashboardSection />}
                 {resolvedSection === 'analyst-dashboard' && <AnalystDashboardSection />}
                 {resolvedSection === 'overview' && (

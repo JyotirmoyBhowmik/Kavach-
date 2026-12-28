@@ -142,6 +142,7 @@ def _seed_finding_fixture(
             first_seen=first_seen,
             last_seen=now,
             state="open",
+            payload_sha256="a" * 64,
         )
         store.finding_sources[src_rec.id] = src_rec
 

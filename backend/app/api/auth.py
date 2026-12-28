@@ -8,7 +8,7 @@ from fastapi import APIRouter, Body, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
-from app.core.database import get_auth_db_session, get_tenant_db_session
+from app.core.database import get_auth_db_session, get_self_db_session
 from app.core.errors import AuthorizationError, ErrorEnvelope, KavachError
 from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import extract_client_ip, rate_limit_auth, rate_limit_tenant
@@ -74,7 +74,7 @@ def get_auth_service(
 
 
 def get_tenant_auth_service(
-    session: AsyncSession = Depends(get_tenant_db_session),
+    session: AsyncSession = Depends(get_self_db_session),
     settings: Settings = Depends(get_settings),
 ) -> AuthService:
     return AuthService(
@@ -460,7 +460,7 @@ async def enroll_mfa(
             required_scopes=("auth:write",),
         )
     ),
-    session: AsyncSession = Depends(get_tenant_db_session),
+    session: AsyncSession = Depends(get_self_db_session),
     service: AuthService = Depends(get_tenant_auth_service),
 ) -> MfaEnrollResponse:
     client_ip = request.client.host if request.client else None
@@ -489,7 +489,7 @@ async def confirm_mfa(
             required_scopes=("auth:write",),
         )
     ),
-    session: AsyncSession = Depends(get_tenant_db_session),
+    session: AsyncSession = Depends(get_self_db_session),
     service: AuthService = Depends(get_tenant_auth_service),
 ) -> MfaConfirmResponse:
     client_ip = request.client.host if request.client else None
@@ -613,7 +613,7 @@ async def change_password(
             required_scopes=("auth:write",),
         )
     ),
-    session: AsyncSession = Depends(get_tenant_db_session),
+    session: AsyncSession = Depends(get_self_db_session),
     settings: Settings = Depends(get_settings),
     service: AuthService = Depends(get_tenant_auth_service),
 ) -> ChangePasswordResponse:

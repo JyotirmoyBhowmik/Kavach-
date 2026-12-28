@@ -3,6 +3,12 @@ import { Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import type { Role, TeamRecord, UserSummary } from '../types/api';
+import {
+  DeleteOrgEntityModal,
+  EditOrgEntityModal,
+  ManageOrgMembersModal,
+  type OrgEntityDescriptor,
+} from './OrgHierarchyModals';
 
 const ALL_ROLES: readonly Role[] = ['admin', 'analyst', 'remediator', 'auditor', 'executive'];
 
@@ -21,13 +27,24 @@ export function TeamDirectoryPanel({
   onFeedback,
   onError,
 }: TeamDirectoryPanelProps) {
-  const { createTeam, assignTeamMember } = useAuth();
+  const {
+    domains,
+    createTeam,
+    updateTeam,
+    deleteTeam,
+    assignTeamMember,
+    updateTeamMemberRole,
+    removeTeamMember,
+  } = useAuth();
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
   const [selectedMemberId, setSelectedMemberId] = useState('');
   const [selectedRole, setSelectedRole] = useState<Role>('remediator');
   const [submitting, setSubmitting] = useState(false);
+  const [editTeam, setEditTeam] = useState<OrgEntityDescriptor | null>(null);
+  const [deleteTeamTarget, setDeleteTeamTarget] = useState<OrgEntityDescriptor | null>(null);
+  const [membersTeamId, setMembersTeamId] = useState<string | null>(null);
 
   const handleCreateTeam = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -207,14 +224,59 @@ export function TeamDirectoryPanel({
                     {team.member_ids.length}
                   </td>
                   {isAdmin && (
-                    <td className="px-6 py-3.5 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => void handleAssignMember(team.id)}
-                        className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        Add Selected Member
-                      </button>
+                    <td className="px-6 py-3.5 text-right">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleAssignMember(team.id)}
+                          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          Add Member
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMembersTeamId(team.id)}
+                          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          Members
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditTeam({
+                              kind: 'team',
+                              id: team.id,
+                              name: team.name,
+                              slug: team.slug,
+                              description: team.description,
+                              domainId: team.domain_id,
+                              members:
+                                team.members ??
+                                team.member_ids.map((uid) => ({ user_id: uid, role: 'remediator' })),
+                            })
+                          }
+                          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTeamTarget({
+                              kind: 'team',
+                              id: team.id,
+                              name: team.name,
+                              slug: team.slug,
+                              description: team.description,
+                              domainId: team.domain_id,
+                              members: team.members ?? [],
+                            })
+                          }
+                          className="rounded border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>
@@ -223,6 +285,59 @@ export function TeamDirectoryPanel({
           </tbody>
         </table>
       </div>
+
+      {editTeam && (
+        <EditOrgEntityModal
+          entity={editTeam}
+          domains={domains}
+          onClose={() => setEditTeam(null)}
+          onSave={async (payload) => {
+            const updated = await updateTeam(editTeam.id, payload);
+            onFeedback(`Updated team "${updated.name}".`);
+          }}
+        />
+      )}
+
+      {deleteTeamTarget && (
+        <DeleteOrgEntityModal
+          entity={deleteTeamTarget}
+          alternatives={visibleTeams.map((t) => ({ id: t.id, name: t.name }))}
+          onClose={() => setDeleteTeamTarget(null)}
+          onConfirm={async (reassignId) => {
+            await deleteTeam(deleteTeamTarget.id, reassignId);
+            onFeedback(`Deleted team "${deleteTeamTarget.name}".`);
+          }}
+        />
+      )}
+
+      {membersTeamId && (() => {
+        const activeTeam = visibleTeams.find((t) => t.id === membersTeamId);
+        if (!activeTeam) return null;
+        return (
+          <ManageOrgMembersModal
+            entity={{
+              kind: 'team',
+              id: activeTeam.id,
+              name: activeTeam.name,
+              slug: activeTeam.slug,
+              description: activeTeam.description,
+              members:
+                activeTeam.members ??
+                activeTeam.member_ids.map((uid) => ({ user_id: uid, role: 'remediator' })),
+            }}
+            users={visibleUsers}
+            onClose={() => setMembersTeamId(null)}
+            onChangeRole={async (userId, nextRole) => {
+              await updateTeamMemberRole(activeTeam.id, userId, nextRole);
+              onFeedback(`Updated team member role to ${nextRole}.`);
+            }}
+            onRemoveMember={async (userId) => {
+              await removeTeamMember(activeTeam.id, userId);
+              onFeedback(`Removed member from team "${activeTeam.name}".`);
+            }}
+          />
+        );
+      })()}
     </section>
   );
 }

@@ -32,6 +32,9 @@ import type {
   NotificationPreferences,
   OutboundWebhook,
   OutboundWebhookDelivery,
+  PlatformAlertEntry,
+  PlatformAuditLogEntry,
+  PlatformTenantCounts,
   ScanRecord,
   SyncRunRecord,
   TeamRecord,
@@ -93,6 +96,9 @@ export interface DemoHydrationSetters {
   setAuditLogs: Dispatch<SetStateAction<AuditLogEntry[]>>;
   setDemoAccounts: Dispatch<SetStateAction<readonly DemoAccountSeed[]>>;
   setConnectorDescriptors: Dispatch<SetStateAction<readonly ConnectorDescriptor[]>>;
+  setPlatformTenants: Dispatch<SetStateAction<PlatformTenantCounts[]>>;
+  setPlatformAuditLogs: Dispatch<SetStateAction<PlatformAuditLogEntry[]>>;
+  setPlatformAlerts: Dispatch<SetStateAction<PlatformAlertEntry[]>>;
 }
 
 export async function loadDemoFixturesIntoState(
@@ -152,5 +158,8 @@ export async function loadDemoFixturesIntoState(
     mod.FAKE_CONNECTOR_DESCRIPTOR,
     ...DEFAULT_CONNECTOR_DESCRIPTORS,
   ]);
+  setters.setPlatformTenants(mod.DEMO_PLATFORM_TENANTS);
+  setters.setPlatformAuditLogs(mod.DEMO_PLATFORM_AUDIT_LOGS);
+  setters.setPlatformAlerts(mod.DEMO_PLATFORM_ALERTS);
   setters.demoGenericPreviewRef.current = mod.runLocalDemoGenericPreview;
 }

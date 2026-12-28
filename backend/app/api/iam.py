@@ -13,16 +13,24 @@ from app.core.security import Principal, Role, require_role
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.auth_repository import AuthRepository
 from app.repositories.iam_repository import IamRepository
+from app.repositories.session_repository import SessionRepository
+from app.repositories.tenant_repository import TenantRepository
 from app.schemas.auth import UserSummary
 from app.schemas.iam import (
     AuditLogListResponse,
     TeamCreateRequest,
+    TeamDeleteResponse,
     TeamListResponse,
     TeamMemberAssignRequest,
+    TeamMemberRoleUpdateRequest,
     TeamResponse,
+    TeamUpdateRequest,
     UserCreateRequest,
+    UserGroupsUpdateRequest,
     UserListResponse,
+    UserProfileUpdateRequest,
     UserRoleUpdateRequest,
+    UserSecurityActionResponse,
     UserStatusUpdateRequest,
 )
 from app.services.iam_service import IamService
@@ -35,6 +43,8 @@ def get_iam_service(session: AsyncSession = Depends(get_tenant_db_session)) -> I
         iam_repo=IamRepository(session),
         auth_repo=AuthRepository(session),
         audit_repo=AuditRepository(session),
+        session_repo=SessionRepository(session),
+        tenant_repo=TenantRepository(session),
     )
 
 
@@ -116,6 +126,276 @@ async def update_user_role(
     except Exception:
         await session.commit()
         raise
+
+
+@iam_v1_router.patch(
+    "/teams/{team_id}",
+    response_model=TeamResponse,
+    dependencies=[Depends(rate_limit_tenant("iam_teams_write"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+    },
+    summary="Update a group/team name, slug, description, or domain (tenant_admin only)",
+)
+async def update_team(
+    team_id: UUID,
+    payload: TeamUpdateRequest,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: IamService = Depends(get_iam_service),
+) -> TeamResponse:
+    client_ip = request.client.host if request.client else None
+    result = await service.update_team(
+        team_id=team_id,
+        payload=payload,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@iam_v1_router.delete(
+    "/teams/{team_id}",
+    response_model=TeamDeleteResponse,
+    dependencies=[Depends(rate_limit_tenant("iam_teams_write"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+    },
+    summary="Soft-delete a group/team; refuses if members/assets exist unless reassign_to_team_id is given",
+)
+async def delete_team(
+    team_id: UUID,
+    request: Request,
+    reassign_to_team_id: UUID | None = Query(default=None),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: IamService = Depends(get_iam_service),
+) -> TeamDeleteResponse:
+    client_ip = request.client.host if request.client else None
+    result = await service.soft_delete_team(
+        team_id=team_id,
+        reassign_to_team_id=reassign_to_team_id,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@iam_v1_router.patch(
+    "/teams/{team_id}/members/{user_id}",
+    response_model=TeamResponse,
+    dependencies=[Depends(rate_limit_tenant("iam_teams_write"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
+    summary="Update a user's per-membership role within a group/team (tenant_admin only)",
+)
+async def update_team_member_role(
+    team_id: UUID,
+    user_id: UUID,
+    payload: TeamMemberRoleUpdateRequest,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: IamService = Depends(get_iam_service),
+) -> TeamResponse:
+    client_ip = request.client.host if request.client else None
+    result = await service.update_team_member_role(
+        team_id=team_id,
+        user_id=user_id,
+        payload=payload,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@iam_v1_router.delete(
+    "/teams/{team_id}/members/{user_id}",
+    response_model=TeamResponse,
+    dependencies=[Depends(rate_limit_tenant("iam_teams_write"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
+    summary="Remove a user from a group/team (tenant_admin only)",
+)
+async def remove_team_member(
+    team_id: UUID,
+    user_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: IamService = Depends(get_iam_service),
+) -> TeamResponse:
+    client_ip = request.client.host if request.client else None
+    result = await service.remove_team_member(
+        team_id=team_id,
+        user_id=user_id,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@iam_v1_router.patch(
+    "/users/{user_id}",
+    response_model=UserSummary,
+    dependencies=[Depends(rate_limit_tenant("iam_users_write"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
+    summary="Update a user's profile (full_name or email) inside the caller's tenant (tenant_admin only)",
+)
+async def update_user_profile(
+    user_id: UUID,
+    payload: UserProfileUpdateRequest,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: IamService = Depends(get_iam_service),
+) -> UserSummary:
+    client_ip = request.client.host if request.client else None
+    result = await service.update_user_profile(
+        user_id=user_id,
+        payload=payload,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@iam_v1_router.post(
+    "/users/{user_id}/mfa/reset",
+    response_model=UserSecurityActionResponse,
+    dependencies=[Depends(rate_limit_tenant("iam_users_write"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
+    summary="Reset a user's TOTP MFA enrollment and recovery codes and revoke sessions (tenant_admin only)",
+)
+async def reset_user_mfa(
+    user_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: IamService = Depends(get_iam_service),
+) -> UserSecurityActionResponse:
+    client_ip = request.client.host if request.client else None
+    result = await service.reset_user_mfa(
+        user_id=user_id,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@iam_v1_router.post(
+    "/users/{user_id}/force-password-reset",
+    response_model=UserSecurityActionResponse,
+    dependencies=[Depends(rate_limit_tenant("iam_users_write"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
+    summary="Require password rotation on next login and revoke active sessions (tenant_admin only)",
+)
+async def force_user_password_reset(
+    user_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: IamService = Depends(get_iam_service),
+) -> UserSecurityActionResponse:
+    client_ip = request.client.host if request.client else None
+    result = await service.force_password_reset(
+        user_id=user_id,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@iam_v1_router.post(
+    "/users/{user_id}/sessions/revoke",
+    response_model=UserSecurityActionResponse,
+    dependencies=[Depends(rate_limit_tenant("iam_users_write"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
+    summary="Revoke all active web and mobile sessions and refresh tokens for a user (tenant_admin only)",
+)
+async def revoke_all_user_sessions(
+    user_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: IamService = Depends(get_iam_service),
+) -> UserSecurityActionResponse:
+    client_ip = request.client.host if request.client else None
+    result = await service.revoke_all_user_sessions(
+        user_id=user_id,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@iam_v1_router.put(
+    "/users/{user_id}/groups",
+    response_model=UserSummary,
+    dependencies=[Depends(rate_limit_tenant("iam_users_write"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
+    summary="Replace a user's group memberships inside the caller's tenant (tenant_admin only)",
+)
+async def replace_user_groups(
+    user_id: UUID,
+    payload: UserGroupsUpdateRequest,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: IamService = Depends(get_iam_service),
+) -> UserSummary:
+    client_ip = request.client.host if request.client else None
+    result = await service.replace_user_groups(
+        user_id=user_id,
+        payload=payload,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
 
 
 @iam_v1_router.patch(

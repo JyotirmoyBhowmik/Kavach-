@@ -192,7 +192,7 @@ def test_production_users_manifest_contains_expected_users_and_no_passwords() ->
 
     specs = load_seed_users_file(USERS_MANIFEST_PATH)
     assert [(s.normalized_email, s.role) for s in specs] == [
-        ("admin@jyotirmoyb.com", Role.ADMIN),
+        ("admin@jyotirmoyb.com", Role.PLATFORM_ADMIN),
         ("jyotu@jyotirmoyb.com", Role.ANALYST),
         ("me@jyotirmoyb.com", Role.REMEDIATOR),
     ]

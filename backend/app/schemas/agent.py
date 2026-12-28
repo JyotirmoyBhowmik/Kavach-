@@ -376,8 +376,43 @@ class AgentRevokeRequest(BaseModel):
 class AgentUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    hostname: str | None = Field(default=None, min_length=1, max_length=255)
+    owner_group_id: UUID | None = None
     config: AgentPolicyConfig | None = None
     status: Literal["active", "decommissioned"] | None = None
+
+
+class AgentDecommissionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str | None = Field(default=None, max_length=240)
+
+
+class AgentBulkActionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    agent_ids: list[UUID] = Field(min_length=1, max_length=200)
+    action: Literal["move_group", "decommission", "revoke", "scan_now"]
+    owner_group_id: UUID | None = None
+    reason: str | None = Field(default=None, max_length=240)
+
+
+class AgentBulkFailureItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    agent_id: UUID
+    code: str
+    message: str
+
+
+class AgentBulkActionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["move_group", "decommission", "revoke", "scan_now"]
+    succeeded_ids: list[UUID]
+    skipped_ids: list[UUID] = Field(default_factory=list)
+    failed: list[AgentBulkFailureItem] = Field(default_factory=list)
+    processed_count: int
 
 
 _SEMVER_FIELD_PATTERN = r"^v?[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$"

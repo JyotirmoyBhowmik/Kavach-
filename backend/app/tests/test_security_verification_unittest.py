@@ -165,6 +165,7 @@ class SecurityVerificationTests(unittest.TestCase):
     def test_all_api_routes_enforce_scopes_or_explicit_machine_auth(self) -> None:
         """AST audit across every FastAPI route in backend/app/api/."""
         allowed_unscoped_files = {
+            "agent_downloads.py",  # public IP-rate-limited GitHub release redirects
             "agents.py",       # mTLS / PoP-JWT / enrollment token machine API
             "auth.py",         # public login/refresh/logout/invite/OIDC routes
             "collectors.py",   # HMAC + optional mTLS collector machine API
@@ -199,7 +200,11 @@ class SecurityVerificationTests(unittest.TestCase):
                     src_seg = ast.get_source_segment(src, dec) or ""
                     fn_seg = ast.get_source_segment(src, node) or ""
                     header_seg = src_seg + "\n" + fn_seg.split(") ->")[0]
-                    has_rr = "require_role" in header_seg or "require_roles" in header_seg
+                    has_rr = (
+                        "require_role" in header_seg
+                        or "require_roles" in header_seg
+                        or (path.name == "platform.py" and "_require_human_platform_admin" in header_seg)
+                    )
                     has_rs = "require_scope(" in header_seg
                     has_gcp = "get_current_principal" in header_seg
                     scopes = [
@@ -210,6 +215,12 @@ class SecurityVerificationTests(unittest.TestCase):
                         direct_gcp.append(f"{path.name}:{node.lineno} {method} {route_path}")
                     if not (has_rr or has_rs) and path.name not in allowed_unscoped_files:
                         unexpected_unprotected.append(f"{path.name}:{node.lineno} {method} {route_path}")
+                    if path.name == "agent_downloads.py":
+                        self.assertIn(
+                            "rate_limit_ip",
+                            src_seg,
+                            f"agent_downloads.py:{node.lineno} missing rate_limit_ip",
+                        )
                     if method in {"POST", "PUT", "PATCH", "DELETE"} and any(
                         ":read" in s and ":write" not in s for s in scopes
                     ):
@@ -221,6 +232,11 @@ class SecurityVerificationTests(unittest.TestCase):
         self.assertEqual(direct_gcp, [], f"Routes bypassing require_role/require_scope: {direct_gcp}")
         self.assertEqual(unexpected_unprotected, [], f"Unexpected unprotected routes: {unexpected_unprotected}")
         self.assertEqual(mutating_read_only, [], f"Mutating routes accepting read-only scope: {mutating_read_only}")
+
+        # Verify platform.py's _require_human_platform_admin explicitly rejects API keys and requires PLATFORM_ADMIN.
+        platform_src = (API_DIR / "platform.py").read_text(encoding="utf-8")
+        self.assertIn("require_role(Role.PLATFORM_ADMIN, required_scopes=())", platform_src)
+        self.assertIn("principal.api_key_id is not None", platform_src)
 
         # Verify every report creation, share-link, and email endpoint requires reports:write.
         for key in (

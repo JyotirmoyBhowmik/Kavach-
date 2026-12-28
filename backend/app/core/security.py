@@ -11,17 +11,21 @@ from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from sqlalchemy import select
+
 from app.core.config import Settings, get_settings
-from app.core.crypto import hash_opaque_token
+from app.core.crypto import decode_acting_token, hash_opaque_token
 from app.core.errors import AuthenticationError, AuthorizationError
 from app.core.identity_provider import get_identity_provider
-from app.core.logging import actor_id_ctx, request_id_ctx, tenant_id_ctx
+from app.core.logging import acting_context_ctx, actor_id_ctx, request_id_ctx, tenant_id_ctx
 from app.core.observability import bind_observability_context
 
 logger = logging.getLogger("kavach.security")
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 API_KEY_PREFIX = "kvc_"
+ACTING_TOKEN_HEADER = "X-Kavach-Acting-Token"
+ACTING_TENANT_HEADER = "X-Kavach-Acting-Tenant"
 
 
 class Role(StrEnum):
@@ -76,6 +80,10 @@ class Principal(BaseModel):
     auth_method: str = "jwt"
     api_key_id: UUID | None = None
     api_key_scopes: tuple[str, ...] = ()
+    actor_tenant_id: UUID | None = None
+    acting_session_id: UUID | None = None
+    acting_reason: str | None = None
+    acting_read_only: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -102,6 +110,20 @@ class Principal(BaseModel):
     @property
     def is_platform_admin(self) -> bool:
         return self.role == Role.PLATFORM_ADMIN
+
+    @property
+    def is_acting(self) -> bool:
+        return self.acting_session_id is not None
+
+    @property
+    def home_tenant_id(self) -> UUID:
+        return self.actor_tenant_id or self.tenant_id
+
+    @property
+    def audit_actor_user_id(self) -> UUID | None:
+        if self.is_acting and self.actor_tenant_id != self.tenant_id:
+            return None
+        return self.user_id
 
     @property
     def is_tenant_admin(self) -> bool:
@@ -169,6 +191,7 @@ def _resource_domain_id(resource: Any) -> UUID | None:
 
 AuditDenialCallback = Callable[..., Awaitable[None]]
 ApiKeyAuthenticatorCallback = Callable[[str, str | None], Awaitable[Principal]]
+ActingSessionVerifierCallback = Callable[[UUID, UUID, UUID, bool], Awaitable[tuple[bool, bool]]]
 
 
 async def _noop_denial_recorder(**_kwargs: Any) -> None:
@@ -183,6 +206,7 @@ def get_denial_audit_recorder() -> AuditDenialCallback:
 async def _default_api_key_authenticator(raw_key: str, client_ip: str | None) -> Principal:
     """Verify a hashed automation API key in Postgres under ``app.auth_lookup = 'on'``."""
     from app.core.database import get_session_factory, set_rls_context
+    from app.models.iam import Tenant
     from app.repositories.integration_repository import IntegrationRepository
 
     key_hash = hash_opaque_token(raw_key.strip())
@@ -198,6 +222,12 @@ async def _default_api_key_authenticator(raw_key: str, client_ip: str | None) ->
             raise AuthenticationError("This API key has been revoked.")
         if record.expires_at is not None and record.expires_at <= now:
             raise AuthenticationError("This API key has expired.")
+
+        tenant = (
+            await session.execute(select(Tenant).where(Tenant.id == record.tenant_id))
+        ).scalar_one_or_none()
+        if tenant is None or tenant.is_suspended:
+            raise AuthorizationError("Tenant organization is suspended.")
 
         try:
             role = Role(record.role)
@@ -227,14 +257,82 @@ def get_api_key_authenticator() -> ApiKeyAuthenticatorCallback:
     return _default_api_key_authenticator
 
 
+async def _default_acting_session_verifier(
+    session_id: UUID,
+    actor_user_id: UUID,
+    target_tenant_id: UUID,
+    token_read_only: bool,
+) -> tuple[bool, bool]:
+    """Verify server-side acting session existence, actor match, expiry, and revocation status."""
+    from app.core.database import get_session_factory, set_rls_context
+    from app.models.iam import Tenant
+    from app.models.platform import PlatformActingSession
+
+    session_factory = get_session_factory()
+    async with session_factory() as session:
+        await set_rls_context(session, tenant_id=None, bypass_rls=False, auth_lookup=True)
+        row = (
+            await session.execute(
+                select(PlatformActingSession).where(PlatformActingSession.id == session_id)
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            return False, True
+        now = datetime.now(UTC)
+        if row.ended_at is not None or row.expires_at <= now:
+            return False, True
+        if row.actor_user_id != actor_user_id or row.target_tenant_id != target_tenant_id:
+            return False, True
+        if not token_read_only and row.read_only:
+            return False, True
+        target_tenant = (
+            await session.execute(select(Tenant).where(Tenant.id == target_tenant_id))
+        ).scalar_one_or_none()
+        if target_tenant is None or target_tenant.is_suspended:
+            return False, True
+        return True, bool(row.read_only)
+
+
+def get_acting_session_verifier() -> ActingSessionVerifierCallback:
+    """Dependency hook overridden in tests to verify server-side acting sessions."""
+    return _default_acting_session_verifier
+
+
+def _is_exempt_from_tenant_acting_gate(path: str) -> bool:
+    normalized = "/" + path.strip("/")
+    if normalized == "/api/v1/auth" or normalized.startswith("/api/v1/auth/"):
+        return True
+    if normalized == "/api/v1/sessions" or normalized.startswith("/api/v1/sessions/"):
+        return True
+    if normalized == "/api/v1/platform" or normalized.startswith("/api/v1/platform/"):
+        return True
+    if normalized == "/api/v1/tenants":
+        return True
+    if normalized.startswith("/api/v1/tenants/") and not normalized.startswith("/api/v1/tenants/current"):
+        return True
+    if (
+        normalized == "/api/v1/kb"
+        or (normalized.startswith("/api/v1/kb/") and not normalized.startswith("/api/v1/kb/tenant-config"))
+    ):
+        return True
+    if normalized == "/api/v1/agentless/controls/global-kill-switch":
+        return True
+    if normalized == "/api/v1/webhooks/health":
+        return True
+    return False
+
+
 async def get_current_principal(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    x_kavach_acting_token: str | None = Header(default=None, alias=ACTING_TOKEN_HEADER),
+    x_kavach_acting_tenant: str | None = Header(default=None, alias=ACTING_TENANT_HEADER),
     api_key_auth: ApiKeyAuthenticatorCallback = Depends(get_api_key_authenticator),
+    acting_verifier: ActingSessionVerifierCallback = Depends(get_acting_session_verifier),
     settings: Settings = Depends(get_settings),
 ) -> Principal:
-    """Verify Bearer JWT or scoped automation API key (``X-API-Key`` or ``Bearer kvc_...``)."""
+    """Verify Bearer JWT or scoped automation API key, plus optional signed platform acting session."""
     client_ip = request.client.host if request.client else None
 
     raw_api_key: str | None = None
@@ -249,6 +347,8 @@ async def get_current_principal(
         raw_api_key = credentials.credentials.strip()
 
     if raw_api_key is not None:
+        if x_kavach_acting_token or x_kavach_acting_tenant:
+            raise AuthorizationError("API keys cannot initiate or assume acting-as-tenant sessions.")
         principal = await api_key_auth(raw_api_key, client_ip)
         actor_id_ctx.set(str(principal.user_id))
         tenant_id_ctx.set(str(principal.tenant_id))
@@ -288,6 +388,77 @@ async def get_current_principal(
         auth_provider=claims.provider,
         auth_method="jwt",
     )
+
+    if x_kavach_acting_tenant and not (x_kavach_acting_token and x_kavach_acting_token.strip()):
+        raise AuthorizationError(
+            "X-Kavach-Acting-Tenant header requires a valid signed X-Kavach-Acting-Token."
+        )
+
+    if x_kavach_acting_token and x_kavach_acting_token.strip():
+        if principal.role != Role.PLATFORM_ADMIN:
+            raise AuthorizationError("Only platform administrators may act as a tenant.")
+        if not principal.mfa_verified:
+            raise AuthorizationError("MFA must be verified in the current session to act as a tenant.")
+
+        acting_claims = decode_acting_token(x_kavach_acting_token.strip(), settings=settings)
+        try:
+            token_actor_id = UUID(str(acting_claims["sub"]))
+            token_actor_tenant_id = UUID(str(acting_claims["actor_tenant_id"]))
+            target_tenant_id = UUID(str(acting_claims["target_tenant_id"]))
+            acting_session_id = UUID(str(acting_claims["acting_session_id"]))
+        except ValueError as exc:
+            raise AuthenticationError("Acting token contains malformed session identifiers.") from exc
+
+        if token_actor_id != principal.user_id or token_actor_tenant_id != principal.tenant_id:
+            raise AuthorizationError("Acting token does not belong to the authenticated platform administrator.")
+
+        if x_kavach_acting_tenant and x_kavach_acting_tenant.strip():
+            try:
+                header_tenant_id = UUID(x_kavach_acting_tenant.strip())
+            except ValueError as exc:
+                raise AuthorizationError("Malformed X-Kavach-Acting-Tenant header.") from exc
+            if header_tenant_id != target_tenant_id:
+                raise AuthorizationError("X-Kavach-Acting-Tenant does not match the signed acting token.")
+
+        token_read_only = bool(acting_claims.get("read_only", True))
+        is_valid, db_read_only = await acting_verifier(
+            acting_session_id,
+            principal.user_id,
+            target_tenant_id,
+            token_read_only,
+        )
+        if not is_valid:
+            raise AuthenticationError("Acting session is invalid, expired, or has been ended.")
+
+        effective_read_only = bool(token_read_only or db_read_only)
+        acting_reason = str(acting_claims.get("reason") or "").strip()
+        principal = principal.model_copy(
+            update={
+                "tenant_id": target_tenant_id,
+                "actor_tenant_id": principal.tenant_id,
+                "acting_session_id": acting_session_id,
+                "acting_reason": acting_reason,
+                "acting_read_only": effective_read_only,
+                "domain_ids": (),
+                "group_ids": (),
+                "domain_roles": {},
+                "group_roles": {},
+            }
+        )
+        acting_context_ctx.set(
+            {
+                "acting_session_id": acting_session_id,
+                "actor_user_id": principal.user_id,
+                "actor_email": principal.email,
+                "actor_tenant_id": principal.actor_tenant_id,
+                "target_tenant_id": target_tenant_id,
+                "acting_reason": acting_reason,
+                "acting_read_only": effective_read_only,
+            }
+        )
+    else:
+        acting_context_ctx.set(None)
+
     actor_id_ctx.set(str(principal.user_id))
     tenant_id_ctx.set(str(principal.tenant_id))
     bind_observability_context(
@@ -396,7 +567,7 @@ def require_role(
             if not any(principal.has_scope(scope) for scope in effective_scopes):
                 await record_denial(
                     tenant_id=principal.tenant_id,
-                    actor_user_id=principal.user_id,
+                    actor_user_id=principal.audit_actor_user_id,
                     actor_email=principal.email,
                     action="permission.denied",
                     target_type="api_key_scope",
@@ -414,6 +585,43 @@ def require_role(
                 raise AuthorizationError(
                     "API key does not have permission scope for this endpoint."
                 )
+
+        if (
+            principal.is_platform_admin
+            and not principal.is_acting
+            and request.url.path.startswith("/api/v1/")
+            and not _is_exempt_from_tenant_acting_gate(request.url.path)
+        ):
+            raise AuthorizationError(
+                "Platform administrators must start an acting session (POST /api/v1/platform/act-as) to access tenant data."
+            )
+
+        if (
+            principal.is_acting
+            and principal.acting_read_only
+            and request.method.upper() not in ("GET", "HEAD", "OPTIONS")
+            and not request.url.path.rstrip("/").startswith("/api/v1/platform/act-as")
+        ):
+            await record_denial(
+                tenant_id=principal.tenant_id,
+                actor_user_id=None,
+                actor_email=principal.email,
+                action="permission.denied",
+                target_type="acting_session",
+                target_id=str(principal.acting_session_id),
+                request_id=request_id_ctx.get(),
+                ip_address=request.client.host if request.client else None,
+                outcome="denied",
+                details={
+                    "reason": "acting_session_read_only",
+                    "method": request.method,
+                    "path": request.url.path,
+                    "acting_reason": principal.acting_reason,
+                },
+            )
+            raise AuthorizationError(
+                "Acting session is read-only. Start an acting session with read_only=false and an explicit reason to modify data."
+            )
         return principal
 
     return _checker

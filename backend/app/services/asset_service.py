@@ -98,11 +98,13 @@ class AssetService:
         iam_repo: IamRepository,
         audit_repo: AuditRepository,
         enrichment_repo: Any = None,
+        agent_repo: Any = None,
     ) -> None:
         self._asset_repo = asset_repo
         self._iam_repo = iam_repo
         self._audit_repo = audit_repo
         self._enrichment_repo = enrichment_repo
+        self._agent_repo = agent_repo
 
     async def list_assets(
         self,
@@ -360,12 +362,23 @@ class AssetService:
             ip_address=ip_address,
         )
 
+        if self._agent_repo is not None:
+            blocking_agents = await self._agent_repo.list_non_decommissioned_agents_for_asset(
+                tenant_id=principal.tenant_id,
+                asset_id=asset.id,
+            )
+            if blocking_agents:
+                raise ConflictError(
+                    f"Asset has {len(blocking_agents)} enrolled agent(s) not yet decommissioned. "
+                    "Decommission all enrolled agents before deleting this asset."
+                )
+
         deleted = await self._asset_repo.soft_delete_asset(asset)
         assert deleted.deleted_at is not None
 
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="asset.deleted",
             target_type="asset",
@@ -391,17 +404,31 @@ class AssetService:
         """Bulk soft-delete assets strictly inside caller's tenant and group scope."""
         deduped_ids = list(dict.fromkeys(asset_ids))
         group_scope = None if principal.is_tenant_admin else principal.group_ids
-        deleted_ids = await self._asset_repo.bulk_soft_delete(
-            tenant_id=principal.tenant_id,
-            asset_ids=deduped_ids,
-            group_scope=group_scope,
+        blocked_set: set[UUID] = set()
+        if self._agent_repo is not None and deduped_ids:
+            blocked_set = await self._agent_repo.list_non_decommissioned_asset_ids(
+                tenant_id=principal.tenant_id,
+                asset_ids=deduped_ids,
+            )
+        eligible_ids = [aid for aid in deduped_ids if aid not in blocked_set]
+        deleted_ids = (
+            await self._asset_repo.bulk_soft_delete(
+                tenant_id=principal.tenant_id,
+                asset_ids=eligible_ids,
+                group_scope=group_scope,
+            )
+            if eligible_ids
+            else []
         )
         deleted_set = set(deleted_ids)
-        not_found_ids = [aid for aid in deduped_ids if aid not in deleted_set]
+        blocked_ids = [aid for aid in deduped_ids if aid in blocked_set]
+        not_found_ids = [
+            aid for aid in deduped_ids if aid not in deleted_set and aid not in blocked_set
+        ]
 
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="asset.bulk_deleted",
             target_type="asset",
@@ -412,6 +439,7 @@ class AssetService:
             details={
                 "requested_count": len(deduped_ids),
                 "deleted_count": len(deleted_ids),
+                "blocked_count": len(blocked_ids),
                 "not_found_count": len(not_found_ids),
             },
         )
@@ -419,6 +447,7 @@ class AssetService:
             deleted_ids=deleted_ids,
             deleted_count=len(deleted_ids),
             not_found_ids=not_found_ids,
+            blocked_ids=blocked_ids,
         )
 
     async def import_csv(

@@ -77,6 +77,25 @@ class AgentService:
         )
         return schedule_spec_from_row(row)
 
+    async def _ensure_tenant_not_suspended(
+        self, tenant_id: UUID, *, action_label: str
+    ) -> None:
+        lookup = getattr(self._repo, "get_tenant_by_id_for_auth", None)
+        if lookup is None:
+            return
+        tenant = await lookup(tenant_id)
+        if tenant is None:
+            return
+        status_val = getattr(tenant, "status", None)
+        is_active = bool(getattr(tenant, "is_active", True))
+        deleted_at = getattr(tenant, "deleted_at", None)
+        if (
+            deleted_at is not None
+            or (status_val is not None and str(status_val).lower() in ("suspended", "pending_delete"))
+            or not is_active
+        ):
+            raise AuthorizationError(f"{action_label}: tenant organization is suspended.")
+
     async def enroll(
         self,
         *,
@@ -94,6 +113,10 @@ class AgentService:
             )
 
         await self._repo.bind_tenant_rls(token_row.tenant_id)
+        await self._ensure_tenant_not_suspended(
+            token_row.tenant_id,
+            action_label="Agent enrollment rejected",
+        )
         now = datetime.now(UTC)
 
         if token_row.revoked_at is not None:
@@ -338,6 +361,11 @@ class AgentService:
                 "Missing or unrecognized agent credential.",
                 code=ErrorCode.AGENT_CERT_INVALID,
             )
+
+        await self._ensure_tenant_not_suspended(
+            agent.tenant_id,
+            action_label="Agent check-in rejected",
+        )
 
         if agent.status == AgentStatus.REVOKED.value:
             raise AuthenticationError("Agent has been revoked.", code=ErrorCode.AGENT_REVOKED)

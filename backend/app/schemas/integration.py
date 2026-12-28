@@ -181,6 +181,41 @@ class ApiKeyCreateRequest(BaseModel):
         return deduped
 
 
+class ApiKeyUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=300)
+    role: Literal["tenant_admin", "analyst", "remediator", "auditor"] | None = None
+    scopes: list[str] | None = Field(default=None, min_length=1, max_length=20)
+
+    @field_validator("name")
+    @classmethod
+    def clean_optional_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("API key name must be at least 2 characters.")
+        return cleaned
+
+    @field_validator("scopes")
+    @classmethod
+    def validate_optional_scopes(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        deduped = list(dict.fromkeys(s.strip() for s in value if s and s.strip()))
+        invalid = [s for s in deduped if s not in ALLOWED_API_KEY_SCOPES]
+        if invalid:
+            raise ValueError(
+                f"Unsupported API key scopes: {', '.join(invalid)}. "
+                f"Allowed: {', '.join(ALLOWED_API_KEY_SCOPES)}."
+            )
+        if not deduped:
+            raise ValueError("At least one scope must be specified.")
+        return deduped
+
+
 class ApiKeyResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

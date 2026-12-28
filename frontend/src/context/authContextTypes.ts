@@ -1,9 +1,12 @@
 import type { KavachApiClient } from '../api/client';
 import type {
+  ActAsStartInput,
+  ActingSessionState,
   AgentSummary,
   ApiKeyCreatedResult,
   ApiKeyCreateInput,
   ApiKeyRecord,
+  ApiKeyUpdateInput,
   AssetEnvironment,
   AssetFormValues,
   AssetIdentifierItem,
@@ -21,6 +24,7 @@ import type {
   ConnectorDescriptor,
   ConnectorFormValues,
   ConnectorRecord,
+  ConnectorRotateCredentialsInput,
   ConnectorTestResult,
   CsvImportResult,
   DashboardMetricsResponse,
@@ -54,12 +58,17 @@ import type {
   MfaEnrollResponse,
   NotificationPreferences,
   NotificationPreferencesUpdate,
+  OrgEntityDeleteResult,
   OrganizationStatusResponse,
   OutboundWebhook,
   OutboundWebhookCreatedResult,
   OutboundWebhookCreateInput,
   OutboundWebhookDelivery,
   OutboundWebhookUpdateInput,
+  PlatformAlertEntry,
+  PlatformAuditLogEntry,
+  PlatformTenantCounts,
+  PlatformTenantHealth,
   RemediationSweepSummary,
   ReportExportCreateInput,
   ReportExportRecord,
@@ -71,20 +80,26 @@ import type {
   SessionTenantSummary,
   SyncRunRecord,
   TeamRecord,
+  TenantFirstAdminInput,
   TenantInviteCreateInput,
   TenantInviteResponse,
   TenantNotificationChannel,
   TenantNotificationChannelUpdate,
+  TenantOnboardInput,
+  TenantOnboardResult,
   TenantResponse,
   TenantRiskScoringConfig,
   TenantRiskScoringConfigUpdate,
   TenantSettings,
   TenantSlaPolicy,
   TenantSlaPolicyUpdate,
+  TenantSoftDeleteResult,
   TenantSourcePriorityRecord,
+  TenantUpdateInput,
   TicketingIntegration,
   TicketingIntegrationUpsert,
   TicketingProvider,
+  UserSecurityActionResult,
   UserSummary,
   VulnerabilityCatalogItem,
   VulnerabilityDetail,
@@ -168,6 +183,35 @@ export interface AuthContextValue {
   auditLogsNextCursor: string | null;
   auditLogsHasMore: boolean;
   demoAccounts: readonly DemoAccountSeed[];
+  actingSession: ActingSessionState | null;
+  platformTenants: PlatformTenantCounts[];
+  platformAuditLogs: PlatformAuditLogEntry[];
+  platformAlerts: PlatformAlertEntry[];
+  refreshPlatformTenants: () => Promise<PlatformTenantCounts[]>;
+  onboardTenant: (input: TenantOnboardInput) => Promise<TenantOnboardResult>;
+  updateTenant: (tenantId: string, payload: TenantUpdateInput) => Promise<PlatformTenantCounts>;
+  softDeleteTenant: (tenantId: string, reason: string) => Promise<TenantSoftDeleteResult>;
+  restoreTenant: (tenantId: string, reason?: string) => Promise<PlatformTenantCounts>;
+  fetchTenantHealth: (tenantId: string) => Promise<PlatformTenantHealth>;
+  createFirstTenantAdmin: (
+    tenantId: string,
+    payload: TenantFirstAdminInput,
+  ) => Promise<UserSummary>;
+  listTenantInvitesForPlatform: (tenantId: string) => Promise<TenantInviteResponse[]>;
+  resendTenantInviteForPlatform: (
+    tenantId: string,
+    inviteId: string,
+  ) => Promise<TenantInviteResponse>;
+  suspendTenant: (tenantId: string, reason: string) => Promise<PlatformTenantCounts>;
+  reactivateTenant: (tenantId: string, reason?: string) => Promise<PlatformTenantCounts>;
+  startActingAsTenant: (input: ActAsStartInput) => Promise<ActingSessionState>;
+  exitActingSession: () => Promise<void>;
+  refreshPlatformAuditLogs: (params?: {
+    targetTenantId?: string;
+    action?: string;
+  }) => Promise<PlatformAuditLogEntry[]>;
+  refreshPlatformAlerts: () => Promise<PlatformAlertEntry[]>;
+  acknowledgeAlert: (alertId: string) => Promise<void>;
   login: (email: string, password: string) => Promise<{ mfaRequired: boolean }>;
   verifyMfa: (code: string) => Promise<void>;
   cancelMfa: () => void;
@@ -187,8 +231,17 @@ export interface AuthContextValue {
     description?: string;
     domainId?: string;
   }) => Promise<TeamRecord>;
+  updateTeam: (
+    teamId: string,
+    input: { name?: string; slug?: string; description?: string | null; domainId?: string },
+  ) => Promise<TeamRecord>;
+  deleteTeam: (teamId: string, reassignToTeamId?: string) => Promise<OrgEntityDeleteResult>;
   assignTeamMember: (teamId: string, userId: string, role: Role) => Promise<TeamRecord>;
+  updateTeamMemberRole: (teamId: string, userId: string, role: Role) => Promise<TeamRecord>;
+  removeTeamMember: (teamId: string, userId: string) => Promise<TeamRecord>;
   createTenantInvite: (input: TenantInviteCreateInput) => Promise<TenantInviteResponse>;
+  listCurrentTenantInvites: () => Promise<TenantInviteResponse[]>;
+  resendCurrentTenantInvite: (inviteId: string) => Promise<TenantInviteResponse>;
   refreshTenantSettings: () => Promise<TenantResponse | null>;
   updateTenantSettings: (payload: Partial<TenantSettings>) => Promise<TenantResponse>;
   refreshDomains: () => Promise<DomainRecord[]>;
@@ -197,7 +250,14 @@ export interface AuthContextValue {
     slug: string;
     description?: string;
   }) => Promise<DomainRecord>;
+  updateDomain: (
+    domainId: string,
+    input: { name?: string; slug?: string; description?: string | null },
+  ) => Promise<DomainRecord>;
+  deleteDomain: (domainId: string, reassignToDomainId?: string) => Promise<OrgEntityDeleteResult>;
   assignDomainMember: (domainId: string, userId: string, role: Role) => Promise<DomainRecord>;
+  updateDomainMemberRole: (domainId: string, userId: string, role: Role) => Promise<DomainRecord>;
+  removeDomainMember: (domainId: string, userId: string) => Promise<DomainRecord>;
   refreshGroups: (domainId?: string) => Promise<GroupRecord[]>;
   createGroup: (input: {
     name: string;
@@ -205,7 +265,14 @@ export interface AuthContextValue {
     description?: string;
     domainId?: string;
   }) => Promise<GroupRecord>;
+  updateGroup: (
+    groupId: string,
+    input: { name?: string; slug?: string; description?: string | null; domainId?: string },
+  ) => Promise<GroupRecord>;
+  deleteGroup: (groupId: string, reassignToGroupId?: string) => Promise<OrgEntityDeleteResult>;
   assignGroupMember: (groupId: string, userId: string, role: Role) => Promise<GroupRecord>;
+  updateGroupMemberRole: (groupId: string, userId: string, role: Role) => Promise<GroupRecord>;
+  removeGroupMember: (groupId: string, userId: string) => Promise<GroupRecord>;
   refreshAuditLogs: (options?: AuditLogQueryOptions) => Promise<AuditLogListResponse>;
   fetchCurrentUserProfile: () => Promise<UserSummary | null>;
   fetchOrganizationStatus: (organizationId: string) => Promise<OrganizationStatusResponse | null>;
@@ -218,6 +285,18 @@ export interface AuthContextValue {
   }) => Promise<UserSummary>;
   updateUserRole: (userId: string, newRole: Role) => Promise<void>;
   updateUserStatus: (userId: string, isActive: boolean) => Promise<void>;
+  updateUserProfile: (
+    userId: string,
+    payload: { fullName?: string; email?: string },
+  ) => Promise<UserSummary>;
+  resetUserMfa: (userId: string) => Promise<UserSecurityActionResult>;
+  forceUserPasswordReset: (userId: string) => Promise<UserSecurityActionResult>;
+  revokeAllUserSessions: (userId: string) => Promise<UserSecurityActionResult>;
+  updateUserGroups: (
+    userId: string,
+    groupIds: string[],
+    role?: Role,
+  ) => Promise<UserSummary>;
   refreshAssets: () => Promise<AssetRecord[]>;
   getAssetDetail: (assetId: string) => Promise<AssetRecord>;
   createAsset: (values: AssetFormValues) => Promise<AssetRecord>;
@@ -225,7 +304,7 @@ export interface AuthContextValue {
   softDeleteAsset: (assetId: string) => Promise<void>;
   bulkDeleteAssets: (
     assetIds: string[],
-  ) => Promise<{ deleted_count: number; skipped_ids: string[] }>;
+  ) => Promise<{ deleted_count: number; skipped_ids: string[]; blocked_ids?: string[] }>;
   importAssetsCsv: (csvText: string, file?: File) => Promise<CsvImportResult>;
   refreshScans: () => Promise<ScanRecord[]>;
   listScanFindings: (scanId: string) => Promise<IngestedFindingSummary[]>;
@@ -264,6 +343,10 @@ export interface AuthContextValue {
   loadConnectorRuns: (connectorId: string) => Promise<SyncRunRecord[]>;
   createConnector: (values: ConnectorFormValues) => Promise<ConnectorRecord>;
   updateConnector: (connectorId: string, values: ConnectorFormValues) => Promise<ConnectorRecord>;
+  rotateConnectorCredentials: (
+    connectorId: string,
+    payload: ConnectorRotateCredentialsInput,
+  ) => Promise<ConnectorRecord>;
   testConnector: (connectorId: string) => Promise<ConnectorTestResult>;
   toggleConnectorStatus: (connectorId: string, disable: boolean) => Promise<ConnectorRecord>;
   triggerConnectorSync: (
@@ -370,6 +453,7 @@ export interface AuthContextValue {
   listFindingTickets: (findingId: string) => Promise<FindingTicket[]>;
   createFindingTicket: (findingId: string, payload: FindingTicketCreate) => Promise<FindingTicket>;
   createApiKey: (payload: ApiKeyCreateInput) => Promise<ApiKeyCreatedResult>;
+  updateApiKey: (keyId: string, payload: ApiKeyUpdateInput) => Promise<ApiKeyRecord>;
   revokeApiKey: (keyId: string) => Promise<ApiKeyRecord>;
   createOutboundWebhook: (
     payload: OutboundWebhookCreateInput,

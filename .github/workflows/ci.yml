@@ -95,13 +95,54 @@ jobs:
           echo "$HEADS"
           COUNT=$(echo "$HEADS" | grep -c "(head)" || true)
           test "$COUNT" -eq 1 || (echo "ERROR: Expected exactly 1 alembic head, found $COUNT" >&2 && exit 1)
-      - name: Alembic upgrade head from empty DB + downgrade/upgrade cycle
+      - name: Alembic upgrade head from empty DB + downgrade/upgrade cycle & audit_logs privilege diff
         run: |
           alembic upgrade head
+          python - <<'PY' > /tmp/audit_logs_privs_before.txt
+          import asyncio, os, asyncpg
+          async def main():
+              dsn = os.environ["MIGRATION_DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://")
+              conn = await asyncpg.connect(dsn)
+              rows = await conn.fetch(
+                  "SELECT privilege_type, is_grantable FROM information_schema.role_table_grants "
+                  "WHERE table_schema = 'public' AND table_name = 'audit_logs' AND grantee = 'kavach_app' "
+                  "ORDER BY privilege_type"
+              )
+              await conn.close()
+              for r in rows:
+                  print(f"{r['privilege_type']} grantable={r['is_grantable']}")
+          asyncio.run(main())
+          PY
+          echo "audit_logs privileges for kavach_app BEFORE cycle:"
+          cat /tmp/audit_logs_privs_before.txt
           alembic downgrade -1
           alembic upgrade head
           alembic downgrade base
           alembic upgrade head
+          python - <<'PY' > /tmp/audit_logs_privs_after.txt
+          import asyncio, os, asyncpg
+          async def main():
+              dsn = os.environ["MIGRATION_DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://")
+              conn = await asyncpg.connect(dsn)
+              rows = await conn.fetch(
+                  "SELECT privilege_type, is_grantable FROM information_schema.role_table_grants "
+                  "WHERE table_schema = 'public' AND table_name = 'audit_logs' AND grantee = 'kavach_app' "
+                  "ORDER BY privilege_type"
+              )
+              await conn.close()
+              for r in rows:
+                  print(f"{r['privilege_type']} grantable={r['is_grantable']}")
+          asyncio.run(main())
+          PY
+          echo "audit_logs privileges for kavach_app AFTER cycle:"
+          cat /tmp/audit_logs_privs_after.txt
+          diff -u /tmp/audit_logs_privs_before.txt /tmp/audit_logs_privs_after.txt || (echo "ERROR: audit_logs privileges for kavach_app drifted across migration cycle!" >&2 && exit 1)
+          test -s /tmp/audit_logs_privs_after.txt || (echo "ERROR: kavach_app has no grants on audit_logs!" >&2 && exit 1)
+          python - <<'PY'
+          privs = {line.split()[0] for line in open("/tmp/audit_logs_privs_after.txt").read().splitlines() if line.strip()}
+          assert privs == {"INSERT", "SELECT"}, f"Unexpected audit_logs privileges for kavach_app: {sorted(privs)}"
+          print("audit_logs privilege invariant OK:", sorted(privs))
+          PY
       - name: Enable LOGIN on kavach_app and run RLS integration test
         env:
           KAVACH_APP_DATABASE_URL: postgresql+asyncpg://kavach_app:kavach_app_ci_password@127.0.0.1:5432/kavach_ci
@@ -118,8 +159,26 @@ jobs:
           pytest -m pg -v
       - name: Run known-answer vulnerability matching suite (>=50 fixtures)
         run: pytest -v app/tests/test_vulnerability_matching_comparators.py app/tests/test_known_answer_matching.py
-      - name: Run Pytest suite against PostgreSQL service container
-        run: pytest -m "not pg" -q
+      - name: Run Pytest suite in parallel (xdist) against PostgreSQL service container
+        run: |
+          pytest -m "not pg" -n auto --junitxml=/tmp/pytest-junit.xml --durations=20 -q
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          from collections import defaultdict
+          totals = defaultdict(float)
+          root = ET.parse("/tmp/pytest-junit.xml").getroot()
+          for tc in root.iter("testcase"):
+              cls = tc.attrib.get("classname", "unknown")
+              mod = cls.split(":")[0]
+              totals[mod] += float(tc.attrib.get("time", "0"))
+          slow = sorted(((t, m) for m, t in totals.items() if t > 120.0), reverse=True)
+          if slow:
+              print("WARNING: Test modules exceeding 120s:")
+              for t, m in slow:
+                  print(f"  {t:.1f}s  {m}")
+          else:
+              print("All test modules completed under 120s.")
+          PY
 
   frontend-quality:
     name: Frontend (Typecheck, ESLint, Vitest, Build & Bundle Guard)

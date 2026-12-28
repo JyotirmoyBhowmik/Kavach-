@@ -15,6 +15,7 @@ from app.schemas.integration import (
     ApiKeyCreateRequest,
     ApiKeyListResponse,
     ApiKeyResponse,
+    ApiKeyUpdateRequest,
 )
 
 API_KEY_TOKEN_PREFIX = "kvc_live_"
@@ -64,7 +65,7 @@ class ApiKeyService:
         if not principal.is_tenant_admin:
             await self._audit.create_event(
                 tenant_id=principal.tenant_id,
-                actor_user_id=principal.user_id,
+                actor_user_id=principal.audit_actor_user_id,
                 actor_email=principal.email,
                 action="permission.denied",
                 target_type="tenant_api_key",
@@ -74,7 +75,7 @@ class ApiKeyService:
                 ip_address=ip_address,
                 details={"reason": "tenant_admin_required"},
             )
-            raise AuthorizationError("Only tenant_admin users can create or revoke automation API keys.")
+            raise AuthorizationError("Only tenant_admin users can create, update, or revoke automation API keys.")
 
     async def list_api_keys(self, *, principal: Principal) -> ApiKeyListResponse:
         self._require_admin_or_auditor_read(principal)
@@ -118,14 +119,14 @@ class ApiKeyService:
             key_hash=key_hash,
             role=payload.role,
             scopes=list(payload.scopes),
-            created_by_user_id=principal.user_id,
+            created_by_user_id=principal.audit_actor_user_id,
             expires_at=expires_at,
         )
         saved = await self._repo.save_api_key(record)
 
         await self._audit.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="api_key.created",
             target_type="tenant_api_key",
@@ -145,6 +146,62 @@ class ApiKeyService:
             api_key=_to_api_key_response(saved, now=now),
             plaintext_key=plaintext_key,
         )
+
+    async def update_api_key(
+        self,
+        *,
+        key_id: UUID,
+        payload: ApiKeyUpdateRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> ApiKeyResponse:
+        await self._require_admin_write(
+            principal=principal,
+            target_id=str(key_id),
+            ip_address=ip_address,
+        )
+        record = await self._repo.get_api_key_by_id(
+            tenant_id=principal.tenant_id,
+            key_id=key_id,
+        )
+        if record is None:
+            raise NotFoundError("Automation API key was not found in this tenant.")
+        now = datetime.now(UTC)
+        if record.revoked_at is not None:
+            raise ConflictError("Revoked automation API keys cannot be modified.")
+        if record.expires_at is not None and record.expires_at <= now:
+            raise ConflictError("Expired automation API keys cannot be modified.")
+
+        changes: dict[str, Any] = {}
+        if payload.name is not None and payload.name != record.name:
+            changes["name"] = {"from": record.name, "to": payload.name}
+            record.name = payload.name
+        if payload.description is not None:
+            cleaned_desc = payload.description.strip() or None
+            if cleaned_desc != record.description:
+                changes["description"] = {"from": record.description, "to": cleaned_desc}
+                record.description = cleaned_desc
+        if payload.role is not None and payload.role != record.role:
+            changes["role"] = {"from": record.role, "to": payload.role}
+            record.role = payload.role
+        if payload.scopes is not None and list(payload.scopes) != list(record.scopes or []):
+            changes["scopes"] = {"from": list(record.scopes or []), "to": list(payload.scopes)}
+            record.scopes = list(payload.scopes)
+
+        saved = await self._repo.save_api_key(record) if changes else record
+        await self._audit.create_event(
+            tenant_id=principal.tenant_id,
+            actor_user_id=principal.audit_actor_user_id,
+            actor_email=principal.email,
+            action="api_key.updated",
+            target_type="tenant_api_key",
+            target_id=str(saved.id),
+            outcome="success",
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            details={"key_prefix": saved.key_prefix, "changes": changes},
+        )
+        return _to_api_key_response(saved, now=now)
 
     async def revoke_api_key(
         self,
@@ -169,12 +226,12 @@ class ApiKeyService:
 
         now = datetime.now(UTC)
         record.revoked_at = now
-        record.revoked_by_user_id = principal.user_id
+        record.revoked_by_user_id = principal.audit_actor_user_id
         saved = await self._repo.save_api_key(record)
 
         await self._audit.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="api_key.revoked",
             target_type="tenant_api_key",

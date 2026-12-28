@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -157,17 +157,56 @@ class IamRepository(TenantScopedRepository):
         await self._session.flush()
         return user
 
+    async def save_user(self, user: User) -> User:
+        user.updated_at = datetime.now(UTC)
+        self._session.add(user)
+        await self._session.flush()
+        return await self.get_user_by_id(tenant_id=user.tenant_id, user_id=user.id) or user
+
+    async def replace_user_groups(
+        self,
+        *,
+        tenant_id: UUID,
+        user_id: UUID,
+        group_ids: list[UUID],
+        role: str,
+    ) -> list[GroupMembership]:
+        tid = self._require_tenant_id(tenant_id)
+        await self._session.execute(
+            delete(GroupMembership).where(
+                GroupMembership.tenant_id == tid,
+                GroupMembership.user_id == user_id,
+            )
+        )
+        created: list[GroupMembership] = []
+        for gid in dict.fromkeys(group_ids):
+            row = GroupMembership(
+                tenant_id=tid,
+                group_id=gid,
+                user_id=user_id,
+                role=role,
+            )
+            self._session.add(row)
+            created.append(row)
+        await self._session.flush()
+        return created
+
     async def get_default_domain_for_tenant(self, *, tenant_id: UUID) -> Domain:
         tid = self._require_tenant_id(tenant_id)
         stmt = (
             self._scoped_select(Domain, tid)
-            .where(Domain.slug == "default")
+            .where(Domain.slug == "default", Domain.deleted_at.is_(None))
             .limit(1)
         )
         existing = (await self._session.execute(stmt)).scalar_one_or_none()
         if existing is not None:
             return existing
-        any_stmt = self._scoped_select(Domain, tid).order_by(Domain.created_at.asc()).limit(1)
+        any_stmt = (
+            self._scoped_select(Domain, tid)
+            .where(Domain.deleted_at.is_(None))
+            .order_by(Domain.created_at.asc())
+            .limit(1)
+        )
         first = (await self._session.execute(any_stmt)).scalar_one_or_none()
         if first is not None:
             return first
@@ -190,6 +229,7 @@ class IamRepository(TenantScopedRepository):
     ) -> list[Group]:
         stmt = (
             self._scoped_select(Group, tenant_id)
+            .where(Group.deleted_at.is_(None))
             .options(selectinload(Group.memberships))
             .order_by(Group.name.asc())
         )
@@ -214,7 +254,7 @@ class IamRepository(TenantScopedRepository):
         stmt = (
             self._scoped_select(Group, tenant_id)
             .options(selectinload(Group.memberships))
-            .where(Group.id == group_id)
+            .where(Group.id == group_id, Group.deleted_at.is_(None))
         )
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
@@ -223,7 +263,10 @@ class IamRepository(TenantScopedRepository):
         return await self.get_group_by_id(tenant_id=tenant_id, group_id=team_id)
 
     async def get_group_by_slug_in_tenant(self, *, tenant_id: UUID, slug: str) -> Group | None:
-        stmt = self._scoped_select(Group, tenant_id).where(Group.slug == slug.strip().lower())
+        stmt = self._scoped_select(Group, tenant_id).where(
+            Group.slug == slug.strip().lower(),
+            Group.deleted_at.is_(None),
+        )
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
 

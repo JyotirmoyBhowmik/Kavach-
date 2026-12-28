@@ -39,6 +39,7 @@ class SessionTenantSummary(BaseModel):
     name: str
     slug: str
     is_active: bool
+    status: str = "active"
 
 
 class AuthSessionResponse(BaseModel):

@@ -124,6 +124,12 @@ from app.models.mobile import (
     PushProvider,
     PushToken,
 )
+from app.models.platform import (
+    PlatformActingSession,
+    PlatformAlert,
+    PlatformAuditLog,
+    TenantStatus,
+)
 from app.models.remediation import (
     ExceptionStatus,
     ExceptionType,
@@ -250,6 +256,9 @@ __all__ = [
     "OutboundWebhook",
     "OutboundWebhookDelivery",
     "PackageEcosystem",
+    "PlatformActingSession",
+    "PlatformAlert",
+    "PlatformAuditLog",
     "PlatformScanControl",
     "PushPlatform",
     "PushProvider",
@@ -278,6 +287,7 @@ __all__ = [
     "TenantApiKey",
     "TenantIntegration",
     "TenantInvite",
+    "TenantStatus",
     "TenantKbConfig",
     "TenantNotificationChannel",
     "TenantRatingConfig",

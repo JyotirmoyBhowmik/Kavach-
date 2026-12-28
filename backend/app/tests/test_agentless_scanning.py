@@ -342,63 +342,45 @@ class AgentlessDeduplicationAndRbacTests(unittest.TestCase):
     def test_identity_engine_deduplicates_agent_and_agentless_findings(self) -> None:
         from app.services.identity_engine import (
             DEFAULT_SOURCE_PRIORITY,
-            FindingObservation,
-            canonicalize_finding_observations,
+            SourceObservation,
+            reconcile_finding_sources,
         )
 
         self.assertIn("nmap", DEFAULT_SOURCE_PRIORITY)
         now = datetime.now(UTC)
-        asset_id = uuid4()
         obs = [
-            FindingObservation(
-                tenant_id=uuid4(),
-                asset_id=asset_id,
-                canonical_vuln_key="CVE-2024-6387",
+            SourceObservation(
                 source="kavach_matcher",
                 source_finding_id="pkg-openssh-server",
-                title="OpenSSH regreSSHion",
+                state="open",
                 severity="high",
-                status="open",
-                risk_score=82,
-                cvss_score=8.1,
-                epss_score=0.42,
-                is_kev=False,
-                observed_at=now,
+                first_seen=now,
+                last_seen=now,
+                source_score=8.1,
             ),
-            FindingObservation(
-                tenant_id=uuid4(),
-                asset_id=asset_id,
-                canonical_vuln_key="CVE-2024-6387",
+            SourceObservation(
                 source="nmap",
                 source_finding_id="tcp-22-ssh",
-                title="CVE-2024-6387 detected on ssh (22/tcp)",
+                state="open",
                 severity="high",
-                status="open",
-                risk_score=80,
-                cvss_score=8.1,
-                epss_score=0.42,
-                is_kev=False,
-                observed_at=now,
+                first_seen=now,
+                last_seen=now,
+                source_score=8.1,
             ),
-            FindingObservation(
-                tenant_id=uuid4(),
-                asset_id=asset_id,
-                canonical_vuln_key="CVE-2024-6387",
+            SourceObservation(
                 source="nuclei",
                 source_finding_id="openssh-regresshion-check",
-                title="OpenSSH CVE-2024-6387 template match",
+                state="open",
                 severity="high",
-                status="open",
-                risk_score=85,
-                cvss_score=8.1,
-                epss_score=0.42,
-                is_kev=False,
-                observed_at=now,
+                first_seen=now,
+                last_seen=now,
+                source_score=8.1,
             ),
         ]
-        deduped = canonicalize_finding_observations(obs)
-        self.assertEqual(len(deduped), 1)
-        self.assertEqual(set(deduped[0].seen_sources), {"kavach_matcher", "nmap", "nuclei"})
+        reconciled = reconcile_finding_sources(obs)
+        self.assertEqual(reconciled.status, "open")
+        self.assertEqual(reconciled.winning_source, "kavach_matcher")
+        self.assertEqual(set(reconciled.seen_sources), {"kavach_matcher", "nmap", "nuclei"})
 
 
 if __name__ == "__main__":

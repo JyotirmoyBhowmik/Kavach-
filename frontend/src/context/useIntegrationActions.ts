@@ -13,6 +13,7 @@ import type {
   ApiKeyCreatedResult,
   ApiKeyCreateInput,
   ApiKeyRecord,
+  ApiKeyUpdateInput,
   AuditLogEntry,
   FindingListItem,
   FindingTicket,
@@ -323,6 +324,39 @@ export function useIntegrationActions(args: IntegrationHookArgs) {
     [apiBase, apiClient, apiKeys, isDemoMode, setApiKeys, user],
   );
 
+  const updateApiKey = useCallback(
+    async (keyId: string, payload: ApiKeyUpdateInput): Promise<ApiKeyRecord> => {
+      if (!user) throw new Error('Authentication required.');
+      if (!canManageIntegrations(user.role)) {
+        throw new Error('Only tenant administrators may edit API keys.');
+      }
+      if (!isDemoMode && apiBase) {
+        const updated = await apiClient.requestJson<ApiKeyRecord>(
+          `/api/v1/integrations/api-keys/${encodeURIComponent(keyId)}`,
+          { method: 'PATCH', json: payload },
+        );
+        setApiKeys((prev) => prev.map((k) => (k.id === keyId ? updated : k)));
+        return updated;
+      }
+      const target = apiKeys.find((k) => k.id === keyId);
+      if (!target) throw new Error('API key not found.');
+      const updated: ApiKeyRecord = {
+        ...target,
+        name: payload.name?.trim() || target.name,
+        description:
+          payload.description !== undefined
+            ? payload.description?.trim() || null
+            : target.description,
+        role: payload.role ?? target.role,
+        scopes: payload.scopes ? [...payload.scopes] : target.scopes,
+        updated_at: new Date().toISOString(),
+      };
+      setApiKeys((prev) => prev.map((k) => (k.id === keyId ? updated : k)));
+      return updated;
+    },
+    [apiBase, apiClient, apiKeys, isDemoMode, setApiKeys, user],
+  );
+
   return {
     refreshIntegrations,
     upsertTicketingIntegration,
@@ -330,6 +364,7 @@ export function useIntegrationActions(args: IntegrationHookArgs) {
     listFindingTickets,
     createFindingTicket,
     createApiKey,
+    updateApiKey,
     revokeApiKey,
   };
 }

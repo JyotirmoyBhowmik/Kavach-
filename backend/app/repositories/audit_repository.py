@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.logging import acting_context_ctx
 from app.core.pagination import decode_cursor
 from app.models.iam import AuditLog
 from app.repositories.base import TenantScopedRepository
@@ -34,17 +35,50 @@ class AuditRepository(TenantScopedRepository):
         details: dict[str, Any] | None = None,
     ) -> AuditLog:
         tid = self._require_tenant_id(tenant_id or organization_id)
+        merged_details: dict[str, Any] = dict(details or {})
+        effective_actor_user_id = actor_user_id
+        effective_actor_email = actor_email
+
+        acting_ctx = acting_context_ctx.get()
+        if (
+            acting_ctx is not None
+            and str(acting_ctx.get("target_tenant_id")) == str(tid)
+            and str(acting_ctx.get("actor_tenant_id")) != str(tid)
+        ):
+            if effective_actor_user_id is not None and str(effective_actor_user_id) == str(
+                acting_ctx.get("actor_user_id")
+            ):
+                # Cross-tenant actor belongs to home/platform tenant, not target tenant's users table
+                effective_actor_user_id = None
+            if not effective_actor_email:
+                effective_actor_email = str(acting_ctx.get("actor_email") or "") or None
+            merged_details.setdefault(
+                "acting_actor_user_id", str(acting_ctx.get("actor_user_id") or "")
+            )
+            merged_details.setdefault(
+                "acting_actor_email", str(acting_ctx.get("actor_email") or "")
+            )
+            merged_details.setdefault(
+                "acting_session_id", str(acting_ctx.get("acting_session_id") or "")
+            )
+            merged_details.setdefault(
+                "acting_reason", str(acting_ctx.get("acting_reason") or "")
+            )
+            merged_details.setdefault(
+                "acting_read_only", bool(acting_ctx.get("acting_read_only", True))
+            )
+
         entry = AuditLog(
             tenant_id=tid,
-            actor_user_id=actor_user_id,
-            actor_email=actor_email,
+            actor_user_id=effective_actor_user_id,
+            actor_email=effective_actor_email,
             action=action,
             target_type=target_type,
             target_id=target_id,
             request_id=request_id,
             ip_address=ip_address,
             outcome=outcome,
-            details=details or {},
+            details=merged_details,
         )
         self._session.add(entry)
         await self._session.flush()

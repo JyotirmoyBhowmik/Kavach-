@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
-from app.core.database import get_tenant_db_session
+from app.core.database import get_platform_db_session, get_tenant_db_session
 from app.core.errors import ErrorEnvelope
 from app.core.rate_limit import extract_client_ip, rate_limit_tenant
 from app.core.security import Principal, Role, require_roles
@@ -45,6 +45,28 @@ agentless_v1_router = APIRouter(prefix="/agentless", tags=["agentless"])
 
 def get_agentless_service(
     session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
+) -> AgentlessService:
+    scan_service = ScanService(
+        scan_repo=ScanRepository(session),
+        asset_repo=AssetRepository(session),
+        iam_repo=IamRepository(session),
+        audit_repo=AuditRepository(session),
+        max_upload_bytes=settings.scan_max_upload_bytes,
+        task_dispatcher=InlineScanTaskDispatcher(),
+    )
+    return AgentlessService(
+        agentless_repo=AgentlessRepository(session),
+        collector_repo=CollectorRepository(session),
+        iam_repo=IamRepository(session),
+        audit_repo=AuditRepository(session),
+        settings=settings,
+        scan_service=scan_service,
+    )
+
+
+def get_platform_agentless_service(
+    session: AsyncSession = Depends(get_platform_db_session),
     settings: Settings = Depends(get_settings),
 ) -> AgentlessService:
     scan_service = ScanService(
@@ -115,9 +137,9 @@ async def toggle_global_kill_switch(
     payload: KillSwitchToggleRequest,
     request: Request,
     principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN)),
-    session: AsyncSession = Depends(get_tenant_db_session),
+    session: AsyncSession = Depends(get_platform_db_session),
     settings: Settings = Depends(get_settings),
-    service: AgentlessService = Depends(get_agentless_service),
+    service: AgentlessService = Depends(get_platform_agentless_service),
 ) -> ScanControlStatusResponse:
     result = await service.toggle_global_kill_switch(
         principal=principal,

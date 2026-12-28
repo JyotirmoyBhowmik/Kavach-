@@ -123,6 +123,7 @@ def test_normalize_redis_url_conversions(raw_url: str, expected_url: str) -> Non
 def test_settings_normalizes_database_url_without_requiring_celery() -> None:
     settings = Settings(
         _env_file=None,  # type: ignore[call-arg]
+        app_env="test",
         secret_key="x" * 48,
         database_url=(
             "postgres://kavach:p%40ss%23word!%251@ep-host-pooler.ap-southeast-1.aws.neon.tech/kavach"
@@ -231,6 +232,9 @@ def test_settings_loads_comma_separated_and_json_cors_origins_from_env(
     monkeypatch.setenv("FRONTEND_URL", "https://kavach.jyotirmoyb.com/")
     monkeypatch.setenv("OIDC_REDIRECT_URIS", "")
     monkeypatch.setenv("TRUSTED_MTLS_PROXY_SECRET", "")
+    monkeypatch.setenv("REFRESH_COOKIE_SECURE", "true")
+    monkeypatch.setenv("REFRESH_COOKIE_SAMESITE", "lax")
+    monkeypatch.setenv("REFRESH_COOKIE_PATH", "/api/v1/auth")
 
     cfg_csv = Settings(_env_file=None)  # type: ignore[call-arg]
     assert cfg_csv.cors_origins == [

@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { evaluateObjectAccess, filterCapabilities, ROLES } from '../lib/kavachDomain';
 import type { Role } from '../types/api';
 import { TenantHierarchyPanel } from './TenantHierarchyPanel';
+import { TenantRetentionPanel } from './TenantRetentionPanel';
 
 const ROLE_LABELS: Record<Role | 'all', string> = {
   all: 'All Roles',
@@ -66,6 +67,8 @@ export function AccessControlSection() {
       </section>
 
       <TenantHierarchyPanel />
+
+      <TenantRetentionPanel />
 
       <section
         aria-labelledby="matrix-heading"

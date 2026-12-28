@@ -3,6 +3,7 @@
 Every item below must remain **checked with recorded proof** (command output, CI run URL, or screenshot of the referenced screen) before onboarding external production customers.
 
 **Reference Runbooks:**
+- [Vercel Deployment & First-Time Setup](./deploy-vercel.md)
 - [Infrastructure & Env Checklist](./infrastructure.md)
 - [Free-Tier & Cold-Start Guide](./ops/free-tier-scaling-guide.md)
 - [Backup & Restore Guide](./ops/backup-and-restore.md)
@@ -16,6 +17,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
 ## 1. CI/CD, Golden-Path E2E & Schema Readiness
 
 - [ ] **All CI workflow jobs green on the target release commit/tag (including golden-path E2E)**
+  - **Status:** `not verifiable here` — GitHub Actions, Docker Compose, PostgreSQL 16, and Go are not available in this container. Frontend `npm ci && npm run build`, Vitest (111 tests), and 42 stdlib Python tests passed locally; CI config now includes the `audit_logs` privilege-diff gate and `pytest-xdist`.
   - **Proof (Command):** Verify all required jobs (`backend-quality`, `frontend-quality`, `e2e-docker-compose`, `e2e-full-product` golden-path suite, `security-scans`, `agent-quality`, `agent-install-matrix`, `agent-integration`, `agent-windows-msi`) succeeded in `.github/workflows/ci.yml`:
     ```bash
     gh run list --workflow=ci.yml --branch main --limit 5
@@ -28,6 +30,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
     ```
 
 - [ ] **Single Alembic head verified and applied to the production database**
+  - **Status:** `not done` — Repository has 1 Alembic head (`0035_management_gaps_lifecycle`, checked statically via AST across 35 revisions); applying `backend/scripts/run-migrations.sh` against the live Neon production DB has not been executed from here.
   - **Proof (Command — Code & Production DB):**
     ```bash
     # Confirm repo has exactly 1 Alembic head
@@ -37,13 +40,14 @@ Every item below must remain **checked with recorded proof** (command output, CI
     MIGRATION_DATABASE_URL="$PROD_MIGRATION_DATABASE_URL" alembic -c alembic.ini current
     psql "$PROD_MIGRATION_DATABASE_URL" --set=ON_ERROR_STOP=1 -c "SELECT version_num FROM alembic_version;"
     ```
-  - **Proof (Deploy Pipeline):** Confirm the migration step exited `0` prior to service rollout in `.github/workflows/deploy-production.yml` (ECS) or `backend/scripts/vercel_migrate.py` (`VERCEL_ENV=production`). Confirm `backend/app/main.py` executes zero startup migrations.
+  - **Proof (Deploy Pipeline):** Confirm the migration step exited `0` prior to service rollout via `backend/scripts/run-migrations.sh` (using direct non-pooled `MIGRATION_DATABASE_URL`), `.github/workflows/deploy-production.yml` (ECS), or `backend/scripts/vercel_migrate.py` (`VERCEL_ENV=production`). Confirm `backend/app/main.py` and `backend/api/index.py` execute zero startup migrations.
 
 ---
 
 ## 2. Production Environment Variables & Owners
 
 - [ ] **Every required production environment variable is set, non-placeholder, and assigned an owner**
+  - **Status:** `not done` — All required variables, formats, and generation commands are documented in `docs/deploy-vercel.md` and `backend/.env.example`, but live Vercel Production / Secrets Manager values cannot be configured or inspected here.
   - **Proof (Command):** Compare deployed Vercel Production settings / AWS Secrets Manager keys against `docs/infrastructure.md` §5 and run startup config validation against the production env set:
     ```bash
     # On AWS ECS / Secrets Manager
@@ -63,7 +67,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
 | `APP_ENV` | Platform/SRE | **Yes** (`production`) | Enforces HTTPS, fail-fast config validation, and disables `fake` connector |
 | `ENABLE_API_DOCS` | Security | **Yes** (`false`) | Disables `/api/v1/openapi.json`, `/docs`, `/redoc` in production |
 | `SECRET_KEY` | Security | **Yes** (≥32 chars) | JWT signing & MFA encryption key |
-| `ENCRYPTION_KEY` | Security | **Yes** (`v1:<≥32 chars>`) | Field-level encryption for connector/integration credentials |
+| `ENCRYPTION_KEY` | Security | **Yes** (`k1:<≥32 chars>`) | Field-level encryption for connector/integration credentials |
 | `ENCRYPTION_PREVIOUS_KEYS` | Security | Rotation only | Dual-key overlap during zero-downtime key rotation |
 | `DATABASE_URL` | Platform/SRE | **Yes** (`kavach_app` `NOBYPASSRLS`) | App runtime PostgreSQL connection with enforced RLS (`?sslmode=require`) |
 | `MIGRATION_DATABASE_URL` | Platform/SRE | **Yes** (deploy task only) | Owner/DDL URI injected strictly into deploy migration step (never app runtime) |
@@ -90,6 +94,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
 ## 3. Clean Production State (No Demo Data or Fake Connector)
 
 - [ ] **No `@acme.sec` demo users, demo fixtures, or `fake` connector active in production**
+  - **Status:** `not verifiable here` — Frontend production bundle audit passed (`0 forbidden strings`). Production DB query and runtime `APP_ENV=production` backend connector registry check require production DB / installed backend deps.
   - **Proof (Command — Frontend Bundle Audit):**
     ```bash
     cd frontend && NODE_ENV=production npm run build && npm run test:bundle
@@ -121,6 +126,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
 ## 4. Real Users & Enforced MFA
 
 - [ ] **Real production users seeded/onboarded with enforced TOTP MFA (or production OIDC MFA)**
+  - **Status:** `not done` — `backend/scripts/users.production.json` configures `admin@jyotirmoyb.com` as `platform_admin` with mandatory MFA enrollment; running `seed_users.py` against production and enrolling real TOTP authenticators remains to be done.
   - **Proof (Command):**
     ```bash
     # Seed initial production users from manifest if not already provisioned
@@ -141,6 +147,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
 ## 5. Vulnerability Knowledge Base & NVD API Key
 
 - [ ] **`NVD_API_KEY` configured in production runtime and scheduler**
+  - **Status:** `not verifiable here` — Live production secrets cannot be inspected from this container.
   - **Proof (Command):**
     ```bash
     # Verify NVD_API_KEY is present and recognized by Settings (prints boolean only, never secret value)
@@ -148,6 +155,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
     ```
 
 - [ ] **Vulnerability Knowledge Base feeds synced, scoped, within DB size limits, and fresh**
+  - **Status:** `not verifiable here` — Offline seed bundle `backend/app/data/cvss_seed_bundle.json` exists in repo; live production `POST /api/v1/kb/seed-bundle`, `POST /api/v1/kb/sync`, and `GET /api/v1/kb/freshness` must be executed against the deployed API.
   - **Proof (Command):** Query `GET /api/v1/kb/freshness` with a production admin JWT and confirm `stale_feed_count == 0`, `failing_feed_count == 0`, and `db_size_guard.status == "ok"`:
     ```bash
     curl -fsS -H "Authorization: Bearer $PROD_ADMIN_JWT" \
@@ -165,6 +173,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
 ## 6. First Agent Enrolled & Hand-Verified Real Finding
 
 - [ ] **First production endpoint agent enrolled and heartbeat/inventory healthy**
+  - **Status:** `not done` — Requires deployed production API, enrolled host, and live `/api/v1/agent-operations/coverage` check.
   - **Proof (Command — Host & API):**
     ```bash
     # On enrolled host (Linux systemd example)
@@ -178,6 +187,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
   - **Proof (Screen):** Web UI → **Endpoint Agents** (`#agents`) shows the host **Online** with a current `last_inventory_at` timestamp and zero failed collectors.
 
 - [ ] **At least one real matched finding verified by hand against the upstream vendor advisory**
+  - **Status:** `not done` — Depends on completing live agent enrollment and KB sync above.
   - **Proof (Command + Manual Audit):** Pick one open finding from the newly enrolled host via API and cross-check installed package version, fixed version, CVE ID, CVSS vector, and advisory URL directly against the upstream vendor tracker (e.g., Debian Security Tracker, Ubuntu CVE Tracker, Red Hat/Rocky Errata, Alpine SecDB, or NVD/MSRC):
     ```bash
     curl -fsS -H "Authorization: Bearer $PROD_ADMIN_JWT" \
@@ -193,6 +203,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
 ## 7. Backup Restore & Rollback Rehearsal
 
 - [ ] **Nightly encrypted backup restored once into a fresh database and verified**
+  - **Status:** `not verifiable here` — Requires a live encrypted backup archive and PostgreSQL 16.
   - **Proof (Command):** Trigger `.github/workflows/nightly-db-backup.yml` with `run_restore_drill=true` (or run `./scripts/backup_and_restore.sh verify-latest` against a clean PostgreSQL 16 DB), confirming SHA-256 verification, zero `pg_restore --exit-on-error` errors, matching `alembic_version`, populated core counts, active `FORCE ROW LEVEL SECURITY`, and elapsed RTO recorded in [docs/ops/backup-and-restore.md](./ops/backup-and-restore.md) §5:
     ```bash
     gh workflow run nightly-db-backup.yml -f run_restore_drill=true
@@ -200,6 +211,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
     ```
 
 - [ ] **Rollback workflow rehearsed cleanly without database downgrade**
+  - **Status:** `not verifiable here` — Requires staging/production deployment workflow access via GitHub Actions.
   - **Proof (Command):** Rehearse `.github/workflows/rollback.yml` in staging (or verify rollback revision + probes in production target) and confirm `/health` and `/ready` return `200`:
     ```bash
     gh workflow run rollback.yml -f environment=staging -f service=all
@@ -212,6 +224,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
 ## 8. Domains, TLS, CORS & Health Probes
 
 - [ ] **Production custom domains, TLS certificates, CORS allowlist, and probes verified**
+  - **Status:** `not verifiable here` — Repo config verified (`frontend/vercel.json` CSP/HSTS/SPA rewrite, `backend/vercel.json` `sin1`); live TLS, CORS preflight, and `/live`/`/health`/`/ready` probes require deployed custom domains.
   - **Proof (Command):**
     ```bash
     # TLS certificate subject & expiry check
@@ -238,6 +251,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
 ## 9. Secrets Rotation & Penetration Testing
 
 - [ ] **All secrets rotated after any suspected exposure, CI leak, or handoff (and routine baseline established)**
+  - **Status:** `not done` — Gitleaks is not installed in this container and live provider secret rotation cannot be performed here.
   - **Proof (Command):** Audit git history with Gitleaks and confirm rotation timestamps/key IDs per [docs/ops/secrets-rotation-runbook.md](./ops/secrets-rotation-runbook.md):
     ```bash
     # Confirm zero leaked secrets in git history
@@ -248,6 +262,7 @@ Every item below must remain **checked with recorded proof** (command output, CI
     ```
 
 - [ ] **Independent penetration test scheduled (and Critical/High findings remediated) before onboarding paying customers**
+  - **Status:** `not done` — Requires scheduling an external/independent engagement prior to onboarding paying customers.
   - **Proof (Record & Command):** Confirm engagement dates, vendor/team assignment, isolated pentest staging environment (`backend/scripts/seed_pentest.py` — refuses `APP_ENV=production`), and open tracking sheet in [docs/security/pentest-scope-and-brief.md](./security/pentest-scope-and-brief.md) and [docs/security/pentest-remediation-tracker.md](./security/pentest-remediation-tracker.md):
     ```bash
     # Provision isolated staging pentest tenants (never production)

@@ -171,6 +171,11 @@ export interface ConnectorTestResult {
   tested_at: string;
 }
 
+export interface ConnectorRotateCredentialsInput {
+  credentials: Record<string, string>;
+  clear_last_error?: boolean;
+}
+
 export interface SyncRunRecord {
   id: string;
   tenant_id: string;

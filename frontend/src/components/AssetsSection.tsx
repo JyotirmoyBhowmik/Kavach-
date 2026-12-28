@@ -164,10 +164,18 @@ export function AssetsSection() {
     if (selectedIds.length === 0) return;
     setBulkDeleting(true);
     setError(null);
+    setStatusBanner(null);
     try {
       const res = await bulkDeleteAssets(selectedIds);
+      const blocked = res.blocked_ids ?? [];
       setSelectedIds([]);
-      setStatusBanner(`Soft-deleted ${String(res.deleted_count)} asset(s).`);
+      if (blocked.length > 0) {
+        setError(
+          `Blocked ${String(blocked.length)} asset(s) with active agents (decommission attached agents before deleting). Soft-deleted ${String(res.deleted_count)} asset(s).`,
+        );
+      } else {
+        setStatusBanner(`Soft-deleted ${String(res.deleted_count)} asset(s).`);
+      }
     } catch (err) {
       setError(extractApiErrorMessage(err));
     } finally {

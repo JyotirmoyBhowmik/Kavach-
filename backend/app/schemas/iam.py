@@ -58,6 +58,32 @@ class UserStatusUpdateRequest(BaseModel):
     is_active: bool
 
 
+class UserProfileUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str | None = Field(default=None, min_length=2, max_length=160)
+    email: EmailStr | None = None
+
+
+class UserGroupsUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    group_ids: list[UUID] = Field(default_factory=list, max_length=50)
+    role: Role | None = None
+
+
+class UserSecurityActionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: UUID
+    action: str
+    revoked_sessions: int = 0
+    mfa_enabled: bool | None = None
+    mfa_enrollment_required: bool | None = None
+    must_change_password: bool | None = None
+    executed_at: datetime
+
+
 class UserListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -96,11 +122,35 @@ class TeamListResponse(BaseModel):
     total: int
 
 
+class TeamUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    slug: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$")
+    description: str | None = Field(default=None, max_length=400)
+    domain_id: UUID | None = None
+
+
+class TeamDeleteResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    deleted: bool = True
+    deleted_at: datetime
+    reassigned_to_team_id: UUID | None = None
+
+
 class TeamMemberAssignRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     user_id: UUID
     role: Role = Role.REMEDIATOR
+
+
+class TeamMemberRoleUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Role
 
 
 class AuditLogResponse(BaseModel):

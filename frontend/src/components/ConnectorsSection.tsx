@@ -6,6 +6,7 @@ import { canManageConnectors } from '../lib/connectorDomain';
 import { formatConnectorTimestamp } from '../lib/connectorFormHelpers';
 import { ConnectorFormDrawer } from './ConnectorFormDrawer';
 import { ConnectorMappingTemplatesPanel } from './ConnectorMappingTemplatesPanel';
+import { ConnectorRotateCredsModal } from './ConnectorRotateCredsModal';
 import { ConnectorSetupGuidesStack } from './ConnectorSetupGuidesStack';
 import { ConnectorsTablePanel } from './ConnectorsTablePanel';
 import { ConnectorSyncHistoryPanel } from './ConnectorSyncHistoryPanel';
@@ -32,6 +33,7 @@ export function ConnectorsSection() {
     loadConnectorRuns,
     createConnector,
     updateConnector,
+    rotateConnectorCredentials,
     testConnector,
     toggleConnectorStatus,
     triggerConnectorSync,
@@ -61,6 +63,7 @@ export function ConnectorsSection() {
     loadConnectorRuns,
     createConnector,
     updateConnector,
+    rotateConnectorCredentials,
     testConnector,
     toggleConnectorStatus,
     triggerConnectorSync,
@@ -234,6 +237,7 @@ export function ConnectorsSection() {
           setDefenderGuideTab('cloud');
           actions.openEditForm(c);
         }}
+        onRotateCredentials={actions.setRotateTarget}
         onToggleStatus={actions.handleToggleStatus}
         formatTimestamp={formatConnectorTimestamp}
       />
@@ -317,6 +321,14 @@ export function ConnectorsSection() {
             : undefined
         }
       />
+
+      {actions.rotateTarget && (
+        <ConnectorRotateCredsModal
+          connector={actions.rotateTarget}
+          onClose={() => actions.setRotateTarget(null)}
+          onRotate={actions.handleRotateCredentials}
+        />
+      )}
     </section>
   );
 }

@@ -9,6 +9,7 @@ import type {
   AuditLogEntry,
   ConnectorFormValues,
   ConnectorRecord,
+  ConnectorRotateCredentialsInput,
   ConnectorTestResult,
   SyncRunRecord,
   UserSummary,
@@ -291,10 +292,44 @@ export function useConnectorSyncActions(args: ConnectorSyncHookArgs) {
     [apiClient, connectors, refreshConnectors, setSyncRuns, user],
   );
 
+  const rotateConnectorCredentials = useCallback(
+    async (
+      connectorId: string,
+      payload: ConnectorRotateCredentialsInput,
+    ): Promise<ConnectorRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<ConnectorRecord>(
+          `/api/v1/connectors/${encodeURIComponent(connectorId)}/rotate-credentials`,
+          { method: 'POST', json: payload },
+        );
+        setConnectors((prev) => prev.map((item) => (item.id === connectorId ? updated : item)));
+        return updated;
+      }
+      if (!user || !canManageConnectors(user.role)) {
+        throw new Error('Only administrators can rotate connector credentials.');
+      }
+      const existing = connectors.find((item) => item.id === connectorId);
+      if (!existing) throw new Error('Connector not found.');
+      demoConnectorCredsRef.current[connectorId] = payload.credentials;
+      const updated: ConnectorRecord = {
+        ...existing,
+        has_credentials: true,
+        credentials_key_id: 'k-2026-q4-rot',
+        last_error: payload.clear_last_error === false ? existing.last_error : null,
+        status: existing.status === 'error' ? 'active' : existing.status,
+        updated_at: new Date().toISOString(),
+      };
+      setConnectors((prev) => prev.map((item) => (item.id === connectorId ? updated : item)));
+      return updated;
+    },
+    [apiClient, connectors, demoConnectorCredsRef, setConnectors, user],
+  );
+
   return {
     loadConnectorRuns,
     createConnector,
     updateConnector,
+    rotateConnectorCredentials,
     testConnector,
     toggleConnectorStatus,
     triggerConnectorSync,

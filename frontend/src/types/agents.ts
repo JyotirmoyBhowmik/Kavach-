@@ -33,10 +33,67 @@ export interface EnrollmentTokenFormValues {
   allowed_cidr: string;
 }
 
-export type AgentInstallPlatform = 'linux' | 'macos' | 'windows';
+export type AgentInstallPlatform = 'linux' | 'windows';
 
 export interface AgentInstallCommands {
   linux: string;
-  macos: string;
   windows: string;
+}
+
+export type AgentDownloadAssetId =
+  | 'windows-msi'
+  | 'linux-deb'
+  | 'linux-rpm'
+  | 'linux-tar-amd64'
+  | 'linux-tar-arm64'
+  | 'checksums'
+  | 'install-ps1'
+  | 'install-sh';
+
+export interface AgentDownloadAssetAvailability {
+  asset: string;
+  path: string;
+  available: boolean;
+}
+
+export interface AgentReleaseMetadata {
+  release_available: boolean;
+  repo: string;
+  tag_name: string | null;
+  version: string | null;
+  published_at: string | null;
+  release_url: string | null;
+  has_cosign_bundles: boolean;
+  checksums_cosign_bundle_url: string | null;
+  assets: AgentDownloadAssetAvailability[];
+  message: string | null;
+}
+
+export interface AgentUpdateInput {
+  hostname?: string;
+  owner_group_id?: string;
+  status?: 'active' | 'decommissioned';
+}
+
+export type AgentBulkActionType = 'move_group' | 'decommission' | 'revoke' | 'scan_now';
+
+export interface AgentBulkActionInput {
+  agent_ids: string[];
+  action: AgentBulkActionType;
+  owner_group_id?: string;
+  reason?: string;
+}
+
+export interface AgentBulkFailureItem {
+  agent_id: string;
+  code: string;
+  message: string;
+}
+
+export interface AgentBulkActionResult {
+  action: AgentBulkActionType;
+  succeeded_ids: string[];
+  skipped_ids: string[];
+  failed: AgentBulkFailureItem[];
+  processed_count: number;
 }

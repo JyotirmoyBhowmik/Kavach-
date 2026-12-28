@@ -1,9 +1,25 @@
 import type {
+  AgentDownloadAssetId,
   AgentInstallCommands,
   AgentSummary,
   AssetPackageRecord,
   EnrollmentTokenFormValues,
 } from '../types/agents';
+import { getConfiguredApiBaseUrl } from './apiOrigin';
+
+export const DEFAULT_AGENT_API_ORIGIN = 'https://api.kavach.jyotirmoyb.com';
+export const AGENT_DOWNLOAD_METADATA_PATH = '/api/v1/agent/downloads';
+
+export const AGENT_DOWNLOAD_ASSET_PATHS: Record<AgentDownloadAssetId, string> = {
+  'windows-msi': '/api/v1/agent/downloads/windows-msi',
+  'linux-deb': '/api/v1/agent/downloads/linux-deb',
+  'linux-rpm': '/api/v1/agent/downloads/linux-rpm',
+  'linux-tar-amd64': '/api/v1/agent/downloads/linux-tar-amd64',
+  'linux-tar-arm64': '/api/v1/agent/downloads/linux-tar-arm64',
+  checksums: '/api/v1/agent/downloads/checksums',
+  'install-ps1': '/api/v1/agent/downloads/install-ps1',
+  'install-sh': '/api/v1/agent/downloads/install-sh',
+};
 
 const CIDR_V4_OR_V6_RE = /^([0-9a-fA-F:.]+)\/(\d{1,3})$/;
 const SAFE_TOKEN_RE = /^[A-Za-z0-9_-]{12,256}$/;
@@ -41,17 +57,31 @@ export function validateEnrollmentTokenForm(values: EnrollmentTokenFormValues): 
   return null;
 }
 
+export function resolveAgentApiOrigin(explicitOrigin?: string | null): string {
+  const configured = getConfiguredApiBaseUrl();
+  const candidate = (explicitOrigin ?? '').trim() || configured || DEFAULT_AGENT_API_ORIGIN;
+  return sanitizeInstallOrigin(candidate);
+}
+
 export function sanitizeInstallOrigin(serverOrigin: string): string {
   const trimmed = serverOrigin.trim().replace(/\/+$/, '');
   if (!trimmed) {
-    return 'https://api.kavach.example.com';
+    return DEFAULT_AGENT_API_ORIGIN;
   }
   try {
     const parsed = new URL(trimmed);
-    return parsed.origin;
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.origin;
+    }
   } catch {
-    return 'https://api.kavach.example.com';
+    // Fall back to canonical API origin below.
   }
+  return DEFAULT_AGENT_API_ORIGIN;
+}
+
+export function buildAgentDownloadUrl(serverOrigin: string, asset: AgentDownloadAssetId): string {
+  const origin = sanitizeInstallOrigin(serverOrigin);
+  return `${origin}${AGENT_DOWNLOAD_ASSET_PATHS[asset]}`;
 }
 
 export function buildAgentInstallCommands(
@@ -63,26 +93,41 @@ export function buildAgentInstallCommands(
     ? enrollmentToken.trim()
     : '<ENROLLMENT_TOKEN>';
 
-  const linux = [
-    `curl -fsSL "${origin}/downloads/kavach-agent/install.sh" | sudo bash -s -- \\`,
-    `  --server "${origin}" \\`,
-    `  --enrollment-token "${token}"`,
-  ].join('\n');
+  const installShUrl = buildAgentDownloadUrl(origin, 'install-sh');
+  const msiUrl = buildAgentDownloadUrl(origin, 'windows-msi');
+  const curlTlsFlags = origin.startsWith('https://') ? "--proto '=https' --tlsv1.2 " : '';
 
-  const macos = [
-    `curl -fsSL "${origin}/downloads/kavach-agent/install-macos.sh" -o /tmp/kavach-install.sh`,
-    `sudo bash /tmp/kavach-install.sh --server "${origin}" --enrollment-token "${token}"`,
-    `rm -f /tmp/kavach-install.sh`,
+  const linux = [
+    `curl -fsSL ${curlTlsFlags}"${installShUrl}" | sudo sh -s -- \\`,
+    `  --server-url "${origin}" \\`,
+    `  --enrollment-token "${token}"`,
   ].join('\n');
 
   const windows = [
     `powershell -NoProfile -ExecutionPolicy Bypass -Command "`,
-    `  Invoke-WebRequest -UseBasicParsing -Uri '${origin}/downloads/kavach-agent/kavach-agent-amd64.msi' -OutFile $env:TEMP\\kavach-agent.msi;`,
+    `  Invoke-WebRequest -UseBasicParsing -Uri '${msiUrl}' -OutFile $env:TEMP\\kavach-agent.msi;`,
     `  Start-Process msiexec.exe -Wait -ArgumentList '/i', \\"$env:TEMP\\kavach-agent.msi\\", '/qn', 'SERVER_URL=${origin}', 'ENROLLMENT_TOKEN=${token}'`,
     `"`,
   ].join('\n');
 
-  return { linux, macos, windows };
+  return { linux, windows };
+}
+
+export function buildWindowsScriptInstallCommand(
+  serverOrigin: string,
+  enrollmentToken: string,
+  allowUnsignedForDev = false,
+): string {
+  const origin = sanitizeInstallOrigin(serverOrigin);
+  const token = SAFE_TOKEN_RE.test(enrollmentToken.trim())
+    ? enrollmentToken.trim()
+    : '<ENROLLMENT_TOKEN>';
+  const psUrl = buildAgentDownloadUrl(origin, 'install-ps1');
+  const unsignedFlag = allowUnsignedForDev ? ' -AllowUnsignedForDev' : '';
+  return [
+    `Invoke-WebRequest -UseBasicParsing -Uri "${psUrl}" -OutFile "$env:TEMP\\kavach-install.ps1"`,
+    `& "$env:TEMP\\kavach-install.ps1" -ServerUrl "${origin}" -EnrollmentToken "${token}"${unsignedFlag}`,
+  ].join('\n');
 }
 
 export function summarizeAgentCounts(agents: readonly AgentSummary[]): {

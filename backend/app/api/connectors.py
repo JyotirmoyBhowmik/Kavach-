@@ -22,6 +22,7 @@ from app.schemas.connector import (
     ConnectorDescriptorResponse,
     ConnectorListResponse,
     ConnectorResponse,
+    ConnectorRotateCredentialsRequest,
     ConnectorTestResponse,
     ConnectorUpdateRequest,
     GenericMappingPreviewRequest,
@@ -153,6 +154,38 @@ async def create_connector(
 ) -> ConnectorResponse:
     client_ip = request.client.host if request.client else None
     result = await service.create_connector(
+        payload=payload,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@connectors_v1_router.post(
+    "/{connector_id}/rotate-credentials",
+    response_model=ConnectorResponse,
+    dependencies=[Depends(rate_limit_tenant("connectors_write"))],
+    responses={
+        400: {"model": ErrorEnvelope},
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
+    summary="Rotate write-only encrypted credentials for a connector and reset failure state",
+)
+async def rotate_connector_credentials(
+    connector_id: UUID,
+    payload: ConnectorRotateCredentialsRequest,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: ConnectorService = Depends(get_connector_service),
+) -> ConnectorResponse:
+    client_ip = request.client.host if request.client else None
+    result = await service.rotate_single_connector_credentials(
+        connector_id=connector_id,
         payload=payload,
         principal=principal,
         ip_address=client_ip,

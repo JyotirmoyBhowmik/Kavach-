@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'vitest';
 import {
+  AGENT_DOWNLOAD_ASSET_PATHS,
+  AGENT_DOWNLOAD_METADATA_PATH,
+  DEFAULT_AGENT_API_ORIGIN,
+  buildAgentDownloadUrl,
   buildAgentInstallCommands,
+  buildWindowsScriptInstallCommand,
   filterAssetPackages,
   formatAgentLastSeen,
+  resolveAgentApiOrigin,
   sanitizeInstallOrigin,
   summarizeAgentCounts,
   validateEnrollmentTokenForm,
@@ -40,24 +48,85 @@ test('validateEnrollmentTokenForm enforces bounds and CIDR rules', () => {
   );
 });
 
-test('buildAgentInstallCommands embeds sanitized origin and valid enrollment token', () => {
+test('buildAgentInstallCommands uses API origin, served download paths, and no macOS target', () => {
   assert.equal(
-    sanitizeInstallOrigin('https://api.kavach.example.com/api/v1'),
-    'https://api.kavach.example.com',
+    sanitizeInstallOrigin('https://api.kavach.jyotirmoyb.com/api/v1'),
+    'https://api.kavach.jyotirmoyb.com',
   );
-  assert.equal(sanitizeInstallOrigin('not a url'), 'https://api.kavach.example.com');
+  assert.equal(sanitizeInstallOrigin('not a url'), DEFAULT_AGENT_API_ORIGIN);
+  assert.equal(resolveAgentApiOrigin('http://localhost:8000/api/v1'), 'http://localhost:8000');
 
   const cmds = buildAgentInstallCommands(
-    'https://api.kavach.example.com/',
+    'https://api.kavach.jyotirmoyb.com/',
     'kve_abcDEF1234567890',
   );
-  assert.ok(cmds.linux.includes('--server "https://api.kavach.example.com"'));
+  assert.equal('macos' in cmds, false);
+  assert.ok(cmds.linux.includes('https://api.kavach.jyotirmoyb.com/api/v1/agent/downloads/install-sh'));
+  assert.ok(cmds.linux.includes('--server-url "https://api.kavach.jyotirmoyb.com"'));
   assert.ok(cmds.linux.includes('--enrollment-token "kve_abcDEF1234567890"'));
-  assert.ok(cmds.macos.includes('install-macos.sh'));
-  assert.ok(cmds.windows.includes('kavach-agent-amd64.msi'));
+  assert.ok(cmds.windows.includes('https://api.kavach.jyotirmoyb.com/api/v1/agent/downloads/windows-msi'));
+  assert.ok(cmds.windows.includes("SERVER_URL=https://api.kavach.jyotirmoyb.com"));
+  assert.ok(cmds.windows.includes("ENROLLMENT_TOKEN=kve_abcDEF1234567890"));
 
-  const unsafe = buildAgentInstallCommands('https://api.kavach.example.com', 'bad token; rm -rf /');
+  const psCmd = buildWindowsScriptInstallCommand(
+    'https://api.kavach.jyotirmoyb.com',
+    'kve_abcDEF1234567890',
+    true,
+  );
+  assert.ok(psCmd.includes('/api/v1/agent/downloads/install-ps1'));
+  assert.ok(psCmd.includes('-AllowUnsignedForDev'));
+
+  const unsafe = buildAgentInstallCommands('https://api.kavach.jyotirmoyb.com', 'bad token; rm -rf /');
   assert.ok(unsafe.linux.includes('<ENROLLMENT_TOKEN>'));
+});
+
+test('UI install commands and download URLs contain only paths served by the backend', () => {
+  const backendRoot = join(process.cwd(), '..', 'backend', 'app');
+  const routerSrc = readFileSync(join(backendRoot, 'api', 'v1', 'router.py'), 'utf8');
+  const downloadsApiSrc = readFileSync(join(backendRoot, 'api', 'agent_downloads.py'), 'utf8');
+  const downloadsSvcSrc = readFileSync(
+    join(backendRoot, 'services', 'agent_downloads_service.py'),
+    'utf8',
+  );
+
+  assert.ok(routerSrc.includes('agent_downloads_v1_router'));
+  assert.ok(downloadsApiSrc.includes('prefix="/agent/downloads"'));
+  assert.ok(downloadsApiSrc.includes('@agent_downloads_v1_router.get(\n    "",') || downloadsApiSrc.includes('@agent_downloads_v1_router.get(""'));
+  assert.ok(downloadsApiSrc.includes('"/{asset}"'));
+
+  const assetMatches = [...downloadsSvcSrc.matchAll(/=\s*"([a-z0-9-]+)"/g)].map((m) => m[1]);
+  const backendAssets = new Set(assetMatches);
+
+  const origin = 'https://api.kavach.jyotirmoyb.com';
+  const cmds = buildAgentInstallCommands(origin, 'kvt_token_1234567890');
+  const psCmd = buildWindowsScriptInstallCommand(origin, 'kvt_token_1234567890');
+  const allStrings = [
+    cmds.linux,
+    cmds.windows,
+    psCmd,
+    `${origin}${AGENT_DOWNLOAD_METADATA_PATH}`,
+    ...Object.keys(AGENT_DOWNLOAD_ASSET_PATHS).map((k) =>
+      buildAgentDownloadUrl(origin, k as keyof typeof AGENT_DOWNLOAD_ASSET_PATHS),
+    ),
+  ];
+
+  for (const snippet of allStrings) {
+    assert.equal(snippet.includes('/downloads/kavach-agent'), false, `Legacy missing path found: ${snippet}`);
+    assert.equal(snippet.includes('install-macos.sh'), false, `Missing macOS script referenced: ${snippet}`);
+
+    for (const urlMatch of snippet.matchAll(/https:\/\/api\.kavach\.jyotirmoyb\.com(\/[^\s"'`]+)/g)) {
+      const urlPath = urlMatch[1] ?? '';
+      if (urlPath === '/api/v1/agent/downloads') {
+        continue;
+      }
+      assert.match(urlPath, /^\/api\/v1\/agent\/downloads\/[a-z0-9-]+$/);
+      const assetSlug = urlPath.replace('/api/v1/agent/downloads/', '');
+      assert.ok(
+        backendAssets.has(assetSlug),
+        `UI referenced asset '${assetSlug}' that is not defined in AgentDownloadAsset`,
+      );
+    }
+  }
 });
 
 test('summarizeAgentCounts distinguishes online, offline, and revoked agents', () => {

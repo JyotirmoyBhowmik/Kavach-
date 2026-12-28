@@ -74,6 +74,7 @@ from app.core.database import (
     get_auth_db_session,
     get_db_session,
     get_platform_db_session,
+    get_self_db_session,
     get_tenant_db_session,
 )
 from app.core.pagination import decode_cursor, encode_cursor
@@ -6375,9 +6376,26 @@ class FakeIntegrationRepository:
         return seen
 
 
+class _DummySavepoint:
+    async def __aenter__(self) -> _DummySavepoint:
+        return self
+
+    async def __aexit__(self, *_args: object) -> None:
+        return None
+
+
 class DummyAsyncSession:
     async def commit(self) -> None:
         return None
+
+    async def flush(self) -> None:
+        return None
+
+    async def rollback(self) -> None:
+        return None
+
+    def begin_nested(self) -> _DummySavepoint:
+        return _DummySavepoint()
 
 
 @pytest.fixture
@@ -6986,6 +7004,7 @@ def app(
 
     application.dependency_overrides[get_db_session] = _dummy_session
     application.dependency_overrides[get_auth_db_session] = _dummy_session
+    application.dependency_overrides[get_self_db_session] = _dummy_session
     application.dependency_overrides[get_tenant_db_session] = _dummy_session
     application.dependency_overrides[get_platform_db_session] = _dummy_session
     application.dependency_overrides[get_auth_rate_limiter] = lambda: rate_limiter

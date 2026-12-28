@@ -12,6 +12,7 @@ from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import rate_limit_tenant
 from app.core.security import Principal, Role, require_role
 from app.models.asset import AssetType, Environment
+from app.repositories.agent_repository import AgentRepository
 from app.repositories.agent_snapshot_repository import AgentSnapshotRepository
 from app.repositories.asset_repository import AssetRepository
 from app.repositories.audit_repository import AuditRepository
@@ -45,6 +46,7 @@ def get_asset_service(session: AsyncSession = Depends(get_tenant_db_session)) ->
         iam_repo=IamRepository(session),
         audit_repo=AuditRepository(session),
         enrichment_repo=EnrichmentRepository(session),
+        agent_repo=AgentRepository(session),
     )
 
 
@@ -295,8 +297,9 @@ async def update_asset(
         401: {"model": ErrorEnvelope},
         403: {"model": ErrorEnvelope},
         404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
     },
-    summary="Soft-delete an asset inside the caller's tenant",
+    summary="Soft-delete an asset inside the caller's tenant (requires enrolled agents decommissioned)",
 )
 async def delete_asset(
     asset_id: UUID,

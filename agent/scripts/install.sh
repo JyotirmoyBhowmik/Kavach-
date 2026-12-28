@@ -4,7 +4,7 @@ set -eu
 # Kavach Endpoint Agent verifiable installer for Linux (amd64 / arm64).
 # Always verifies SHA-256 (and optional Cosign bundle / pinned checksums hash) BEFORE extracting or installing.
 
-DEFAULT_REPO="jyotirmoyb/kavach"
+DEFAULT_REPO="${KAVACH_AGENT_RELEASE_REPO:-JyotirmoyBhowmik/Kavach-}"
 VERSION="latest"
 BASE_URL=""
 SERVER_URL=""
@@ -16,7 +16,7 @@ METHOD="auto"
 EXPECTED_SHA256=""
 EXPECTED_CHECKSUMS_SHA256=""
 REQUIRE_COSIGN="0"
-COSIGN_ID_REGEX="^https://github.com/${DEFAULT_REPO}/.github/workflows/agent-release.yml@.*$"
+COSIGN_ID_REGEX=""
 COSIGN_ISSUER="https://token.actions.githubusercontent.com"
 VERIFY_ONLY="0"
 DRY_RUN="0"
@@ -29,6 +29,7 @@ Usage: install.sh [OPTIONS]
   --server-url URL                  Kavach API base URL (https://...)
   --enrollment-token TOKEN          One-time enrollment token (or set KAVACH_ENROLLMENT_TOKEN)
   --version TAG                     Release version tag (default: latest)
+  --repo OWNER/REPO                 GitHub release repository (default: JyotirmoyBhowmik/Kavach-)
   --base-url URL                    Override artifact download base URL
   --method auto|deb|rpm|tarball     Installation method (default: auto)
   --expected-sha256 HEX             Pin expected SHA-256 of the downloaded package/tarball
@@ -79,6 +80,7 @@ while [ "$#" -gt 0 ]; do
     --enrollment-token) require_arg "$1" "${2:-}"; ENROLLMENT_TOKEN="$2"; shift 2 ;;
     --enrollment-token-file) require_arg "$1" "${2:-}"; ENROLLMENT_TOKEN_FILE="$2"; shift 2 ;;
     --version) require_arg "$1" "${2:-}"; VERSION="$2"; shift 2 ;;
+    --repo) require_arg "$1" "${2:-}"; DEFAULT_REPO="$2"; shift 2 ;;
     --base-url) require_arg "$1" "${2:-}"; BASE_URL="$2"; shift 2 ;;
     --method) require_arg "$1" "${2:-}"; METHOD="$2"; shift 2 ;;
     --expected-sha256) require_arg "$1" "${2:-}"; EXPECTED_SHA256="$2"; shift 2 ;;
@@ -96,6 +98,10 @@ while [ "$#" -gt 0 ]; do
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+if [ -z "$COSIGN_ID_REGEX" ]; then
+  COSIGN_ID_REGEX="^https://github.com/${DEFAULT_REPO}/.github/workflows/agent-release.yml@.*$"
+fi
 
 if [ -z "$ENROLLMENT_TOKEN" ] && [ -n "${KAVACH_ENROLLMENT_TOKEN:-}" ]; then
   ENROLLMENT_TOKEN="$KAVACH_ENROLLMENT_TOKEN"

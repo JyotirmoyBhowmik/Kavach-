@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   History,
+  KeyRound,
   PauseCircle,
   Pencil,
   Play,
@@ -34,6 +35,7 @@ interface ConnectorsTablePanelProps {
   onRunNow: (connector: ConnectorRecord) => Promise<void>;
   onTestConnector: (connector: ConnectorRecord) => Promise<void>;
   onEditConnector: (connector: ConnectorRecord) => void;
+  onRotateCredentials: (connector: ConnectorRecord) => void;
   onToggleStatus: (connector: ConnectorRecord) => Promise<void>;
   formatTimestamp: (iso: string | null) => string;
 }
@@ -63,6 +65,7 @@ export function ConnectorsTablePanel({
   onRunNow,
   onTestConnector,
   onEditConnector,
+  onRotateCredentials,
   onToggleStatus,
   formatTimestamp,
 }: ConnectorsTablePanelProps) {
@@ -208,7 +211,7 @@ export function ConnectorsTablePanel({
                       key={connector.id}
                       className={isSelected ? 'bg-slate-50/90' : 'hover:bg-slate-50/60'}
                     >
-                      <td className="px-5 py-4 align-top">
+                      <td className="min-w-[12rem] px-5 py-4 align-top">
                         <button
                           type="button"
                           onClick={() => {
@@ -246,8 +249,8 @@ export function ConnectorsTablePanel({
                       <td className="px-4 py-4 align-top font-mono text-xs tabular-nums text-slate-600 whitespace-nowrap">
                         {formatTimestamp(connector.last_success_at)}
                       </td>
-                      <td className="px-5 py-4 align-top">
-                        <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                      <td className="min-w-[13rem] px-5 py-4 align-top">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
@@ -288,6 +291,17 @@ export function ConnectorsTablePanel({
                               >
                                 <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => {
+                                  onRotateCredentials(connector);
+                                }}
+                                className="inline-flex min-h-8 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                              >
+                                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Rotate Creds</span>
                               </button>
                               <button
                                 type="button"

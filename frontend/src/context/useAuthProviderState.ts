@@ -6,6 +6,7 @@ import { createDefaultTenantSlaPolicy } from '../lib/findingDomain';
 import { DEFAULT_SOURCE_PRIORITY } from '../lib/identityDomain';
 import { createDefaultScoringConfig } from '../lib/riskScoringDomain';
 import type {
+  ActingSessionState,
   AgentSummary,
   ApiKeyRecord,
   AssetIdentifierItem,
@@ -42,6 +43,9 @@ import type {
   NotificationPreferences,
   OutboundWebhook,
   OutboundWebhookDelivery,
+  PlatformAlertEntry,
+  PlatformAuditLogEntry,
+  PlatformTenantCounts,
   ReportExportRecord,
   ScanRecord,
   SessionTenantSummary,
@@ -165,6 +169,10 @@ export function useAuthProviderState() {
   const [auditLogsNextCursor, setAuditLogsNextCursor] = useState<string | null>(null);
   const [auditLogsHasMore, setAuditLogsHasMore] = useState<boolean>(false);
   const [demoAccounts, setDemoAccounts] = useState<readonly DemoAccountSeed[]>([]);
+  const [actingSession, setActingSession] = useState<ActingSessionState | null>(null);
+  const [platformTenants, setPlatformTenants] = useState<PlatformTenantCounts[]>([]);
+  const [platformAuditLogs, setPlatformAuditLogs] = useState<PlatformAuditLogEntry[]>([]);
+  const [platformAlerts, setPlatformAlerts] = useState<PlatformAlertEntry[]>([]);
   const [failedAttempts, setFailedAttempts] = useState<Record<string, number>>({});
   const [usedRecoveryCodes, setUsedRecoveryCodes] = useState<string[]>([]);
 
@@ -195,6 +203,7 @@ export function useAuthProviderState() {
           setUser(null);
           setTenant(null);
           setPendingMfa(null);
+          setActingSession(null);
         },
       }),
     [apiBase],
@@ -270,6 +279,9 @@ export function useAuthProviderState() {
         setAuditLogs,
         setDemoAccounts,
         setConnectorDescriptors,
+        setPlatformTenants,
+        setPlatformAuditLogs,
+        setPlatformAlerts,
       },
       () => cancelled,
     );
@@ -394,6 +406,14 @@ export function useAuthProviderState() {
     auditLogsHasMore,
     setAuditLogsHasMore,
     demoAccounts,
+    actingSession,
+    setActingSession,
+    platformTenants,
+    setPlatformTenants,
+    platformAuditLogs,
+    setPlatformAuditLogs,
+    platformAlerts,
+    setPlatformAlerts,
     failedAttempts,
     setFailedAttempts,
     usedRecoveryCodes,

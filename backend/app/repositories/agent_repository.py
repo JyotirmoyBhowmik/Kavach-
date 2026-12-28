@@ -33,6 +33,12 @@ class AgentRepository(TenantScopedRepository):
             auth_lookup=False,
         )
 
+    async def get_tenant_by_id_for_auth(self, tenant_id: UUID):  # type: ignore[no-untyped-def]
+        from app.models.iam import Tenant
+
+        stmt = select(Tenant).where(Tenant.id == tenant_id)
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
     # --- Enrollment Tokens ---
 
     async def create_enrollment_token(
@@ -224,6 +230,37 @@ class AgentRepository(TenantScopedRepository):
             Agent.status.in_([AgentStatus.ACTIVE.value, AgentStatus.OFFLINE.value]),
         )
         return list((await self._session.execute(stmt)).scalars().all())
+
+    async def list_non_decommissioned_agents_for_asset(
+        self, *, tenant_id: UUID, asset_id: UUID
+    ) -> list[Agent]:
+        tid = self._require_tenant_id(tenant_id)
+        stmt = self._scoped_select(Agent, tid).where(
+            Agent.asset_id == asset_id,
+            Agent.status.notin_(
+                [AgentStatus.DECOMMISSIONED.value, AgentStatus.SUPERSEDED.value]
+            ),
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def list_non_decommissioned_asset_ids(
+        self, *, tenant_id: UUID, asset_ids: list[UUID]
+    ) -> set[UUID]:
+        if not asset_ids:
+            return set()
+        tid = self._require_tenant_id(tenant_id)
+        stmt = (
+            select(Agent.asset_id)
+            .where(
+                Agent.tenant_id == tid,
+                Agent.asset_id.in_(asset_ids),
+                Agent.status.notin_(
+                    [AgentStatus.DECOMMISSIONED.value, AgentStatus.SUPERSEDED.value]
+                ),
+            )
+            .distinct()
+        )
+        return set((await self._session.execute(stmt)).scalars().all())
 
     async def create_agent(self, agent: Agent) -> Agent:
         self._require_tenant_id(agent.tenant_id)

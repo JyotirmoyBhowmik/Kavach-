@@ -23,9 +23,14 @@ class AuthRepository(TenantScopedRepository):
         return result.scalar_one_or_none()
 
     async def get_tenant_by_slug(self, slug: str) -> Tenant | None:
-        stmt = select(Tenant).where(Tenant.slug == slug.strip().lower())
+        stmt = (
+            select(Tenant)
+            .where(Tenant.slug == slug.strip().lower())
+            .order_by(Tenant.deleted_at.is_(None).desc(), Tenant.created_at.desc())
+            .limit(1)
+        )
         result = await self._session.execute(stmt)
-        return result.scalar_one_or_none()
+        return result.scalars().first()
 
     async def get_user_by_email(
         self,
@@ -98,6 +103,7 @@ class AuthRepository(TenantScopedRepository):
             stmt = select(Group.id).where(
                 Group.tenant_id == tid,
                 Group.domain_id.in_(domain_ids),
+                Group.deleted_at.is_(None),
             )
             result = await self._session.execute(stmt)
             resolved.update(result.scalars().all())

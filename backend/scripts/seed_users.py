@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Safe, repeatable CLI for seeding Kavach users, resetting temp passwords, and purging demo accounts.
 
+Role layout in scripts/users.production.json:
+  - admin@jyotirmoyb.com -> platform_admin (global platform operator; MFA enrollment forced;
+    operates across tenants via explicit time-boxed acting sessions rather than blanket bypass).
+  - jyotu@jyotirmoyb.com -> analyst (separate daily-work tenant analyst account).
+  - me@jyotirmoyb.com    -> remediator.
+
 Usage examples (from backend/ or inside the API container):
   python scripts/seed_users.py
   APP_ENV=production python scripts/seed_users.py --confirm

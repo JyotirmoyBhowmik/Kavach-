@@ -4,9 +4,11 @@ import { normalizeUserSummary } from '../lib/authDomain';
 import type {
   AuditLogEntry,
   AuditLogListResponse,
+  OrgEntityDeleteResult,
   OrganizationStatusResponse,
   Role,
   TeamRecord,
+  UserSecurityActionResult,
   UserSummary,
 } from '../types/api';
 import type { AuditLogQueryOptions } from './authContextTypes';
@@ -321,14 +323,253 @@ export function useIamGovernanceActions(args: IamHookArgs) {
     [apiBase, apiClient],
   );
 
+  const updateUserProfile = useCallback(
+    async (userId: string, payload: { fullName?: string; email?: string }): Promise<UserSummary> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = normalizeUserSummary(
+          await apiClient.requestJson<UserSummary>(`/api/v1/users/${encodeURIComponent(userId)}`, {
+            method: 'PATCH',
+            json: {
+              ...(payload.fullName !== undefined ? { full_name: payload.fullName.trim() } : {}),
+              ...(payload.email !== undefined ? { email: payload.email.trim().toLowerCase() } : {}),
+            },
+          }),
+        );
+        setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
+        return updated;
+      }
+      const target = users.find((u) => u.id === userId);
+      if (!target) throw new Error('User not found.');
+      const updated: UserSummary = {
+        ...target,
+        full_name: payload.fullName?.trim() || target.full_name,
+        email: payload.email?.trim().toLowerCase() || target.email,
+      };
+      setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
+      return updated;
+    },
+    [apiClient, setUsers, users],
+  );
+
+  const resetUserMfa = useCallback(
+    async (userId: string): Promise<UserSecurityActionResult> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const res = await apiClient.requestJson<UserSecurityActionResult>(
+          `/api/v1/users/${encodeURIComponent(userId)}/mfa/reset`,
+          { method: 'POST' },
+        );
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === userId ? { ...u, mfa_enabled: false, mfa_enrollment_required: true } : u,
+          ),
+        );
+        return res;
+      }
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === userId ? { ...u, mfa_enabled: false, mfa_enrollment_required: true } : u,
+        ),
+      );
+      return {
+        user_id: userId,
+        action: 'mfa_reset',
+        revoked_sessions: 1,
+        mfa_enabled: false,
+        mfa_enrollment_required: true,
+        must_change_password: null,
+        executed_at: new Date().toISOString(),
+      };
+    },
+    [apiClient, setUsers],
+  );
+
+  const forceUserPasswordReset = useCallback(
+    async (userId: string): Promise<UserSecurityActionResult> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const res = await apiClient.requestJson<UserSecurityActionResult>(
+          `/api/v1/users/${encodeURIComponent(userId)}/force-password-reset`,
+          { method: 'POST' },
+        );
+        setUsers((prev) =>
+          prev.map((u) => (u.id === userId ? { ...u, must_change_password: true } : u)),
+        );
+        return res;
+      }
+      setUsers((prev) =>
+        prev.map((u) => (u.id === userId ? { ...u, must_change_password: true } : u)),
+      );
+      return {
+        user_id: userId,
+        action: 'force_password_reset',
+        revoked_sessions: 1,
+        mfa_enabled: null,
+        mfa_enrollment_required: null,
+        must_change_password: true,
+        executed_at: new Date().toISOString(),
+      };
+    },
+    [apiClient, setUsers],
+  );
+
+  const revokeAllUserSessions = useCallback(
+    async (userId: string): Promise<UserSecurityActionResult> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        return apiClient.requestJson<UserSecurityActionResult>(
+          `/api/v1/users/${encodeURIComponent(userId)}/sessions/revoke`,
+          { method: 'POST' },
+        );
+      }
+      return {
+        user_id: userId,
+        action: 'sessions_revoked',
+        revoked_sessions: 2,
+        mfa_enabled: null,
+        mfa_enrollment_required: null,
+        must_change_password: null,
+        executed_at: new Date().toISOString(),
+      };
+    },
+    [apiClient],
+  );
+
+  const updateUserGroups = useCallback(
+    async (userId: string, groupIds: string[], role?: Role): Promise<UserSummary> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = normalizeUserSummary(
+          await apiClient.requestJson<UserSummary>(
+            `/api/v1/users/${encodeURIComponent(userId)}/groups`,
+            { method: 'PUT', json: { group_ids: groupIds, ...(role ? { role } : {}) } },
+          ),
+        );
+        setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
+        return updated;
+      }
+      const target = users.find((u) => u.id === userId);
+      if (!target) throw new Error('User not found.');
+      const updated: UserSummary = { ...target, team_ids: groupIds, group_ids: groupIds };
+      setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
+      return updated;
+    },
+    [apiClient, setUsers, users],
+  );
+
+  const updateTeam = useCallback(
+    async (
+      teamId: string,
+      input: { name?: string; slug?: string; description?: string | null; domainId?: string },
+    ): Promise<TeamRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<TeamRecord>(
+          `/api/v1/teams/${encodeURIComponent(teamId)}`,
+          {
+            method: 'PATCH',
+            json: {
+              ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+              ...(input.slug !== undefined ? { slug: input.slug.trim().toLowerCase() } : {}),
+              ...(input.description !== undefined
+                ? { description: input.description?.trim() || null }
+                : {}),
+              ...(input.domainId ? { domain_id: input.domainId } : {}),
+            },
+          },
+        );
+        setTeams((prev) => prev.map((t) => (t.id === teamId ? updated : t)));
+        return updated;
+      }
+      const existing = teams.find((t) => t.id === teamId);
+      if (!existing) throw new Error('Team not found.');
+      const updated: TeamRecord = {
+        ...existing,
+        name: input.name?.trim() || existing.name,
+        slug: input.slug?.trim().toLowerCase() || existing.slug,
+        description:
+          input.description !== undefined ? input.description?.trim() || null : existing.description,
+      };
+      setTeams((prev) => prev.map((t) => (t.id === teamId ? updated : t)));
+      return updated;
+    },
+    [apiClient, setTeams, teams],
+  );
+
+  const deleteTeam = useCallback(
+    async (teamId: string, reassignToTeamId?: string): Promise<OrgEntityDeleteResult> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const qs = reassignToTeamId
+          ? `?reassign_to_team_id=${encodeURIComponent(reassignToTeamId)}`
+          : '';
+        const res = await apiClient.requestJson<OrgEntityDeleteResult>(
+          `/api/v1/teams/${encodeURIComponent(teamId)}${qs}`,
+          { method: 'DELETE' },
+        );
+        setTeams((prev) => prev.filter((t) => t.id !== teamId));
+        return res;
+      }
+      setTeams((prev) => prev.filter((t) => t.id !== teamId));
+      return {
+        id: teamId,
+        deleted: true,
+        deleted_at: new Date().toISOString(),
+        reassigned_to_team_id: reassignToTeamId ?? null,
+      };
+    },
+    [apiClient, setTeams],
+  );
+
+  const updateTeamMemberRole = useCallback(
+    async (teamId: string, userId: string, role: Role): Promise<TeamRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<TeamRecord>(
+          `/api/v1/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`,
+          { method: 'PATCH', json: { role } },
+        );
+        setTeams((prev) => prev.map((t) => (t.id === teamId ? updated : t)));
+        return updated;
+      }
+      return assignTeamMember(teamId, userId, role);
+    },
+    [apiClient, assignTeamMember, setTeams],
+  );
+
+  const removeTeamMember = useCallback(
+    async (teamId: string, userId: string): Promise<TeamRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<TeamRecord>(
+          `/api/v1/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`,
+          { method: 'DELETE' },
+        );
+        setTeams((prev) => prev.map((t) => (t.id === teamId ? updated : t)));
+        return updated;
+      }
+      const existing = teams.find((t) => t.id === teamId);
+      if (!existing) throw new Error('Team not found.');
+      const updated = {
+        ...existing,
+        member_ids: existing.member_ids.filter((id) => id !== userId),
+        members: existing.members?.filter((m) => m.user_id !== userId),
+      };
+      setTeams((prev) => prev.map((t) => (t.id === teamId ? updated : t)));
+      return updated;
+    },
+    [apiClient, setTeams, teams],
+  );
+
   return {
     refreshUsers,
     refreshTeams,
     createUser,
     updateUserRole,
     updateUserStatus,
+    updateUserProfile,
+    resetUserMfa,
+    forceUserPasswordReset,
+    revokeAllUserSessions,
+    updateUserGroups,
     createTeam,
+    updateTeam,
+    deleteTeam,
     assignTeamMember,
+    updateTeamMemberRole,
+    removeTeamMember,
     refreshAuditLogs,
     fetchCurrentUserProfile,
     fetchOrganizationStatus,

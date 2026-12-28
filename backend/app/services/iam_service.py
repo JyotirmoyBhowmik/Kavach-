@@ -15,18 +15,43 @@ from app.models.iam import AuditLog, Group
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.auth_repository import AuthRepository
 from app.repositories.iam_repository import IamRepository
+from app.repositories.session_repository import SessionRepository
+from app.repositories.tenant_repository import TenantRepository
 from app.schemas.auth import UserSummary
 from app.schemas.iam import (
     AuditLogListResponse,
     AuditLogResponse,
     TeamCreateRequest,
+    TeamDeleteResponse,
     TeamListResponse,
+    TeamMemberRoleUpdateRequest,
     TeamResponse,
+    TeamUpdateRequest,
     UserCreateRequest,
+    UserGroupsUpdateRequest,
     UserListResponse,
+    UserProfileUpdateRequest,
+    UserSecurityActionResponse,
 )
-from app.schemas.tenant import MembershipRoleEntry
+from app.schemas.tenant import (
+    GroupMemberRoleUpdateRequest,
+    GroupUpdateRequest,
+    MembershipRoleEntry,
+)
 from app.services.auth_service import user_to_summary
+from app.services.iam_user_lifecycle import (
+    execute_force_password_reset,
+    execute_replace_user_groups,
+    execute_reset_user_mfa,
+    execute_revoke_all_user_sessions,
+    execute_update_user_profile,
+)
+from app.services.org_hierarchy_lifecycle import (
+    execute_remove_group_member,
+    execute_soft_delete_group,
+    execute_update_group,
+    execute_update_group_member_role,
+)
 
 
 def _group_to_team_response(group: Group) -> TeamResponse:
@@ -75,10 +100,14 @@ class IamService:
         iam_repo: IamRepository,
         auth_repo: AuthRepository,
         audit_repo: AuditRepository,
+        session_repo: SessionRepository | None = None,
+        tenant_repo: TenantRepository | None = None,
     ) -> None:
         self._iam_repo = iam_repo
         self._auth_repo = auth_repo
         self._audit_repo = audit_repo
+        self._session_repo = session_repo
+        self._tenant_repo = tenant_repo
 
     async def list_users(self, *, principal: Principal) -> UserListResponse:
         group_scope = None if principal.has_tenant_wide_read else principal.group_ids
@@ -131,7 +160,7 @@ class IamService:
 
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="user.created",
             target_type="user",
@@ -142,6 +171,93 @@ class IamService:
             details={"assigned_role": payload.role.value, "email": user.email},
         )
         return user_to_summary(user)
+
+    async def update_user_profile(
+        self,
+        *,
+        user_id: UUID,
+        payload: UserProfileUpdateRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> UserSummary:
+        return await execute_update_user_profile(
+            iam_repo=self._iam_repo,
+            audit_repo=self._audit_repo,
+            user_id=user_id,
+            payload=payload,
+            principal=principal,
+            user_to_summary=user_to_summary,
+            ip_address=ip_address,
+        )
+
+    async def reset_user_mfa(
+        self,
+        *,
+        user_id: UUID,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> UserSecurityActionResponse:
+        return await execute_reset_user_mfa(
+            iam_repo=self._iam_repo,
+            auth_repo=self._auth_repo,
+            session_repo=self._session_repo,
+            audit_repo=self._audit_repo,
+            user_id=user_id,
+            principal=principal,
+            ip_address=ip_address,
+        )
+
+    async def force_password_reset(
+        self,
+        *,
+        user_id: UUID,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> UserSecurityActionResponse:
+        return await execute_force_password_reset(
+            iam_repo=self._iam_repo,
+            auth_repo=self._auth_repo,
+            session_repo=self._session_repo,
+            audit_repo=self._audit_repo,
+            user_id=user_id,
+            principal=principal,
+            ip_address=ip_address,
+        )
+
+    async def revoke_all_user_sessions(
+        self,
+        *,
+        user_id: UUID,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> UserSecurityActionResponse:
+        return await execute_revoke_all_user_sessions(
+            iam_repo=self._iam_repo,
+            auth_repo=self._auth_repo,
+            session_repo=self._session_repo,
+            audit_repo=self._audit_repo,
+            user_id=user_id,
+            principal=principal,
+            ip_address=ip_address,
+        )
+
+    async def replace_user_groups(
+        self,
+        *,
+        user_id: UUID,
+        payload: UserGroupsUpdateRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> UserSummary:
+        return await execute_replace_user_groups(
+            iam_repo=self._iam_repo,
+            audit_repo=self._audit_repo,
+            user_id=user_id,
+            payload=payload,
+            principal=principal,
+            user_to_summary=user_to_summary,
+            ip_address=ip_address,
+        )
 
     async def update_user_role(
         self,
@@ -181,10 +297,16 @@ class IamService:
             tenant_id=principal.tenant_id,
             user_id=updated.id,
         )
+        if self._session_repo is not None:
+            await self._session_repo.revoke_all_user_sessions(
+                tenant_id=principal.tenant_id,
+                user_id=updated.id,
+                reason="role_changed",
+            )
 
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="user.role.changed",
             target_type="user",
@@ -233,10 +355,16 @@ class IamService:
                 tenant_id=principal.tenant_id,
                 user_id=updated.id,
             )
+            if self._session_repo is not None:
+                await self._session_repo.revoke_all_user_sessions(
+                    tenant_id=principal.tenant_id,
+                    user_id=updated.id,
+                    reason="user_deactivated",
+                )
 
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="user.status.changed",
             target_type="user",
@@ -304,7 +432,7 @@ class IamService:
         )
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="team.created",
             target_type="group",
@@ -315,6 +443,101 @@ class IamService:
             details={"slug": group.slug, "domain_id": str(group.domain_id)},
         )
         return _group_to_team_response(group)
+
+    async def update_team(
+        self,
+        *,
+        team_id: UUID,
+        payload: TeamUpdateRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> TeamResponse:
+        if self._tenant_repo is None:
+            raise RuntimeError("TenantRepository is required for team lifecycle updates.")
+        res = await execute_update_group(
+            tenant_repo=self._tenant_repo,
+            audit_repo=self._audit_repo,
+            group_id=team_id,
+            payload=GroupUpdateRequest(
+                name=payload.name,
+                slug=payload.slug,
+                description=payload.description,
+                domain_id=payload.domain_id,
+            ),
+            principal=principal,
+            group_to_response=_group_to_team_response,
+            ip_address=ip_address,
+        )
+        return res
+
+    async def soft_delete_team(
+        self,
+        *,
+        team_id: UUID,
+        reassign_to_team_id: UUID | None,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> TeamDeleteResponse:
+        if self._tenant_repo is None:
+            raise RuntimeError("TenantRepository is required for team lifecycle deletion.")
+        res = await execute_soft_delete_group(
+            tenant_repo=self._tenant_repo,
+            audit_repo=self._audit_repo,
+            group_id=team_id,
+            reassign_to_group_id=reassign_to_team_id,
+            principal=principal,
+            ip_address=ip_address,
+        )
+        return TeamDeleteResponse(
+            id=res.id,
+            deleted=res.deleted,
+            deleted_at=res.deleted_at,
+            reassigned_to_team_id=res.reassigned_to_group_id,
+        )
+
+    async def update_team_member_role(
+        self,
+        *,
+        team_id: UUID,
+        user_id: UUID,
+        payload: TeamMemberRoleUpdateRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> TeamResponse:
+        if self._tenant_repo is None:
+            raise RuntimeError("TenantRepository is required for team membership updates.")
+        res = await execute_update_group_member_role(
+            tenant_repo=self._tenant_repo,
+            audit_repo=self._audit_repo,
+            group_id=team_id,
+            user_id=user_id,
+            payload=GroupMemberRoleUpdateRequest(role=payload.role),
+            principal=principal,
+            group_to_response=_group_to_team_response,
+            ip_address=ip_address,
+        )
+        return res
+
+    async def remove_team_member(
+        self,
+        *,
+        team_id: UUID,
+        user_id: UUID,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> TeamResponse:
+        if self._tenant_repo is None:
+            raise RuntimeError("TenantRepository is required for team membership removal.")
+        res = await execute_remove_group_member(
+            tenant_repo=self._tenant_repo,
+            audit_repo=self._audit_repo,
+            group_id=team_id,
+            user_id=user_id,
+            principal=principal,
+            group_to_response=_group_to_team_response,
+            ip_address=ip_address,
+        )
+        return res
 
     async def assign_team_member(
         self,
@@ -354,7 +577,7 @@ class IamService:
         ) or group
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="team.member.added",
             target_type="group",

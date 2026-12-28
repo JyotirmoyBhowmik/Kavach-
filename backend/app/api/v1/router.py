@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.api.agent_downloads import agent_downloads_v1_router
 from app.api.agents_admin import agents_admin_v1_router
 from app.api.agentless import agentless_v1_router
 from app.api.assessments import assessments_v1_router
@@ -17,6 +18,7 @@ from app.api.integrations import integrations_v1_router
 from app.api.knowledge_base import kb_v1_router
 from app.api.matching import matching_v1_router
 from app.api.notifications import notifications_v1_router
+from app.api.platform import platform_v1_router
 from app.api.ratings import ratings_v1_router
 from app.api.reporting import reporting_v1_router
 from app.api.retention import retention_v1_router
@@ -28,6 +30,7 @@ from app.api.webhooks import webhooks_v1_router
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(tenants_v1_router)
+api_v1_router.include_router(platform_v1_router)
 api_v1_router.include_router(assets_v1_router)
 api_v1_router.include_router(auth_v1_router)
 api_v1_router.include_router(sessions_v1_router)
@@ -37,6 +40,7 @@ api_v1_router.include_router(scans_v1_router)
 api_v1_router.include_router(connectors_v1_router)
 api_v1_router.include_router(collectors_v1_router)
 api_v1_router.include_router(agentless_v1_router)
+api_v1_router.include_router(agent_downloads_v1_router)
 api_v1_router.include_router(agents_admin_v1_router)
 api_v1_router.include_router(identity_v1_router)
 api_v1_router.include_router(matching_v1_router)

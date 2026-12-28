@@ -186,6 +186,13 @@ export interface ApiKeyCreateInput {
   expires_in_days: number | null;
 }
 
+export interface ApiKeyUpdateInput {
+  name?: string;
+  description?: string | null;
+  role?: ApiKeyRole;
+  scopes?: string[];
+}
+
 export interface ApiKeyCreatedResult {
   api_key: ApiKeyRecord;
   plaintext_key: string;

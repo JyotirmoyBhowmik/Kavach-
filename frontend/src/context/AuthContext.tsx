@@ -13,6 +13,7 @@ import { useIamGovernanceActions } from './useIamGovernanceActions';
 import { useIdentityActions } from './useIdentityActions';
 import { useIntegrationActions } from './useIntegrationActions';
 import { useNotificationActions } from './useNotificationActions';
+import { usePlatformConsoleActions } from './usePlatformConsoleActions';
 import { useReportingActions } from './useReportingActions';
 import { useScanActions } from './useScanActions';
 import { useSessionSecurityActions } from './useSessionSecurityActions';
@@ -60,10 +61,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setTenant: s.setTenant,
     setAccessToken: s.setAccessToken,
     setPendingMfa: s.setPendingMfa,
+    setActingSession: s.setActingSession,
     setUsers: s.setUsers,
     setFailedAttempts: s.setFailedAttempts,
     setUsedRecoveryCodes: s.setUsedRecoveryCodes,
     appendAudit,
+  });
+
+  const platformConsole = usePlatformConsoleActions({
+    apiClient: s.apiClient,
+    apiBase: s.apiBase,
+    user: s.user,
+    actingSession: s.actingSession,
+    platformTenants: s.platformTenants,
+    platformAuditLogs: s.platformAuditLogs,
+    platformAlerts: s.platformAlerts,
+    setActingSession: s.setActingSession,
+    setPlatformTenants: s.setPlatformTenants,
+    setPlatformAuditLogs: s.setPlatformAuditLogs,
+    setPlatformAlerts: s.setPlatformAlerts,
   });
 
   const sessionSecurity = useSessionSecurityActions({
@@ -353,7 +369,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     auditLogsNextCursor: s.auditLogsNextCursor,
     auditLogsHasMore: s.auditLogsHasMore,
     demoAccounts: s.demoAccounts,
+    actingSession: s.actingSession,
+    platformTenants: s.platformTenants,
+    platformAuditLogs: s.platformAuditLogs,
+    platformAlerts: s.platformAlerts,
     ...coreAuth,
+    ...platformConsole,
     ...sessionSecurity,
     ...iamGov,
     ...tenantGov,

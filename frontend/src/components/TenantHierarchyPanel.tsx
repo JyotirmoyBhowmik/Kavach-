@@ -4,6 +4,13 @@ import { useAuth } from '../context/AuthContext';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import type { Role } from '../types/api';
 
+import {
+  DeleteOrgEntityModal,
+  EditOrgEntityModal,
+  ManageOrgMembersModal,
+  type OrgEntityDescriptor,
+} from './OrgHierarchyModals';
+
 const ROLES: readonly Role[] = ['admin', 'analyst', 'remediator', 'auditor', 'executive'];
 
 export function TenantHierarchyPanel() {
@@ -17,10 +24,18 @@ export function TenantHierarchyPanel() {
     updateTenantSettings,
     refreshDomains,
     createDomain,
+    updateDomain,
+    deleteDomain,
     assignDomainMember,
+    updateDomainMemberRole,
+    removeDomainMember,
     refreshGroups,
     createGroup,
+    updateGroup,
+    deleteGroup,
     assignGroupMember,
+    updateGroupMemberRole,
+    removeGroupMember,
   } = useAuth();
 
   const [loading, setLoading] = useState(false);
@@ -36,6 +51,12 @@ export function TenantHierarchyPanel() {
   const [groupDomainId, setGroupDomainId] = useState('');
   const [assignTargetUser, setAssignTargetUser] = useState('');
   const [assignRole, setAssignRole] = useState<Role>('remediator');
+  const [editEntity, setEditEntity] = useState<OrgEntityDescriptor | null>(null);
+  const [deleteEntity, setDeleteEntity] = useState<OrgEntityDescriptor | null>(null);
+  const [membersEntityId, setMembersEntityId] = useState<{
+    kind: 'domain' | 'group';
+    id: string;
+  } | null>(null);
 
   const isAdmin = user?.role === 'admin';
 
@@ -237,25 +258,72 @@ export function TenantHierarchyPanel() {
               <li className="py-4 text-slate-500">No domains configured yet.</li>
             ) : (
               domains.map((dom) => (
-                <li key={dom.id} className="py-2.5 flex items-center justify-between gap-2">
+                <li key={dom.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="font-medium text-slate-900">{dom.name}</p>
-                    <p className="text-xs font-mono text-slate-500">{dom.slug}</p>
+                    <p className="text-xs font-mono text-slate-500">
+                      {dom.slug} · {dom.members.length} members
+                    </p>
                   </div>
-                  {isAdmin && users.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const uid = assignTargetUser || users[0]?.id;
-                        if (uid)
-                          void assignDomainMember(dom.id, uid, assignRole).catch((err: unknown) => {
-                            setError(extractApiErrorMessage(err));
-                          });
-                      }}
-                      className="rounded border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50"
-                    >
-                      Assign User
-                    </button>
+                  {isAdmin && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {users.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const uid = assignTargetUser || users[0]?.id;
+                            if (uid)
+                              void assignDomainMember(dom.id, uid, assignRole).catch(
+                                (err: unknown) => {
+                                  setError(extractApiErrorMessage(err));
+                                },
+                              );
+                          }}
+                          className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                        >
+                          Assign
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setMembersEntityId({ kind: 'domain', id: dom.id })}
+                        className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                      >
+                        Members
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditEntity({
+                            kind: 'domain',
+                            id: dom.id,
+                            name: dom.name,
+                            slug: dom.slug,
+                            description: dom.description,
+                            members: dom.members,
+                          })
+                        }
+                        className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteEntity({
+                            kind: 'domain',
+                            id: dom.id,
+                            name: dom.name,
+                            slug: dom.slug,
+                            description: dom.description,
+                            members: dom.members,
+                          })
+                        }
+                        className="rounded border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
+                      >
+                        Delete
+                      </button>
+                    </div>
                   )}
                 </li>
               ))
@@ -338,27 +406,74 @@ export function TenantHierarchyPanel() {
               <li className="py-4 text-slate-500">No groups configured yet.</li>
             ) : (
               groups.map((grp) => (
-                <li key={grp.id} className="py-2.5 flex items-center justify-between gap-2">
+                <li key={grp.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="font-medium text-slate-900">{grp.name}</p>
                     <p className="text-xs font-mono text-slate-500">
                       {grp.slug} · {grp.member_ids.length} members
                     </p>
                   </div>
-                  {isAdmin && users.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const uid = assignTargetUser || users[0]?.id;
-                        if (uid)
-                          void assignGroupMember(grp.id, uid, assignRole).catch((err: unknown) => {
-                            setError(extractApiErrorMessage(err));
-                          });
-                      }}
-                      className="rounded border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50"
-                    >
-                      Assign User
-                    </button>
+                  {isAdmin && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {users.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const uid = assignTargetUser || users[0]?.id;
+                            if (uid)
+                              void assignGroupMember(grp.id, uid, assignRole).catch(
+                                (err: unknown) => {
+                                  setError(extractApiErrorMessage(err));
+                                },
+                              );
+                          }}
+                          className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                        >
+                          Assign
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setMembersEntityId({ kind: 'group', id: grp.id })}
+                        className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                      >
+                        Members
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditEntity({
+                            kind: 'group',
+                            id: grp.id,
+                            name: grp.name,
+                            slug: grp.slug,
+                            description: grp.description,
+                            domainId: grp.domain_id,
+                            members: grp.members,
+                          })
+                        }
+                        className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteEntity({
+                            kind: 'group',
+                            id: grp.id,
+                            name: grp.name,
+                            slug: grp.slug,
+                            description: grp.description,
+                            domainId: grp.domain_id,
+                            members: grp.members,
+                          })
+                        }
+                        className="rounded border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
+                      >
+                        Delete
+                      </button>
+                    </div>
                   )}
                 </li>
               ))
@@ -366,6 +481,82 @@ export function TenantHierarchyPanel() {
           </ul>
         </section>
       </div>
+
+      {editEntity && (
+        <EditOrgEntityModal
+          entity={editEntity}
+          domains={domains}
+          onClose={() => setEditEntity(null)}
+          onSave={async (payload) => {
+            if (editEntity.kind === 'domain') {
+              const updated = await updateDomain(editEntity.id, payload);
+              setNotice(`Updated domain "${updated.name}".`);
+            } else {
+              const updated = await updateGroup(editEntity.id, payload);
+              setNotice(`Updated group "${updated.name}".`);
+            }
+          }}
+        />
+      )}
+
+      {deleteEntity && (
+        <DeleteOrgEntityModal
+          entity={deleteEntity}
+          alternatives={
+            deleteEntity.kind === 'domain'
+              ? domains.map((d) => ({ id: d.id, name: d.name }))
+              : groups.map((g) => ({ id: g.id, name: g.name }))
+          }
+          onClose={() => setDeleteEntity(null)}
+          onConfirm={async (reassignId) => {
+            if (deleteEntity.kind === 'domain') {
+              await deleteDomain(deleteEntity.id, reassignId);
+              setNotice(`Deleted domain "${deleteEntity.name}".`);
+            } else {
+              await deleteGroup(deleteEntity.id, reassignId);
+              setNotice(`Deleted group "${deleteEntity.name}".`);
+            }
+          }}
+        />
+      )}
+
+      {membersEntityId && (() => {
+        const activeTarget =
+          membersEntityId.kind === 'domain'
+            ? domains.find((d) => d.id === membersEntityId.id)
+            : groups.find((g) => g.id === membersEntityId.id);
+        if (!activeTarget) return null;
+        return (
+          <ManageOrgMembersModal
+            entity={{
+              kind: membersEntityId.kind,
+              id: activeTarget.id,
+              name: activeTarget.name,
+              slug: activeTarget.slug,
+              description: activeTarget.description,
+              members: activeTarget.members,
+            }}
+            users={users}
+            onClose={() => setMembersEntityId(null)}
+            onChangeRole={async (userId, nextRole) => {
+              if (membersEntityId.kind === 'domain') {
+                await updateDomainMemberRole(activeTarget.id, userId, nextRole);
+              } else {
+                await updateGroupMemberRole(activeTarget.id, userId, nextRole);
+              }
+              setNotice(`Updated ${membersEntityId.kind} member role to ${nextRole}.`);
+            }}
+            onRemoveMember={async (userId) => {
+              if (membersEntityId.kind === 'domain') {
+                await removeDomainMember(activeTarget.id, userId);
+              } else {
+                await removeGroupMember(activeTarget.id, userId);
+              }
+              setNotice(`Removed member from ${membersEntityId.kind} "${activeTarget.name}".`);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }

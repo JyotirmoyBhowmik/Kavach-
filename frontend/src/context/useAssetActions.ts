@@ -204,21 +204,35 @@ export function useAssetActions(args: AssetHookArgs) {
   );
 
   const bulkDeleteAssets = useCallback(
-    async (assetIds: string[]): Promise<{ deleted_count: number; skipped_ids: string[] }> => {
+    async (
+      assetIds: string[],
+    ): Promise<{ deleted_count: number; skipped_ids: string[]; blocked_ids?: string[] }> => {
       if (import.meta.env.VITE_DEMO_MODE !== 'true') {
         const res = await apiClient.requestJson<{
           deleted_count: number;
-          skipped_ids: string[];
+          skipped_ids?: string[];
+          not_found_ids?: string[];
+          blocked_ids?: string[];
+          deleted_ids?: string[];
         }>('/api/v1/assets/bulk-delete', {
           method: 'POST',
           json: { asset_ids: assetIds },
         });
-        const deletedSet = new Set(assetIds.filter((id) => !res.skipped_ids.includes(id)));
+        const blockedIds = res.blocked_ids ?? [];
+        const skippedIds = res.skipped_ids ?? res.not_found_ids ?? [];
+        const deletedSet = new Set(
+          res.deleted_ids ??
+            assetIds.filter((id) => !skippedIds.includes(id) && !blockedIds.includes(id)),
+        );
         const deletedAt = new Date().toISOString();
         setAssets((prev) =>
           prev.map((a) => (deletedSet.has(a.id) ? { ...a, deleted_at: deletedAt } : a)),
         );
-        return res;
+        return {
+          deleted_count: res.deleted_count,
+          skipped_ids: skippedIds,
+          blocked_ids: blockedIds,
+        };
       }
       if (!user || !canMutateAssets(user.role)) {
         throw new Error('You are not authorized to delete assets.');
@@ -237,7 +251,7 @@ export function useAssetActions(args: AssetHookArgs) {
       setAssets((prev) =>
         prev.map((a) => (deletedIds.has(a.id) ? { ...a, deleted_at: deletedAt } : a)),
       );
-      return { deleted_count: deletedIds.size, skipped_ids: skipped };
+      return { deleted_count: deletedIds.size, skipped_ids: skipped, blocked_ids: [] };
     },
     [apiClient, assets, setAssets, user],
   );

@@ -5,8 +5,10 @@ import type {
   DomainRecord,
   GroupListResponse,
   GroupRecord,
+  OrgEntityDeleteResult,
   Role,
   TenantInviteCreateInput,
+  TenantInviteListResponse,
   TenantInviteResponse,
   TenantResponse,
   TenantSettings,
@@ -250,15 +252,248 @@ export function useTenantGovernanceActions(args: TenantGovernanceHookArgs) {
     [apiClient, groups, setGroups],
   );
 
+  const listCurrentTenantInvites = useCallback(async (): Promise<TenantInviteResponse[]> => {
+    if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) return [];
+    const resp = await apiClient.requestJson<TenantInviteListResponse>(
+      '/api/v1/tenants/current/invites',
+    );
+    return resp.items;
+  }, [apiBase, apiClient]);
+
+  const resendCurrentTenantInvite = useCallback(
+    async (inviteId: string): Promise<TenantInviteResponse> => {
+      if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
+        throw new Error('Invite resend is only available against the live API.');
+      }
+      return apiClient.requestJson<TenantInviteResponse>(
+        `/api/v1/tenants/current/invites/${encodeURIComponent(inviteId)}/resend`,
+        { method: 'POST' },
+      );
+    },
+    [apiBase, apiClient],
+  );
+
+  const updateDomain = useCallback(
+    async (
+      domainId: string,
+      input: { name?: string; slug?: string; description?: string | null },
+    ): Promise<DomainRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<DomainRecord>(
+          `/api/v1/domains/${encodeURIComponent(domainId)}`,
+          {
+            method: 'PATCH',
+            json: {
+              ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+              ...(input.slug !== undefined ? { slug: input.slug.trim().toLowerCase() } : {}),
+              ...(input.description !== undefined
+                ? { description: input.description?.trim() || null }
+                : {}),
+            },
+          },
+        );
+        setDomains((prev) => prev.map((d) => (d.id === domainId ? updated : d)));
+        return updated;
+      }
+      const existing = domains.find((d) => d.id === domainId);
+      if (!existing) throw new Error('Domain not found.');
+      const updated: DomainRecord = {
+        ...existing,
+        name: input.name?.trim() || existing.name,
+        slug: input.slug?.trim().toLowerCase() || existing.slug,
+        description:
+          input.description !== undefined ? input.description?.trim() || null : existing.description,
+      };
+      setDomains((prev) => prev.map((d) => (d.id === domainId ? updated : d)));
+      return updated;
+    },
+    [apiClient, domains, setDomains],
+  );
+
+  const deleteDomain = useCallback(
+    async (domainId: string, reassignToDomainId?: string): Promise<OrgEntityDeleteResult> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const qs = reassignToDomainId
+          ? `?reassign_to_domain_id=${encodeURIComponent(reassignToDomainId)}`
+          : '';
+        const res = await apiClient.requestJson<OrgEntityDeleteResult>(
+          `/api/v1/domains/${encodeURIComponent(domainId)}${qs}`,
+          { method: 'DELETE' },
+        );
+        setDomains((prev) => prev.filter((d) => d.id !== domainId));
+        if (reassignToDomainId) {
+          await Promise.all([refreshDomains(), refreshGroups()]);
+        }
+        return res;
+      }
+      setDomains((prev) => prev.filter((d) => d.id !== domainId));
+      return {
+        id: domainId,
+        deleted: true,
+        deleted_at: new Date().toISOString(),
+        reassigned_to_domain_id: reassignToDomainId ?? null,
+      };
+    },
+    [apiClient, refreshDomains, refreshGroups, setDomains],
+  );
+
+  const updateDomainMemberRole = useCallback(
+    async (domainId: string, userId: string, role: Role): Promise<DomainRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<DomainRecord>(
+          `/api/v1/domains/${encodeURIComponent(domainId)}/members/${encodeURIComponent(userId)}`,
+          { method: 'PATCH', json: { role } },
+        );
+        setDomains((prev) => prev.map((d) => (d.id === domainId ? updated : d)));
+        return updated;
+      }
+      return assignDomainMember(domainId, userId, role);
+    },
+    [apiClient, assignDomainMember, setDomains],
+  );
+
+  const removeDomainMember = useCallback(
+    async (domainId: string, userId: string): Promise<DomainRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<DomainRecord>(
+          `/api/v1/domains/${encodeURIComponent(domainId)}/members/${encodeURIComponent(userId)}`,
+          { method: 'DELETE' },
+        );
+        setDomains((prev) => prev.map((d) => (d.id === domainId ? updated : d)));
+        return updated;
+      }
+      const existing = domains.find((d) => d.id === domainId);
+      if (!existing) throw new Error('Domain not found.');
+      const updated = {
+        ...existing,
+        members: existing.members.filter((m) => m.user_id !== userId),
+      };
+      setDomains((prev) => prev.map((d) => (d.id === domainId ? updated : d)));
+      return updated;
+    },
+    [apiClient, domains, setDomains],
+  );
+
+  const updateGroup = useCallback(
+    async (
+      groupId: string,
+      input: { name?: string; slug?: string; description?: string | null; domainId?: string },
+    ): Promise<GroupRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<GroupRecord>(
+          `/api/v1/groups/${encodeURIComponent(groupId)}`,
+          {
+            method: 'PATCH',
+            json: {
+              ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+              ...(input.slug !== undefined ? { slug: input.slug.trim().toLowerCase() } : {}),
+              ...(input.description !== undefined
+                ? { description: input.description?.trim() || null }
+                : {}),
+              ...(input.domainId ? { domain_id: input.domainId } : {}),
+            },
+          },
+        );
+        setGroups((prev) => prev.map((g) => (g.id === groupId ? updated : g)));
+        return updated;
+      }
+      const existing = groups.find((g) => g.id === groupId);
+      if (!existing) throw new Error('Group not found.');
+      const updated: GroupRecord = {
+        ...existing,
+        name: input.name?.trim() || existing.name,
+        slug: input.slug?.trim().toLowerCase() || existing.slug,
+        description:
+          input.description !== undefined ? input.description?.trim() || null : existing.description,
+        domain_id: input.domainId || existing.domain_id,
+      };
+      setGroups((prev) => prev.map((g) => (g.id === groupId ? updated : g)));
+      return updated;
+    },
+    [apiClient, groups, setGroups],
+  );
+
+  const deleteGroup = useCallback(
+    async (groupId: string, reassignToGroupId?: string): Promise<OrgEntityDeleteResult> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const qs = reassignToGroupId
+          ? `?reassign_to_group_id=${encodeURIComponent(reassignToGroupId)}`
+          : '';
+        const res = await apiClient.requestJson<OrgEntityDeleteResult>(
+          `/api/v1/groups/${encodeURIComponent(groupId)}${qs}`,
+          { method: 'DELETE' },
+        );
+        setGroups((prev) => prev.filter((g) => g.id !== groupId));
+        return res;
+      }
+      setGroups((prev) => prev.filter((g) => g.id !== groupId));
+      return {
+        id: groupId,
+        deleted: true,
+        deleted_at: new Date().toISOString(),
+        reassigned_to_group_id: reassignToGroupId ?? null,
+      };
+    },
+    [apiClient, setGroups],
+  );
+
+  const updateGroupMemberRole = useCallback(
+    async (groupId: string, userId: string, role: Role): Promise<GroupRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<GroupRecord>(
+          `/api/v1/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`,
+          { method: 'PATCH', json: { role } },
+        );
+        setGroups((prev) => prev.map((g) => (g.id === groupId ? updated : g)));
+        return updated;
+      }
+      return assignGroupMember(groupId, userId, role);
+    },
+    [apiClient, assignGroupMember, setGroups],
+  );
+
+  const removeGroupMember = useCallback(
+    async (groupId: string, userId: string): Promise<GroupRecord> => {
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const updated = await apiClient.requestJson<GroupRecord>(
+          `/api/v1/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`,
+          { method: 'DELETE' },
+        );
+        setGroups((prev) => prev.map((g) => (g.id === groupId ? updated : g)));
+        return updated;
+      }
+      const existing = groups.find((g) => g.id === groupId);
+      if (!existing) throw new Error('Group not found.');
+      const updated = {
+        ...existing,
+        member_ids: existing.member_ids.filter((id) => id !== userId),
+        members: existing.members.filter((m) => m.user_id !== userId),
+      };
+      setGroups((prev) => prev.map((g) => (g.id === groupId ? updated : g)));
+      return updated;
+    },
+    [apiClient, groups, setGroups],
+  );
+
   return {
     refreshTenantSettings,
     updateTenantSettings,
     createTenantInvite,
+    listCurrentTenantInvites,
+    resendCurrentTenantInvite,
     refreshDomains,
     createDomain,
+    updateDomain,
+    deleteDomain,
     assignDomainMember,
+    updateDomainMemberRole,
+    removeDomainMember,
     refreshGroups,
     createGroup,
+    updateGroup,
+    deleteGroup,
     assignGroupMember,
+    updateGroupMemberRole,
+    removeGroupMember,
   };
 }

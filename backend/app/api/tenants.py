@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.org_hierarchy import org_hierarchy_router
 from app.core.config import Settings, get_settings
 from app.core.database import get_platform_db_session, get_tenant_db_session
 from app.core.errors import ErrorEnvelope
@@ -13,7 +14,10 @@ from app.core.rate_limit import rate_limit_tenant
 from app.core.security import Principal, Role, require_role
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.iam_repository import IamRepository
+from app.repositories.platform_repository import PlatformRepository
 from app.repositories.tenant_repository import TenantRepository
+from app.schemas.auth import UserSummary
+from app.schemas.platform import TenantReactivateRequest
 from app.schemas.tenant import (
     DomainCreateRequest,
     DomainListResponse,
@@ -24,16 +28,22 @@ from app.schemas.tenant import (
     GroupMemberAssignRequest,
     GroupResponse,
     TenantCreateRequest,
+    TenantDeleteRequest,
+    TenantDeleteResponse,
+    TenantFirstAdminCreateRequest,
     TenantInviteCreateRequest,
+    TenantInviteListResponse,
     TenantInviteResponse,
     TenantListResponse,
     TenantOnboardResponse,
     TenantResponse,
     TenantSettingsPayload,
+    TenantUpdateRequest,
 )
 from app.services.tenant_service import TenantService
 
 tenants_v1_router = APIRouter(tags=["tenants"])
+tenants_v1_router.include_router(org_hierarchy_router)
 
 
 def get_tenant_service(
@@ -57,6 +67,7 @@ def get_platform_tenant_service(
         iam_repo=IamRepository(session),
         audit_repo=AuditRepository(session),
         settings=settings,
+        platform_repo=PlatformRepository(session),
     )
 
 
@@ -105,6 +116,143 @@ async def onboard_tenant(
     return result
 
 
+@tenants_v1_router.patch(
+    "/tenants/{tenant_id}",
+    response_model=TenantResponse,
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
+    summary="Update a tenant's name, slug, or status (platform_admin only)",
+)
+async def update_tenant(
+    tenant_id: UUID,
+    payload: TenantUpdateRequest,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN)),
+    session: AsyncSession = Depends(get_platform_db_session),
+    service: TenantService = Depends(get_platform_tenant_service),
+) -> TenantResponse:
+    client_ip = request.client.host if request.client else None
+    result = await service.update_tenant(
+        tenant_id=tenant_id,
+        payload=payload,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@tenants_v1_router.delete(
+    "/tenants/{tenant_id}",
+    response_model=TenantDeleteResponse,
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+    },
+    summary="Soft-delete a tenant with a 30-day grace period after verifying a recent export exists (platform_admin only)",
+)
+async def delete_tenant(
+    tenant_id: UUID,
+    payload: TenantDeleteRequest,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN)),
+    session: AsyncSession = Depends(get_platform_db_session),
+    service: TenantService = Depends(get_platform_tenant_service),
+) -> TenantDeleteResponse:
+    client_ip = request.client.host if request.client else None
+    result = await service.soft_delete_tenant(
+        tenant_id=tenant_id,
+        reason=payload.reason,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@tenants_v1_router.post(
+    "/tenants/{tenant_id}/restore",
+    response_model=TenantResponse,
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+    },
+    summary="Restore a pending_delete tenant within the 30-day grace period (platform_admin only)",
+)
+async def restore_tenant(
+    tenant_id: UUID,
+    request: Request,
+    payload: TenantReactivateRequest | None = None,
+    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN)),
+    session: AsyncSession = Depends(get_platform_db_session),
+    service: TenantService = Depends(get_platform_tenant_service),
+) -> TenantResponse:
+    client_ip = request.client.host if request.client else None
+    result = await service.restore_tenant(
+        tenant_id=tenant_id,
+        reason=payload.reason if payload is not None else None,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@tenants_v1_router.post(
+    "/tenants/{tenant_id}/first-admin",
+    response_model=UserSummary,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
+    summary="Create the initial active tenant_admin for a tenant that has none (platform_admin only)",
+)
+async def create_first_tenant_admin(
+    tenant_id: UUID,
+    payload: TenantFirstAdminCreateRequest,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN)),
+    session: AsyncSession = Depends(get_platform_db_session),
+    service: TenantService = Depends(get_platform_tenant_service),
+) -> UserSummary:
+    client_ip = request.client.host if request.client else None
+    result = await service.create_first_admin(
+        tenant_id=tenant_id,
+        payload=payload,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@tenants_v1_router.get(
+    "/tenants/{tenant_id}/invites",
+    response_model=TenantInviteListResponse,
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    summary="List invitations for a tenant (platform_admin only)",
+)
+async def list_tenant_invites_platform(
+    tenant_id: UUID,
+    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN)),
+    service: TenantService = Depends(get_platform_tenant_service),
+) -> TenantInviteListResponse:
+    return await service.list_invites(tenant_id=tenant_id, principal=principal)
+
+
 @tenants_v1_router.post(
     "/tenants/{tenant_id}/invites",
     response_model=TenantInviteResponse,
@@ -129,6 +277,36 @@ async def create_tenant_invite_platform(
     result = await service.create_invite(
         tenant_id=tenant_id,
         payload=payload,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@tenants_v1_router.post(
+    "/tenants/{tenant_id}/invites/{invite_id}/resend",
+    response_model=TenantInviteResponse,
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+    },
+    summary="Rotate token and extend expiry on a pending tenant invitation (platform_admin only)",
+)
+async def resend_tenant_invite_platform(
+    tenant_id: UUID,
+    invite_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN)),
+    session: AsyncSession = Depends(get_platform_db_session),
+    service: TenantService = Depends(get_platform_tenant_service),
+) -> TenantInviteResponse:
+    client_ip = request.client.host if request.client else None
+    result = await service.resend_invite(
+        tenant_id=tenant_id,
+        invite_id=invite_id,
         principal=principal,
         ip_address=client_ip,
     )
@@ -184,6 +362,20 @@ async def update_current_tenant_settings(
     return result
 
 
+@tenants_v1_router.get(
+    "/tenants/current/invites",
+    response_model=TenantInviteListResponse,
+    dependencies=[Depends(rate_limit_tenant("tenant_invites_read"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
+    summary="List invitations in the caller's tenant (tenant_admin or acting platform_admin)",
+)
+async def list_current_tenant_invites(
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    service: TenantService = Depends(get_tenant_service),
+) -> TenantInviteListResponse:
+    return await service.list_invites(tenant_id=principal.tenant_id, principal=principal)
+
+
 @tenants_v1_router.post(
     "/tenants/current/invites",
     response_model=TenantInviteResponse,
@@ -207,6 +399,36 @@ async def create_current_tenant_invite(
     result = await service.create_invite(
         tenant_id=principal.tenant_id,
         payload=payload,
+        principal=principal,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return result
+
+
+@tenants_v1_router.post(
+    "/tenants/current/invites/{invite_id}/resend",
+    response_model=TenantInviteResponse,
+    dependencies=[Depends(rate_limit_tenant("tenant_invites"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+    },
+    summary="Rotate token and extend expiry on a pending invite in the caller's tenant",
+)
+async def resend_current_tenant_invite(
+    invite_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: TenantService = Depends(get_tenant_service),
+) -> TenantInviteResponse:
+    client_ip = request.client.host if request.client else None
+    result = await service.resend_invite(
+        tenant_id=principal.tenant_id,
+        invite_id=invite_id,
         principal=principal,
         ip_address=client_ip,
     )

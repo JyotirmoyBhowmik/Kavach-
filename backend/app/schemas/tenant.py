@@ -61,9 +61,53 @@ class TenantResponse(BaseModel):
     name: str
     slug: str
     is_active: bool
+    status: str = "active"
+    suspended_at: datetime | None = None
+    suspended_reason: str | None = None
+    deleted_at: datetime | None = None
+    purge_after: datetime | None = None
     settings: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
+
+
+class TenantUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    slug: str | None = Field(default=None, pattern=_SLUG_PATTERN)
+    status: str | None = Field(default=None, pattern=r"^(active|suspended)$")
+    reason: str | None = Field(default=None, min_length=3, max_length=400)
+
+
+class TenantDeleteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=3, max_length=400)
+
+
+class TenantDeleteResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    status: str = "pending_delete"
+    deleted_at: datetime
+    purge_after: datetime
+    grace_period_days: int = 30
+
+
+class TenantFirstAdminCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    full_name: str = Field(min_length=2, max_length=160)
+    password: str = Field(min_length=12, max_length=128)
+    must_change_password: bool = True
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        return _validate_strong_password(value)
 
 
 class TenantListResponse(BaseModel):
@@ -95,6 +139,13 @@ class TenantInviteResponse(BaseModel):
     created_at: datetime
 
 
+class TenantInviteListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[TenantInviteResponse]
+    total: int
+
+
 class TenantOnboardResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -123,6 +174,23 @@ class DomainCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     slug: str = Field(pattern=_SLUG_PATTERN)
     description: str | None = Field(default=None, max_length=400)
+
+
+class DomainUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    slug: str | None = Field(default=None, pattern=_SLUG_PATTERN)
+    description: str | None = Field(default=None, max_length=400)
+
+
+class DomainDeleteResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    deleted: bool = True
+    deleted_at: datetime
+    reassigned_to_domain_id: UUID | None = None
 
 
 class MembershipRoleEntry(BaseModel):
@@ -159,6 +227,12 @@ class DomainMemberAssignRequest(BaseModel):
     role: Role = Role.ANALYST
 
 
+class DomainMemberRoleUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Role
+
+
 class GroupCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -166,6 +240,24 @@ class GroupCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     slug: str = Field(pattern=_SLUG_PATTERN)
     description: str | None = Field(default=None, max_length=400)
+
+
+class GroupUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    domain_id: UUID | None = None
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    slug: str | None = Field(default=None, pattern=_SLUG_PATTERN)
+    description: str | None = Field(default=None, max_length=400)
+
+
+class GroupDeleteResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    deleted: bool = True
+    deleted_at: datetime
+    reassigned_to_group_id: UUID | None = None
 
 
 class GroupResponse(BaseModel):
@@ -194,3 +286,9 @@ class GroupMemberAssignRequest(BaseModel):
 
     user_id: UUID
     role: Role = Role.REMEDIATOR
+
+
+class GroupMemberRoleUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Role

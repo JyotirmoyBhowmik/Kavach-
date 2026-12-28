@@ -29,6 +29,7 @@ export function IntegrationsSection() {
     upsertTicketingIntegration,
     deleteTicketingIntegration,
     createApiKey,
+    updateApiKey,
     revokeApiKey,
     createOutboundWebhook,
     updateOutboundWebhook,
@@ -225,6 +226,7 @@ export function IntegrationsSection() {
           onError={setErrorMessage}
           onCopy={copyText}
           onCreateKey={createApiKey}
+          onUpdateKey={updateApiKey}
           onRevokeKey={revokeApiKey}
         />
       )}

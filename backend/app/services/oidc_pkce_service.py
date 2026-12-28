@@ -18,6 +18,7 @@ from app.core.crypto import (
 )
 from app.core.errors import (
     AuthenticationError,
+    AuthorizationError,
     ErrorCode,
     NotFoundError,
     OidcNotConfiguredError,
@@ -210,8 +211,14 @@ class OidcPkceService:
         redirect_uri = self._validate_redirect_uri(payload.redirect_uri)
 
         tenant = await self._auth_repo.get_tenant_by_slug(payload.tenant_slug)
-        if tenant is None or not tenant.is_active:
+        if tenant is None:
             raise NotFoundError("Tenant not found.")
+        if (
+            getattr(tenant, "status", "active") in ("suspended", "pending_delete")
+            or getattr(tenant, "deleted_at", None) is not None
+            or not tenant.is_active
+        ):
+            raise AuthorizationError("Tenant organization is suspended.")
 
         nonce = secrets.token_urlsafe(24)
         state, expires_in = create_oidc_pkce_state_token(
@@ -325,6 +332,10 @@ class OidcPkceService:
                 candidate.auth_provider = "oidc"
                 candidate.external_subject = external_subject
                 user = await self._auth_repo.save_user(candidate)
+
+        tenant = await self._auth_repo.get_tenant_by_id(tenant_id)
+        if tenant is None or getattr(tenant, "status", "active") == "suspended" or not tenant.is_active:
+            raise AuthorizationError("Tenant organization is suspended.")
 
         if user is None or not user.is_active:
             await self._audit_repo.create_event(

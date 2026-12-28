@@ -1,6 +1,15 @@
-import type { AuditLogEntry, DemoAccountSeed, TeamRecord, UserSummary } from '../../types/api';
+import type {
+  AuditLogEntry,
+  DemoAccountSeed,
+  PlatformAlertEntry,
+  PlatformAuditLogEntry,
+  PlatformTenantCounts,
+  TeamRecord,
+  UserSummary,
+} from '../../types/api';
 
 export const DEMO_ORG_ID = '11111111-1111-4111-8111-111111111111';
+export const DEMO_TENANT_BETA_ID = '11111111-1111-4111-8111-111111111122';
 export const DEMO_TEAM_PLATFORM_ID = '22222222-2222-4222-8222-222222222201';
 export const DEMO_TEAM_PAYMENTS_ID = '22222222-2222-4222-8222-222222222202';
 export const DEMO_TEAM_CLOUD_ID = '22222222-2222-4222-8222-222222222203';
@@ -48,6 +57,19 @@ export const DEMO_TEAMS: TeamRecord[] = [
 ];
 
 export const DEMO_USERS: UserSummary[] = [
+  {
+    id: 'u-platform-admin',
+    organization_id: DEMO_ORG_ID,
+    email: 'platform.admin@example.local',
+    full_name: 'Jyotirmoy Platform',
+    role: 'admin',
+    is_platform_admin: true,
+    team_ids: [],
+    mfa_enabled: true,
+    is_active: true,
+    auth_provider: 'local',
+    last_login_at: '2026-12-13T08:30:00Z',
+  },
   {
     id: 'u-admin',
     organization_id: DEMO_ORG_ID,
@@ -123,6 +145,13 @@ export const DEMO_USERS: UserSummary[] = [
 ];
 
 export const DEMO_ACCOUNTS: readonly DemoAccountSeed[] = [
+  {
+    email: 'platform.admin@example.local',
+    fullName: 'Jyotirmoy Platform',
+    role: 'admin',
+    mfaEnabled: true,
+    teamNames: ['Platform Console (Act-As)'],
+  },
   {
     email: 'admin@example.local',
     fullName: 'Ananya Rao',
@@ -206,5 +235,96 @@ export const DEMO_AUDIT_LOGS: AuditLogEntry[] = [
     outcome: 'denied',
     details: { reason: 'cross_team_idor', caller_role: 'remediator' },
     created_at: '2026-12-13T07:15:00Z',
+  },
+];
+
+export const DEMO_PLATFORM_TENANTS: PlatformTenantCounts[] = [
+  {
+    id: DEMO_ORG_ID,
+    name: 'Northstar FinTech',
+    slug: 'northstar-fintech',
+    is_active: true,
+    status: 'active',
+    suspended_at: null,
+    suspended_reason: null,
+    user_count: 6,
+    asset_count: 4,
+    agent_count: 2,
+    open_finding_count: 7,
+    created_at: '2026-10-01T10:00:00Z',
+    updated_at: '2026-12-13T08:00:00Z',
+  },
+  {
+    id: DEMO_TENANT_BETA_ID,
+    name: 'Helios Cloud Payments',
+    slug: 'helios-payments',
+    is_active: true,
+    status: 'active',
+    suspended_at: null,
+    suspended_reason: null,
+    user_count: 14,
+    asset_count: 38,
+    agent_count: 29,
+    open_finding_count: 19,
+    created_at: '2026-11-04T14:20:00Z',
+    updated_at: '2026-12-12T18:45:00Z',
+  },
+];
+
+export const DEMO_PLATFORM_ALERTS: PlatformAlertEntry[] = [
+  {
+    id: 'palert-001',
+    alert_type: 'platform.act_as.started',
+    severity: 'medium',
+    title: 'Acting session started on Helios Cloud Payments (read-only)',
+    detail: 'platform.admin@example.local verified TOTP MFA and inspected open KEV findings.',
+    actor_user_id: 'u-platform-admin',
+    actor_email: 'platform.admin@example.local',
+    target_tenant_id: DEMO_TENANT_BETA_ID,
+    acting_session_id: 'act-init-001',
+    acknowledged_at: null,
+    acknowledged_by_user_id: null,
+    created_at: '2026-12-13T06:40:00Z',
+  },
+];
+
+export const DEMO_PLATFORM_AUDIT_LOGS: PlatformAuditLogEntry[] = [
+  {
+    id: 'paud-001',
+    actor_user_id: 'u-platform-admin',
+    actor_email: 'platform.admin@example.local',
+    target_tenant_id: DEMO_TENANT_BETA_ID,
+    acting_session_id: 'act-init-001',
+    action: 'platform.act_as.ended',
+    target_type: 'acting_session',
+    target_id: 'act-init-001',
+    reason: 'Verify agent enrollment diagnostics for ticket KAV-412',
+    read_only: true,
+    http_method: 'POST',
+    http_path: '/api/v1/platform/act-as/exit',
+    request_id: 'req-plat-002',
+    ip_address: '10.24.1.5',
+    outcome: 'success',
+    details: {},
+    created_at: '2026-12-13T06:52:00Z',
+  },
+  {
+    id: 'paud-002',
+    actor_user_id: 'u-platform-admin',
+    actor_email: 'platform.admin@example.local',
+    target_tenant_id: DEMO_TENANT_BETA_ID,
+    acting_session_id: 'act-init-001',
+    action: 'platform.act_as.started',
+    target_type: 'acting_session',
+    target_id: 'act-init-001',
+    reason: 'Verify agent enrollment diagnostics for ticket KAV-412',
+    read_only: true,
+    http_method: 'POST',
+    http_path: '/api/v1/platform/act-as',
+    request_id: 'req-plat-001',
+    ip_address: '10.24.1.5',
+    outcome: 'success',
+    details: { target_tenant_slug: 'helios-payments' },
+    created_at: '2026-12-13T06:40:00Z',
   },
 ];

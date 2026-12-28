@@ -2,6 +2,7 @@ import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 
 import type { KavachApiClient } from '../api/client';
 import { normalizeUserSummary } from '../lib/authDomain';
 import type {
+  ActingSessionState,
   AuditLogEntry,
   AuthSessionResponse,
   LoginResponse,
@@ -23,6 +24,7 @@ export interface CoreAuthHookArgs {
   setTenant: Dispatch<SetStateAction<SessionTenantSummary | null>>;
   setAccessToken: Dispatch<SetStateAction<string | null>>;
   setPendingMfa: Dispatch<SetStateAction<PendingMfaChallenge | null>>;
+  setActingSession: Dispatch<SetStateAction<ActingSessionState | null>>;
   setUsers: Dispatch<SetStateAction<UserSummary[]>>;
   setFailedAttempts: Dispatch<SetStateAction<Record<string, number>>>;
   setUsedRecoveryCodes: Dispatch<SetStateAction<string[]>>;
@@ -42,6 +44,7 @@ export function useCoreAuthActions(args: CoreAuthHookArgs) {
     setTenant,
     setAccessToken,
     setPendingMfa,
+    setActingSession,
     setUsers,
     setFailedAttempts,
     setUsedRecoveryCodes,
@@ -300,11 +303,22 @@ export function useCoreAuthActions(args: CoreAuthHookArgs) {
         details: {},
       });
     }
+    apiClient.clearActingContext();
+    setActingSession(null);
     setAccessToken(null);
     setUser(null);
     setTenant(null);
     setPendingMfa(null);
-  }, [apiClient, appendAudit, setAccessToken, setPendingMfa, setTenant, setUser, user]);
+  }, [
+    apiClient,
+    appendAudit,
+    setAccessToken,
+    setActingSession,
+    setPendingMfa,
+    setTenant,
+    setUser,
+    user,
+  ]);
 
   const refreshAccessToken = useCallback(async () => {
     if (import.meta.env.VITE_DEMO_MODE !== 'true') {

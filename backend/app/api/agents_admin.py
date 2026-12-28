@@ -41,6 +41,7 @@ from app.schemas.agent_operations import (
     AgentScanNowRequest,
     AgentScanNowResponse,
 )
+from app.api.agents_lifecycle import agents_lifecycle_router
 from app.services.agent_admin_service import AgentAdminService
 from app.services.agent_operations_service import AgentOperationsService
 from app.services.agent_release_service import AgentReleaseService
@@ -352,6 +353,9 @@ async def halt_agent_release(
     )
     await session.commit()
     return result
+
+
+agents_admin_v1_router.include_router(agents_lifecycle_router)
 
 
 @agents_admin_v1_router.get(

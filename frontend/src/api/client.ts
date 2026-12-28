@@ -5,6 +5,8 @@ import { getConfiguredApiBaseUrl, normalizeApiBaseUrl, resolveApiUrl } from '../
 export { getConfiguredApiBaseUrl, normalizeApiBaseUrl, resolveApiUrl };
 
 export const API_VERSION_HEADER = 'X-API-Version';
+export const ACTING_TOKEN_HEADER = 'X-Kavach-Acting-Token';
+export const ACTING_TENANT_HEADER = 'X-Kavach-Acting-Tenant';
 
 const NON_REFRESHABLE_AUTH_PATHS: readonly string[] = [
   '/api/v1/auth/login',
@@ -108,6 +110,25 @@ export function isNonRefreshableAuthPath(path: string): boolean {
   return NON_REFRESHABLE_AUTH_PATHS.includes(normalized);
 }
 
+export function shouldAttachActingHeaders(path: string): boolean {
+  const clean = (path.split('?')[0] ?? path).replace(/\/+$/, '');
+  const normalized = clean.startsWith('/api/v1')
+    ? clean
+    : `/api/v1${clean.startsWith('/') ? clean : `/${clean}`}`;
+  if (NON_REFRESHABLE_AUTH_PATHS.includes(normalized) || normalized === '/api/v1/auth/logout') {
+    return false;
+  }
+  // Keep Platform Console management accessible even if a local acting session just expired,
+  // while still forwarding acting headers to /api/v1/platform/act-as/exit.
+  if (
+    normalized.startsWith('/api/v1/platform/') &&
+    !normalized.startsWith('/api/v1/platform/act-as/exit')
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function readCsrfToken(): string | null {
   if (typeof document === 'undefined' || typeof document.cookie !== 'string') {
     return null;
@@ -132,19 +153,36 @@ function isProblemDetails(value: unknown): value is ProblemDetails {
   );
 }
 
+export interface ActingClientContext {
+  actingToken: string;
+  targetTenantId: string;
+}
+
 export function createKavachApiClient(options: KavachApiClientOptions) {
   const normalizedBase = normalizeApiBaseUrl(options.baseUrl);
   const fetchFn: typeof fetch = options.fetchImpl ?? ((input, init) => fetch(input, init));
 
   let memoryAccessToken: string | null = null;
+  let memoryActingContext: ActingClientContext | null = null;
   let inFlightRefresh: Promise<TokenResultPayload> | null = null;
 
   const getAccessToken = (): string | null => memoryAccessToken;
   const setAccessToken = (token: string | null): void => {
     memoryAccessToken = token && token.trim() ? token : null;
   };
+  const getActingContext = (): ActingClientContext | null => memoryActingContext;
+  const setActingContext = (ctx: ActingClientContext | null): void => {
+    memoryActingContext =
+      ctx && ctx.actingToken.trim() && ctx.targetTenantId.trim()
+        ? { actingToken: ctx.actingToken, targetTenantId: ctx.targetTenantId }
+        : null;
+  };
+  const clearActingContext = (): void => {
+    memoryActingContext = null;
+  };
   const clearSession = (): void => {
     memoryAccessToken = null;
+    memoryActingContext = null;
   };
 
   const underlyingClient = createClient<paths>({
@@ -237,6 +275,14 @@ export function createKavachApiClient(options: KavachApiClientOptions) {
     const token = tokenOverride !== undefined ? tokenOverride : memoryAccessToken;
     if (token && !headers.Authorization) {
       headers.Authorization = `Bearer ${token}`;
+    }
+    if (memoryActingContext && shouldAttachActingHeaders(path)) {
+      if (!headers[ACTING_TOKEN_HEADER]) {
+        headers[ACTING_TOKEN_HEADER] = memoryActingContext.actingToken;
+      }
+      if (!headers[ACTING_TENANT_HEADER]) {
+        headers[ACTING_TENANT_HEADER] = memoryActingContext.targetTenantId;
+      }
     }
 
     let body = reqOptions.body;
@@ -332,6 +378,14 @@ export function createKavachApiClient(options: KavachApiClientOptions) {
       if (memoryAccessToken && !req.headers.has('Authorization')) {
         req.headers.set('Authorization', `Bearer ${memoryAccessToken}`);
       }
+      if (memoryActingContext && shouldAttachActingHeaders(resolvedPath)) {
+        if (!req.headers.has(ACTING_TOKEN_HEADER)) {
+          req.headers.set(ACTING_TOKEN_HEADER, memoryActingContext.actingToken);
+        }
+        if (!req.headers.has(ACTING_TENANT_HEADER)) {
+          req.headers.set(ACTING_TENANT_HEADER, memoryActingContext.targetTenantId);
+        }
+      }
       if (isAuth && req.method !== 'GET') {
         req.headers.set('X-Requested-With', 'XMLHttpRequest');
         const csrf = readCsrfToken();
@@ -369,6 +423,9 @@ export function createKavachApiClient(options: KavachApiClientOptions) {
     baseUrl: normalizedBase,
     getAccessToken,
     setAccessToken,
+    getActingContext,
+    setActingContext,
+    clearActingContext,
     clearSession,
     request,
     requestJson,

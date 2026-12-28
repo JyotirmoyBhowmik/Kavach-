@@ -14,6 +14,7 @@ import type {
   ConnectorDescriptor,
   ConnectorFormValues,
   ConnectorRecord,
+  ConnectorRotateCredentialsInput,
   ConnectorTestResult,
   MappingTemplateExportPayload,
   MappingTemplateRecord,
@@ -32,6 +33,10 @@ interface ConnectorWorkspaceActionsArgs {
   loadConnectorRuns: (connectorId: string) => Promise<SyncRunRecord[]>;
   createConnector: (values: ConnectorFormValues) => Promise<ConnectorRecord>;
   updateConnector: (id: string, values: ConnectorFormValues) => Promise<ConnectorRecord>;
+  rotateConnectorCredentials: (
+    id: string,
+    payload: ConnectorRotateCredentialsInput,
+  ) => Promise<ConnectorRecord>;
   testConnector: (id: string) => Promise<ConnectorTestResult>;
   toggleConnectorStatus: (id: string, disable: boolean) => Promise<ConnectorRecord>;
   triggerConnectorSync: (
@@ -54,6 +59,7 @@ export function useConnectorWorkspaceActions({
   loadConnectorRuns,
   createConnector,
   updateConnector,
+  rotateConnectorCredentials,
   testConnector,
   toggleConnectorStatus,
   triggerConnectorSync,
@@ -72,6 +78,7 @@ export function useConnectorWorkspaceActions({
   const [formErrors, setFormErrors] = useState<ConnectorFormErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [busyConnectorId, setBusyConnectorId] = useState<string | null>(null);
+  const [rotateTarget, setRotateTarget] = useState<ConnectorRecord | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(
     null,
   );
@@ -230,6 +237,23 @@ export function useConnectorWorkspaceActions({
     }
   };
 
+  const handleRotateCredentials = async (
+    connectorId: string,
+    payload: ConnectorRotateCredentialsInput,
+  ) => {
+    setBusyConnectorId(connectorId);
+    setFeedback(null);
+    try {
+      const updated = await rotateConnectorCredentials(connectorId, payload);
+      setFeedback({
+        kind: 'success',
+        message: `Rotated encrypted credentials for "${updated.name}" (key:${updated.credentials_key_id}).`,
+      });
+    } finally {
+      setBusyConnectorId(null);
+    }
+  };
+
   const handleToggleStatus = async (connector: ConnectorRecord) => {
     setBusyConnectorId(connector.id);
     setFeedback(null);
@@ -304,6 +328,8 @@ export function useConnectorWorkspaceActions({
     setFormErrors,
     submitting,
     busyConnectorId,
+    rotateTarget,
+    setRotateTarget,
     feedback,
     setFeedback,
     loadWorkspace,
@@ -315,6 +341,7 @@ export function useConnectorWorkspaceActions({
     handleTemplateCardImport,
     handleTemplateCardDelete,
     handleTestConnector,
+    handleRotateCredentials,
     handleToggleStatus,
     handleRunNow,
     handleAcknowledgeAlert,

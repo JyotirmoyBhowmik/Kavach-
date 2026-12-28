@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, KeyRound, RefreshCw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Download, KeyRound, RefreshCw, ShieldAlert } from 'lucide-react';
 import {
   getAgentOperationsCoverageApi,
   listAgentSchedulesApi,
@@ -7,16 +7,22 @@ import {
   updateAgentScheduleApi,
 } from '../api/agentOperationsApi';
 import {
+  bulkAgentActionApi,
   createEnrollmentTokenApi,
+  decommissionAgentApi,
   listAgentOfflineAlertsApi,
   listAgentsApi,
   listEnrollmentTokensApi,
   revokeAgentApi,
   revokeEnrollmentTokenApi,
+  updateAgentApi,
 } from '../api/agentsApi';
-import { getConfiguredApiBaseUrl } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { formatAgentLastSeen, summarizeAgentCounts } from '../lib/agentDomain';
+import {
+  formatAgentLastSeen,
+  resolveAgentApiOrigin,
+  summarizeAgentCounts,
+} from '../lib/agentDomain';
 import {
   computeAgentOperationsCoverageClient,
   DEFAULT_GROUP_SCHEDULE_UPDATE,
@@ -30,20 +36,25 @@ import type {
   BulkOfflineAlertItem,
 } from '../types/agentOperations';
 import type {
+  AgentBulkActionType,
   AgentOfflineAlert,
   AgentStatus,
   AgentSummary,
+  AgentUpdateInput,
   EnrollmentToken,
   EnrollmentTokenCreateRequest,
   EnrollmentTokenCreateResponse,
 } from '../types/api';
 import { AgentCoveragePanel } from './AgentCoveragePanel';
+import { AgentDownloadPanel } from './AgentDownloadPanel';
 import { AgentFleetTable } from './AgentFleetTable';
+import { BulkMoveGroupModal, ManageAgentModal } from './AgentLifecycleModals';
 import { AgentSchedulesPanel } from './AgentSchedulesPanel';
 import { EnrollmentTokensTable, RevokeAgentDialog } from './AgentsSecondaryPanels';
+import { ConfirmActionModal } from './ConfirmActionModal';
 import { EnrollmentTokenModal } from './EnrollmentTokenModal';
 
-type SectionView = 'fleet' | 'coverage' | 'schedules';
+type SectionView = 'fleet' | 'download' | 'coverage' | 'schedules';
 
 const STATUS_TABS: readonly { value: 'all' | AgentStatus; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -79,8 +90,17 @@ export function AgentsSection() {
   const [statusFilter, setStatusFilter] = useState<'all' | AgentStatus>('all');
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
   const [showTokenModal, setShowTokenModal] = useState(false);
+  const [inlineEnrollmentToken, setInlineEnrollmentToken] = useState<string>('');
   const [revokeTarget, setRevokeTarget] = useState<AgentSummary | null>(null);
+  const [decommissionTarget, setDecommissionTarget] = useState<AgentSummary | null>(null);
+  const [manageTarget, setManageTarget] = useState<AgentSummary | null>(null);
+  const [selectedAgentIds, setSelectedAgentIds] = useState<string[]>([]);
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkConfirmAction, setBulkConfirmAction] = useState<'decommission' | 'revoke' | null>(
+    null,
+  );
   const [isRevoking, setIsRevoking] = useState(false);
 
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
@@ -88,9 +108,7 @@ export function AgentsSection() {
     () => new Map(teams.map((t) => [t.id, t.name])),
     [teams],
   );
-  const serverOrigin =
-    getConfiguredApiBaseUrl() ||
-    (typeof window !== 'undefined' && window.location.origin ? window.location.origin : '');
+  const serverOrigin = resolveAgentApiOrigin();
 
   const refreshTeamsRef = useRef(refreshTeams);
   refreshTeamsRef.current = refreshTeams;
@@ -211,6 +229,89 @@ export function AgentsSection() {
     }
   };
 
+  const handleUpdateAgent = async (agentId: string, payload: AgentUpdateInput) => {
+    setErrorMessage(null);
+    setNoticeMessage(null);
+    if (isDemoMode) {
+      setAgents((prev) =>
+        prev.map((a) =>
+          a.id === agentId
+            ? {
+                ...a,
+                ...(payload.hostname ? { hostname: payload.hostname } : {}),
+                ...(payload.owner_group_id ? { owner_group_id: payload.owner_group_id } : {}),
+              }
+            : a,
+        ),
+      );
+      setNoticeMessage('Updated agent settings.');
+      return;
+    }
+    const updated = await updateAgentApi(apiClient, agentId, payload);
+    setAgents((prev) => prev.map((a) => (a.id === agentId ? updated : a)));
+    setNoticeMessage(`Updated agent "${updated.hostname}".`);
+  };
+
+  const handleDecommissionAgent = async (agent: AgentSummary, reason?: string) => {
+    setErrorMessage(null);
+    setNoticeMessage(null);
+    if (isDemoMode) {
+      setAgents((prev) =>
+        prev.map((a) => (a.id === agent.id ? { ...a, status: 'decommissioned' } : a)),
+      );
+      setDecommissionTarget(null);
+      setNoticeMessage(`Decommissioned "${agent.hostname}".`);
+      return;
+    }
+    const updated = await decommissionAgentApi(apiClient, agent.id, reason);
+    setAgents((prev) => prev.map((a) => (a.id === agent.id ? updated : a)));
+    setAlerts((prev) => prev.filter((al) => al.agent_id !== agent.id));
+    setDecommissionTarget(null);
+    setNoticeMessage(`Decommissioned "${updated.hostname}". Check-ins are now blocked.`);
+  };
+
+  const handleBulkAction = async (
+    action: AgentBulkActionType,
+    opts?: { owner_group_id?: string; reason?: string },
+  ) => {
+    if (selectedAgentIds.length === 0) return;
+    setErrorMessage(null);
+    setNoticeMessage(null);
+    if (isDemoMode) {
+      setAgents((prev) =>
+        prev.map((a) => {
+          if (!selectedAgentIds.includes(a.id)) return a;
+          if (action === 'move_group' && opts?.owner_group_id) {
+            return { ...a, owner_group_id: opts.owner_group_id };
+          }
+          if (action === 'decommission') return { ...a, status: 'decommissioned' };
+          if (action === 'revoke') return { ...a, status: 'revoked' };
+          return a;
+        }),
+      );
+      setNoticeMessage(`Applied bulk action "${action}" to ${String(selectedAgentIds.length)} agent(s).`);
+      setSelectedAgentIds([]);
+      return;
+    }
+    const res = await bulkAgentActionApi(apiClient, {
+      agent_ids: selectedAgentIds,
+      action,
+      owner_group_id: opts?.owner_group_id,
+      reason: opts?.reason,
+    });
+    await loadData();
+    setSelectedAgentIds([]);
+    if (res.failed.length > 0) {
+      setErrorMessage(
+        `${String(res.succeeded_ids.length)} succeeded, ${String(res.failed.length)} failed (${res.failed[0]?.message ?? ''}).`,
+      );
+    } else {
+      setNoticeMessage(
+        `Bulk "${action}" complete: ${String(res.succeeded_ids.length)} succeeded, ${String(res.skipped_ids.length)} skipped.`,
+      );
+    }
+  };
+
   const handleScanNow = async (agent: AgentSummary) => {
     setErrorMessage(null);
     setScanNowBusyId(agent.id);
@@ -312,6 +413,16 @@ export function AgentsSection() {
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSectionView('download');
+            }}
+            className="inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            <span>Download Agent</span>
+          </button>
           {isAdmin && (
             <button
               type="button"
@@ -382,10 +493,20 @@ export function AgentsSection() {
         </div>
       )}
 
+      {noticeMessage && (
+        <div
+          role="status"
+          className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+        >
+          {noticeMessage}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3" role="tablist" aria-label="Agent operations views">
         {(
           [
             { id: 'fleet', label: 'Fleet' },
+            { id: 'download', label: 'Download Agent' },
             { id: 'coverage', label: 'Coverage' },
             { id: 'schedules', label: 'Schedules' },
           ] as const
@@ -455,6 +576,52 @@ export function AgentsSection() {
                 </button>
               ))}
             </div>
+
+            {selectedAgentIds.length > 0 && (isAdmin || canScanNow) && (
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs">
+                <span className="font-semibold text-slate-900">
+                  {selectedAgentIds.length} selected
+                </span>
+                {canScanNow && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleBulkAction('scan_now').catch((err: unknown) =>
+                        setErrorMessage(extractApiErrorMessage(err)),
+                      )
+                    }
+                    className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-800 hover:bg-slate-100"
+                  >
+                    Scan Now
+                  </button>
+                )}
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setBulkMoveOpen(true)}
+                      className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-800 hover:bg-slate-100"
+                    >
+                      Move Group
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBulkConfirmAction('decommission')}
+                      className="rounded border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-50"
+                    >
+                      Decommission
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBulkConfirmAction('revoke')}
+                      className="rounded border border-red-200 bg-white px-2.5 py-1 font-medium text-red-700 hover:bg-red-50"
+                    >
+                      Revoke
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
           <AgentFleetTable
@@ -464,11 +631,27 @@ export function AgentsSection() {
             teamMap={teamMap}
             isAdmin={isAdmin}
             canScanNow={canScanNow}
+            selectedIds={selectedAgentIds}
+            onToggleSelect={(agentId) => {
+              setSelectedAgentIds((prev) =>
+                prev.includes(agentId) ? prev.filter((id) => id !== agentId) : [...prev, agentId],
+              );
+            }}
+            onToggleSelectAllVisible={() => {
+              const selectable = filteredAgents
+                .filter((a) => a.status !== 'revoked')
+                .map((a) => a.id);
+              const allSel =
+                selectable.length > 0 && selectable.every((id) => selectedAgentIds.includes(id));
+              setSelectedAgentIds(allSel ? [] : selectable);
+            }}
             scanNowByAgent={scanNowByAgent}
             scanNowBusyId={scanNowBusyId}
             onScanNow={(agent) => {
               void handleScanNow(agent);
             }}
+            onManageAgent={setManageTarget}
+            onDecommissionTarget={setDecommissionTarget}
             onRevokeTarget={setRevokeTarget}
           />
 
@@ -499,11 +682,27 @@ export function AgentsSection() {
         />
       )}
 
+      {sectionView === 'download' && (
+        <AgentDownloadPanel
+          apiOrigin={serverOrigin}
+          isDemoMode={isDemoMode}
+          isAdmin={isAdmin}
+          enrollmentToken={inlineEnrollmentToken}
+          onEnrollmentTokenChange={setInlineEnrollmentToken}
+          onOpenCreateTokenModal={() => {
+            setShowTokenModal(true);
+          }}
+        />
+      )}
+
       {showTokenModal && (
         <EnrollmentTokenModal
           teams={teams}
           serverOrigin={serverOrigin}
           onCreateToken={handleCreateToken}
+          onTokenCreated={(tokenValue) => {
+            setInlineEnrollmentToken(tokenValue);
+          }}
           onClose={() => {
             setShowTokenModal(false);
           }}
@@ -519,6 +718,64 @@ export function AgentsSection() {
           }}
           onConfirm={() => {
             void handleConfirmRevokeAgent();
+          }}
+        />
+      )}
+
+      {manageTarget && (
+        <ManageAgentModal
+          agent={manageTarget}
+          teams={teams}
+          onClose={() => setManageTarget(null)}
+          onSave={handleUpdateAgent}
+        />
+      )}
+
+      {decommissionTarget && (
+        <ConfirmActionModal
+          title={`Decommission agent "${decommissionTarget.hostname}"?`}
+          description="Stops accepting future check-ins and allows the linked asset to be deleted, while preserving historical inventory and finding records."
+          confirmLabel="Decommission Agent"
+          variant="danger"
+          onCancel={() => setDecommissionTarget(null)}
+          onConfirm={async (reason) => {
+            await handleDecommissionAgent(decommissionTarget, reason);
+          }}
+        />
+      )}
+
+      {bulkMoveOpen && (
+        <BulkMoveGroupModal
+          selectedCount={selectedAgentIds.length}
+          teams={teams}
+          onClose={() => setBulkMoveOpen(false)}
+          onConfirm={async (ownerGroupId, reason) => {
+            await handleBulkAction('move_group', { owner_group_id: ownerGroupId, reason });
+          }}
+        />
+      )}
+
+      {bulkConfirmAction && (
+        <ConfirmActionModal
+          title={
+            bulkConfirmAction === 'decommission'
+              ? `Decommission ${String(selectedAgentIds.length)} selected agent(s)?`
+              : `Revoke credentials for ${String(selectedAgentIds.length)} selected agent(s)?`
+          }
+          description={
+            bulkConfirmAction === 'decommission'
+              ? 'Decommissioned agents stop accepting heartbeats/inventories while retaining telemetry history.'
+              : 'Revoked agents cannot authenticate with mTLS or re-enroll using prior credentials.'
+          }
+          confirmLabel={
+            bulkConfirmAction === 'decommission' ? 'Decommission Selected' : 'Revoke Selected'
+          }
+          variant="danger"
+          onCancel={() => setBulkConfirmAction(null)}
+          onConfirm={async (reason) => {
+            const act = bulkConfirmAction;
+            setBulkConfirmAction(null);
+            await handleBulkAction(act, { reason });
           }}
         />
       )}

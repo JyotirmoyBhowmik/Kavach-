@@ -1,6 +1,7 @@
 export type Role = 'admin' | 'analyst' | 'remediator' | 'auditor' | 'executive';
 
 export type AppRouteId =
+  | 'platform-console'
   | 'overview'
   | 'executive'
   | 'analyst-dashboard'

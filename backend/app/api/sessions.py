@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_tenant_db_session
+from app.core.database import get_self_db_session
 from app.core.errors import ErrorEnvelope
 from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import rate_limit_tenant
@@ -26,7 +26,7 @@ sessions_v1_router = APIRouter(prefix="/sessions", tags=["sessions"])
 
 
 def get_session_service(
-    session: AsyncSession = Depends(get_tenant_db_session),
+    session: AsyncSession = Depends(get_self_db_session),
 ) -> SessionService:
     return SessionService(
         session_repo=SessionRepository(session),
@@ -96,7 +96,7 @@ async def revoke_session(
     principal: Principal = Depends(
         require_role(*_SESSION_ROLES, required_scopes=("sessions:write",))
     ),
-    session: AsyncSession = Depends(get_tenant_db_session),
+    session: AsyncSession = Depends(get_self_db_session),
     service: SessionService = Depends(get_session_service),
 ) -> RevokeSessionResponse:
     client_ip = request.client.host if request.client else None
@@ -129,7 +129,7 @@ async def revoke_other_sessions(
     principal: Principal = Depends(
         require_role(*_SESSION_ROLES, required_scopes=("sessions:write",))
     ),
-    session: AsyncSession = Depends(get_tenant_db_session),
+    session: AsyncSession = Depends(get_self_db_session),
     service: SessionService = Depends(get_session_service),
 ) -> RevokeOtherSessionsResponse:
     client_ip = request.client.host if request.client else None

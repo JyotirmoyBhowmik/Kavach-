@@ -26,11 +26,39 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Top-level tenant boundary isolating Kavach domains, groups, users, assets, scans, and audit logs."""
 
     __tablename__ = "tenants"
+    __table_args__ = (
+        Index(
+            "ux_tenants_active_slug",
+            "slug",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index("ix_tenants_status_deleted", "status", "deleted_at"),
+    )
 
     name: Mapped[str] = mapped_column(String(160), nullable=False)
-    slug: Mapped[str] = mapped_column(String(80), nullable=False, unique=True, index=True)
+    slug: Mapped[str] = mapped_column(String(80), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    suspended_reason: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    suspended_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    purge_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+
+    @property
+    def is_suspended(self) -> bool:
+        return (
+            self.status in ("suspended", "pending_delete")
+            or self.deleted_at is not None
+            or not self.is_active
+        )
 
     domains: Mapped[list[Domain]] = relationship(
         back_populates="tenant", cascade="all, delete-orphan"
@@ -64,8 +92,15 @@ class Domain(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "domains"
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_domains_tenant_id"),
-        UniqueConstraint("tenant_id", "slug", name="uq_domains_tenant_slug"),
+        Index(
+            "ux_domains_tenant_active_slug",
+            "tenant_id",
+            "slug",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
         Index("ix_domains_tenant_id", "tenant_id"),
+        Index("ix_domains_tenant_deleted", "tenant_id", "deleted_at"),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -76,6 +111,7 @@ class Domain(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     slug: Mapped[str] = mapped_column(String(80), nullable=False)
     description: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     tenant: Mapped[Tenant] = relationship(back_populates="domains")
     groups: Mapped[list[Group]] = relationship(
@@ -103,7 +139,13 @@ class Group(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "groups"
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_groups_tenant_id"),
-        UniqueConstraint("tenant_id", "slug", name="uq_groups_tenant_slug"),
+        Index(
+            "ux_groups_tenant_active_slug",
+            "tenant_id",
+            "slug",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
         ForeignKeyConstraint(
             ["tenant_id", "domain_id"],
             ["domains.tenant_id", "domains.id"],
@@ -112,6 +154,7 @@ class Group(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ),
         Index("ix_groups_tenant_id", "tenant_id"),
         Index("ix_groups_tenant_domain", "tenant_id", "domain_id"),
+        Index("ix_groups_tenant_deleted", "tenant_id", "deleted_at"),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -123,6 +166,7 @@ class Group(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     slug: Mapped[str] = mapped_column(String(80), nullable=False)
     description: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     tenant: Mapped[Tenant] = relationship(
         back_populates="groups",

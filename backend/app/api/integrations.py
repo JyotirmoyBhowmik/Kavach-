@@ -20,6 +20,7 @@ from app.schemas.integration import (
     ApiKeyCreateRequest,
     ApiKeyListResponse,
     ApiKeyResponse,
+    ApiKeyUpdateRequest,
     FindingTicketCreateRequest,
     FindingTicketListResponse,
     FindingTicketResponse,
@@ -137,6 +138,44 @@ async def upsert_ticketing_integration(
         await session.commit()
         response.headers["Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"
+        return result
+    except Exception:
+        await session.commit()
+        raise
+
+
+@integrations_v1_router.patch(
+    "/api-keys/{key_id}",
+    response_model=ApiKeyResponse,
+    dependencies=[Depends(rate_limit_tenant("integrations_write"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
+    summary="Update automation API key name, role, description, or scopes",
+)
+async def update_api_key(
+    key_id: UUID,
+    payload: ApiKeyUpdateRequest,
+    request: Request,
+    principal: Principal = Depends(
+        require_role(Role.TENANT_ADMIN, required_scopes=("integrations:write",))
+    ),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    service: ApiKeyService = Depends(get_api_key_service),
+) -> ApiKeyResponse:
+    client_ip = request.client.host if request.client else None
+    try:
+        result = await service.update_api_key(
+            key_id=key_id,
+            payload=payload,
+            principal=principal,
+            ip_address=client_ip,
+        )
+        await session.commit()
         return result
     except Exception:
         await session.commit()

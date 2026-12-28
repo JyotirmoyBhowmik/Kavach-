@@ -12,7 +12,10 @@ import type {
   ApiKeyCreateInput,
   ApiKeyRecord,
   ApiKeyRole,
+  ApiKeyUpdateInput,
 } from '../types/api';
+import { ApiKeyEditModal } from './ApiKeyEditModal';
+import { ConfirmActionModal } from './ConfirmActionModal';
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return '—';
@@ -36,6 +39,7 @@ interface ApiKeysTabProps {
   onError: (msg: string | null) => void;
   onCopy: (label: string, value: string) => void;
   onCreateKey: (payload: ApiKeyCreateInput) => Promise<ApiKeyCreatedResult>;
+  onUpdateKey: (keyId: string, payload: ApiKeyUpdateInput) => Promise<ApiKeyRecord>;
   onRevokeKey: (keyId: string) => Promise<ApiKeyRecord>;
 }
 
@@ -48,6 +52,7 @@ export function ApiKeysTab({
   onError,
   onCopy,
   onCreateKey,
+  onUpdateKey,
   onRevokeKey,
 }: ApiKeysTabProps) {
   const [keyName, setKeyName] = useState('');
@@ -59,6 +64,8 @@ export function ApiKeysTab({
     name: string;
     plaintext: string;
   } | null>(null);
+  const [editingKey, setEditingKey] = useState<ApiKeyRecord | null>(null);
+  const [revokingKey, setRevokingKey] = useState<ApiKeyRecord | null>(null);
 
   const toggleScope = (scope: string) => {
     setKeyScopes((prev) =>
@@ -101,15 +108,26 @@ export function ApiKeysTab({
     }
   };
 
-  const handleRevokeKey = async (keyId: string) => {
+  const handleConfirmRevokeKey = async (keyId: string) => {
     onError(null);
     onStatus(null);
     onSetBusy(true);
     try {
       const updated = await onRevokeKey(keyId);
       onStatus(`API key "${updated.name}" revoked.`);
-    } catch (e) {
-      onError(extractApiErrorMessage(e));
+      setRevokingKey(null);
+    } finally {
+      onSetBusy(false);
+    }
+  };
+
+  const handleSaveEditedKey = async (keyId: string, payload: ApiKeyUpdateInput) => {
+    onError(null);
+    onStatus(null);
+    onSetBusy(true);
+    try {
+      const updated = await onUpdateKey(keyId, payload);
+      onStatus(`Updated API key "${updated.name}".`);
     } finally {
       onSetBusy(false);
     }
@@ -326,14 +344,24 @@ export function ApiKeysTab({
                       </td>
                       <td className="px-4 py-3 text-right align-top">
                         {canManage && statusLabel === 'Active' && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleRevokeKey(key.id)}
-                            className="inline-flex min-h-8 shrink-0 items-center whitespace-nowrap rounded-md border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
-                          >
-                            Revoke
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setEditingKey(key)}
+                              className="inline-flex min-h-8 shrink-0 items-center whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setRevokingKey(key)}
+                              className="inline-flex min-h-8 shrink-0 items-center whitespace-nowrap rounded-md border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+                            >
+                              Revoke
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -344,6 +372,27 @@ export function ApiKeysTab({
           </div>
         )}
       </section>
+
+      {editingKey && (
+        <ApiKeyEditModal
+          apiKey={editingKey}
+          onClose={() => setEditingKey(null)}
+          onSave={handleSaveEditedKey}
+        />
+      )}
+
+      {revokingKey && (
+        <ConfirmActionModal
+          title={`Revoke API key "${revokingKey.name}"?`}
+          description="Requests authenticating with this key will immediately fail with 401. This action cannot be undone."
+          confirmLabel="Revoke API Key"
+          variant="danger"
+          onCancel={() => setRevokingKey(null)}
+          onConfirm={async () => {
+            await handleConfirmRevokeKey(revokingKey.id);
+          }}
+        />
+      )}
     </div>
   );
 }

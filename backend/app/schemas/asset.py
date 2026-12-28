@@ -226,6 +226,7 @@ class AssetBulkDeleteResponse(BaseModel):
     deleted_ids: list[UUID]
     deleted_count: int
     not_found_ids: list[UUID]
+    blocked_ids: list[UUID] = Field(default_factory=list)
 
 
 class CsvImportRowError(BaseModel):

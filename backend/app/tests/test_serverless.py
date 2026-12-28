@@ -54,6 +54,7 @@ def test_database_engine_uses_nullpool_and_disables_asyncpg_statement_cache(
 
     cfg = Settings(
         _env_file=None,  # type: ignore[call-arg]
+        app_env="test",
         secret_key="s" * 48,
         database_url=(
             "postgresql://neondb_owner:secret@ep-demo-pooler.ap-southeast-1.aws.neon.tech/neondb"

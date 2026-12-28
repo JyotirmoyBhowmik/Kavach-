@@ -1,9 +1,6 @@
 {
   "name": "kavach-workspace",
   "private": true,
-  "workspaces": [
-    "frontend"
-  ],
   "scripts": {
     "dev": "npm --prefix frontend run dev -- --port 3000 --host 0.0.0.0",
     "build": "npm --prefix frontend run build",

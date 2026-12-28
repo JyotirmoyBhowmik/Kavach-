@@ -4,9 +4,16 @@ export interface RoutePolicy {
   id: AppRouteId;
   label: string;
   allowedRoles: readonly Role[];
+  platformAdminOnly?: boolean;
 }
 
 export const ROUTE_POLICIES: readonly RoutePolicy[] = [
+  {
+    id: 'platform-console',
+    label: 'Platform Console',
+    allowedRoles: ['admin'],
+    platformAdminOnly: true,
+  },
   {
     id: 'executive',
     label: 'Executive Dashboard',
@@ -119,9 +126,14 @@ export function normalizeRole(role: string | null | undefined): Role {
 
 export function normalizeUserSummary(user: UserSummary): UserSummary {
   const extended = user as UserSummary & { group_ids?: string[] };
+  const rawRole = String(user.role)
+    .trim()
+    .toLowerCase();
+  const isPlatformAdmin = Boolean(user.is_platform_admin) || rawRole === 'platform_admin';
   return {
     ...user,
     role: normalizeRole(user.role),
+    is_platform_admin: isPlatformAdmin,
     organization_id: user.organization_id || user.tenant_id || '',
     tenant_id: user.tenant_id || user.organization_id || '',
     team_ids: Array.isArray(user.team_ids)
@@ -132,29 +144,48 @@ export function normalizeUserSummary(user: UserSummary): UserSummary {
   };
 }
 
-export function getNavRoutesForRole(role: string): RoutePolicy[] {
+export function getNavRoutesForRole(role: string, isPlatformAdmin = false): RoutePolicy[] {
   const canonical = normalizeRole(role);
-  return ROUTE_POLICIES.filter((route) => route.allowedRoles.includes(canonical));
+  return ROUTE_POLICIES.filter((route) => {
+    if (route.platformAdminOnly && !isPlatformAdmin) {
+      return false;
+    }
+    return route.allowedRoles.includes(canonical);
+  });
 }
 
-export function getDefaultRouteForRole(role: string): AppRouteId {
+export function getDefaultRouteForRole(role: string, isPlatformAdmin = false): AppRouteId {
+  if (isPlatformAdmin) return 'platform-console';
   const canonical = normalizeRole(role);
   if (canonical === 'executive') return 'executive';
   if (canonical === 'remediator') return 'users-teams';
   return 'overview';
 }
 
-export function isRoleAllowedOnRoute(role: string, routeId: AppRouteId): boolean {
+export function isRoleAllowedOnRoute(
+  role: string,
+  routeId: AppRouteId,
+  isPlatformAdmin = false,
+): boolean {
   const policy = ROUTE_POLICIES.find((item) => item.id === routeId);
   if (!policy) return false;
+  if (policy.platformAdminOnly && !isPlatformAdmin) {
+    return false;
+  }
   return policy.allowedRoles.includes(normalizeRole(role));
 }
 
 export function filterVisibleTeams(
   user: UserSummary,
   allTeams: readonly TeamRecord[],
+  targetTenantId?: string | null,
 ): TeamRecord[] {
-  const sameOrg = allTeams.filter((team) => team.organization_id === user.organization_id);
+  const scopeOrgId = targetTenantId || user.organization_id || user.tenant_id || '';
+  const sameOrg = allTeams.filter(
+    (team) =>
+      (team.organization_id || (team as TeamRecord & { tenant_id?: string }).tenant_id || '') ===
+      scopeOrgId,
+  );
   const canonical = normalizeRole(user.role);
   if (canonical === 'admin' || canonical === 'auditor') {
     return sameOrg;
@@ -165,8 +196,10 @@ export function filterVisibleTeams(
 export function filterVisibleUsers(
   caller: UserSummary,
   allUsers: readonly UserSummary[],
+  targetTenantId?: string | null,
 ): UserSummary[] {
-  const sameOrg = allUsers.filter((u) => u.organization_id === caller.organization_id);
+  const scopeOrgId = targetTenantId || caller.organization_id || caller.tenant_id || '';
+  const sameOrg = allUsers.filter((u) => (u.organization_id || u.tenant_id || '') === scopeOrgId);
   const canonical = normalizeRole(caller.role);
   if (canonical === 'admin' || canonical === 'auditor') {
     return sameOrg;

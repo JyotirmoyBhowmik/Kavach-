@@ -1,9 +1,14 @@
 import { KavachProblemError, type KavachApiClient, type ProblemDetails } from './client';
+import { AGENT_DOWNLOAD_METADATA_PATH, resolveAgentApiOrigin } from '../lib/agentDomain';
 import type {
+  AgentBulkActionInput,
+  AgentBulkActionResult,
   AgentListResponse,
   AgentOfflineAlertListResponse,
+  AgentReleaseMetadata,
   AgentStatus,
   AgentSummary,
+  AgentUpdateInput,
   AssetAgentInventory,
   EnrollmentToken,
   EnrollmentTokenCreateRequest,
@@ -136,4 +141,59 @@ export async function getAssetAgentInventoryApi(
     throwIfError(error, response, 'Unable to load endpoint inventory for asset');
   }
   return data;
+}
+
+export async function getAgentReleaseMetadataApi(
+  apiOrigin?: string | null,
+): Promise<AgentReleaseMetadata> {
+  const origin = resolveAgentApiOrigin(apiOrigin);
+  const response = await fetch(`${origin}${AGENT_DOWNLOAD_METADATA_PATH}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    throwIfError(payload, response, 'Unable to load agent release metadata');
+  }
+  return (await response.json()) as AgentReleaseMetadata;
+}
+
+export async function updateAgentApi(
+  client: KavachApiClient,
+  agentId: string,
+  payload: AgentUpdateInput,
+): Promise<AgentSummary> {
+  return client.requestJson<AgentSummary>(`/api/v1/agents/${encodeURIComponent(agentId)}`, {
+    method: 'PATCH',
+    json: payload,
+  });
+}
+
+export async function decommissionAgentApi(
+  client: KavachApiClient,
+  agentId: string,
+  reason?: string,
+): Promise<AgentSummary> {
+  return client.requestJson<AgentSummary>(
+    `/api/v1/agents/${encodeURIComponent(agentId)}/decommission`,
+    {
+      method: 'POST',
+      json: reason?.trim() ? { reason: reason.trim() } : {},
+    },
+  );
+}
+
+export async function bulkAgentActionApi(
+  client: KavachApiClient,
+  payload: AgentBulkActionInput,
+): Promise<AgentBulkActionResult> {
+  return client.requestJson<AgentBulkActionResult>('/api/v1/agents/bulk', {
+    method: 'POST',
+    json: payload,
+  });
 }

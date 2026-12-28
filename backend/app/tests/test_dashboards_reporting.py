@@ -130,6 +130,10 @@ def _seed_known_dashboard_fixture(store: InMemoryStore, now: datetime) -> dict[s
         scanner="tenable",
         status="open",
         severity="critical",
+        port=None,
+        protocol=None,
+        location=None,
+        evidence=None,
         risk_score=95.0,
         sla_due=now - timedelta(days=2),
         first_seen_at=now - timedelta(days=10),
@@ -145,6 +149,10 @@ def _seed_known_dashboard_fixture(store: InMemoryStore, now: datetime) -> dict[s
         scanner="tenable",
         status="in_progress",
         severity="critical",
+        port=None,
+        protocol=None,
+        location=None,
+        evidence=None,
         risk_score=90.0,
         sla_due=now + timedelta(hours=24),
         first_seen_at=now - timedelta(days=5),
@@ -160,6 +168,10 @@ def _seed_known_dashboard_fixture(store: InMemoryStore, now: datetime) -> dict[s
         scanner="aws_inspector",
         status="assigned",
         severity="high",
+        port=None,
+        protocol=None,
+        location=None,
+        evidence=None,
         risk_score=70.0,
         sla_due=now + timedelta(days=10),
         first_seen_at=now - timedelta(days=3),
@@ -175,6 +187,10 @@ def _seed_known_dashboard_fixture(store: InMemoryStore, now: datetime) -> dict[s
         scanner="trivy",
         status="open",
         severity="medium",
+        port=None,
+        protocol=None,
+        location=None,
+        evidence=None,
         risk_score=40.0,
         sla_due=now + timedelta(days=30),
         first_seen_at=now - timedelta(days=1),
@@ -190,6 +206,10 @@ def _seed_known_dashboard_fixture(store: InMemoryStore, now: datetime) -> dict[s
         scanner="tenable",
         status="fixed",
         severity="critical",
+        port=None,
+        protocol=None,
+        location=None,
+        evidence=None,
         risk_score=85.0,
         sla_due=now + timedelta(days=2),
         first_seen_at=now - timedelta(days=4),
@@ -206,6 +226,10 @@ def _seed_known_dashboard_fixture(store: InMemoryStore, now: datetime) -> dict[s
         scanner="crowdstrike",
         status="verified",
         severity="high",
+        port=None,
+        protocol=None,
+        location=None,
+        evidence=None,
         risk_score=65.0,
         sla_due=now + timedelta(days=5),
         first_seen_at=now - timedelta(days=2),
@@ -536,11 +560,14 @@ def test_pure_dashboard_metrics_fixture_calculations() -> None:
     assert metrics.agent_coverage.coverage_pct == 50.0
 
     # Compact PDF + CSV output checks
+    from app.services.pdf_writer import extract_pdf_pages_text
+
     pdf_bytes = build_compact_security_pdf(metrics, report_type="executive")
     assert pdf_bytes.startswith(b"%PDF-1.4")
     assert b"%%EOF" in pdf_bytes
-    assert b"Top 10 Risky Assets" in pdf_bytes
-    assert b"SLA Status" in pdf_bytes
+    extracted_pdf = "\n".join(extract_pdf_pages_text(pdf_bytes))
+    assert "Top 10 Risky Assets" in extracted_pdf
+    assert "SLA Status" in extracted_pdf
     assert len(pdf_bytes) < 50_000
 
     csv_bytes = build_dashboard_csv_bytes(metrics, report_type="executive")

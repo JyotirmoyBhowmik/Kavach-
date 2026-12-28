@@ -264,6 +264,52 @@ def decode_oidc_pkce_state_token(token: str, *, settings: Settings) -> dict[str,
     return decode_jwt_token(token, expected_type="oidc_pkce_state", settings=settings)
 
 
+PLATFORM_ACTING_TTL_MINUTES: int = 30
+
+
+def create_acting_token(
+    *,
+    acting_session_id: UUID,
+    actor_user_id: UUID,
+    actor_tenant_id: UUID,
+    target_tenant_id: UUID,
+    read_only: bool,
+    reason: str,
+    settings: Settings,
+    ttl_minutes: int = PLATFORM_ACTING_TTL_MINUTES,
+) -> tuple[str, int, datetime]:
+    """Sign a 30-minute HS256 JWT binding a platform_admin acting session to a single target tenant."""
+    bounded_minutes = max(1, min(PLATFORM_ACTING_TTL_MINUTES, int(ttl_minutes)))
+    now = datetime.now(UTC)
+    expires_delta = timedelta(minutes=bounded_minutes)
+    exp = now + expires_delta
+    payload: dict[str, Any] = {
+        "iss": settings.jwt_issuer,
+        "sub": str(actor_user_id),
+        "tenant_id": str(target_tenant_id),
+        "actor_tenant_id": str(actor_tenant_id),
+        "target_tenant_id": str(target_tenant_id),
+        "acting_session_id": str(acting_session_id),
+        "read_only": bool(read_only),
+        "reason": reason[:500],
+        "type": "platform_acting",
+        "jti": str(uuid4()),
+        "iat": int(now.timestamp()),
+        "exp": int(exp.timestamp()),
+    }
+    encoded = jwt.encode(payload, settings.secret_key.get_secret_value(), algorithm="HS256")
+    return encoded, int(expires_delta.total_seconds()), exp
+
+
+def decode_acting_token(token: str, *, settings: Settings) -> dict[str, Any]:
+    """Decode and validate a signed platform_acting JWT."""
+    claims = decode_jwt_token(token, expected_type="platform_acting", settings=settings)
+    for req in ("actor_tenant_id", "target_tenant_id", "acting_session_id"):
+        if not claims.get(req):
+            raise AuthenticationError("Acting token is missing required session claims.")
+    return claims
+
+
 def validate_external_https_url(url: str, *, field_name: str = "OIDC endpoint") -> str:
     """Enforce HTTPS and reject loopback/private/link-local hosts to prevent SSRF."""
     import ipaddress

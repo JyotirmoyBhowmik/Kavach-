@@ -42,7 +42,7 @@ class AgentInventoryReadService:
         package_limit: int = 200,
         ip_address: str | None = None,
     ) -> AssetAgentInventoryResponse:
-        asset = await self._asset_repo.get_active_by_id(
+        asset = await self._asset_repo.get_by_id(
             tenant_id=principal.tenant_id, asset_id=asset_id
         )
         if asset is None:

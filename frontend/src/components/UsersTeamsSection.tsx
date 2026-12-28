@@ -7,23 +7,45 @@ import {
   validatePasswordStrength,
 } from '../lib/authDomain';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
-import type { Role } from '../types/api';
+import type { Role, TenantInviteResponse, UserSummary } from '../types/api';
+import { ConfirmActionModal } from './ConfirmActionModal';
 import { TeamDirectoryPanel } from './TeamDirectoryPanel';
 import { UserCreationForm } from './UserCreationForm';
+import {
+  EditUserProfileModal,
+  TenantInvitesPanel,
+  UserGroupsModal,
+} from './UserLifecycleModals';
 
 const ALL_ROLES: readonly Role[] = ['admin', 'analyst', 'remediator', 'auditor', 'executive'];
+
+type PendingSecurityConfirm =
+  | { kind: 'reset_mfa'; user: UserSummary }
+  | { kind: 'force_password'; user: UserSummary }
+  | { kind: 'revoke_sessions'; user: UserSummary }
+  | { kind: 'deactivate'; user: UserSummary };
 
 export function UsersTeamsSection() {
   const {
     user,
+    actingSession,
     users,
     teams,
+    groups,
     refreshUsers,
     refreshTeams,
+    refreshGroups,
     createUser,
     createTenantInvite,
+    listCurrentTenantInvites,
+    resendCurrentTenantInvite,
     updateUserRole,
     updateUserStatus,
+    updateUserProfile,
+    resetUserMfa,
+    forceUserPasswordReset,
+    revokeAllUserSessions,
+    updateUserGroups,
   } = useAuth();
   const [showAddForm, setShowAddForm] = useState(false);
   const [inviteMode, setInviteMode] = useState(false);
@@ -32,21 +54,36 @@ export function UsersTeamsSection() {
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<Role>('analyst');
   const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
+  const [invites, setInvites] = useState<TenantInviteResponse[]>([]);
+  const [resendingInviteId, setResendingInviteId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [editProfileTarget, setEditProfileTarget] = useState<UserSummary | null>(null);
+  const [groupsTarget, setGroupsTarget] = useState<UserSummary | null>(null);
+  const [securityConfirm, setSecurityConfirm] = useState<PendingSecurityConfirm | null>(null);
+
+  const isAdmin = user?.role === 'admin';
 
   const loadDirectory = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      await Promise.all([refreshUsers(), refreshTeams()]);
+      const tasks: Promise<unknown>[] = [refreshUsers(), refreshTeams(), refreshGroups()];
+      if (isAdmin) {
+        tasks.push(
+          listCurrentTenantInvites()
+            .then(setInvites)
+            .catch(() => { setInvites([]); }),
+        );
+      }
+      await Promise.all(tasks);
     } catch (err) {
       setError(extractApiErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [refreshTeams, refreshUsers]);
+  }, [isAdmin, listCurrentTenantInvites, refreshGroups, refreshTeams, refreshUsers]);
 
   useEffect(() => {
     void loadDirectory();
@@ -54,9 +91,8 @@ export function UsersTeamsSection() {
 
   if (!user) return null;
 
-  const isAdmin = user.role === 'admin';
-  const visibleUsers = filterVisibleUsers(user, users);
-  const visibleTeams = filterVisibleTeams(user, teams);
+  const visibleUsers = filterVisibleUsers(user, users, actingSession?.target_tenant_id ?? null);
+  const visibleTeams = filterVisibleTeams(user, teams, actingSession?.target_tenant_id ?? null);
   const teamNameLookup = new Map(teams.map((t) => [t.id, t.name]));
 
   const toggleTeamSelection = (teamId: string) => {
@@ -83,6 +119,7 @@ export function UsersTeamsSection() {
     try {
       if (inviteMode) {
         const inv = await createTenantInvite({ email, full_name: fullName, role });
+        setInvites((prev) => [inv, ...prev]);
         setFeedback(`Invitation issued for ${inv.email} (expires ${inv.expires_at.slice(0, 10)}).`);
       } else {
         const created = await createUser({
@@ -116,15 +153,43 @@ export function UsersTeamsSection() {
     }
   };
 
-  const handleStatusToggle = async (userId: string, nextActive: boolean) => {
+  const handleResendInvite = async (inviteId: string) => {
     setError(null);
     setFeedback(null);
+    setResendingInviteId(inviteId);
     try {
-      await updateUserStatus(userId, nextActive);
-      setFeedback(nextActive ? 'User account re-activated.' : 'User account deactivated.');
+      const updated = await resendCurrentTenantInvite(inviteId);
+      setInvites((prev) => prev.map((inv) => (inv.id === inviteId ? updated : inv)));
+      setFeedback(`Re-sent invite to ${updated.email} (expires ${updated.expires_at.slice(0, 10)}).`);
     } catch (err) {
       setError(extractApiErrorMessage(err));
+    } finally {
+      setResendingInviteId(null);
     }
+  };
+
+  const executeSecurityConfirm = async () => {
+    if (!securityConfirm) return;
+    setError(null);
+    setFeedback(null);
+    if (securityConfirm.kind === 'reset_mfa') {
+      const res = await resetUserMfa(securityConfirm.user.id);
+      setFeedback(
+        `Reset MFA for ${securityConfirm.user.email} and revoked ${String(res.revoked_sessions)} session(s).`,
+      );
+    } else if (securityConfirm.kind === 'force_password') {
+      const res = await forceUserPasswordReset(securityConfirm.user.id);
+      setFeedback(
+        `Forced password reset for ${securityConfirm.user.email} and revoked ${String(res.revoked_sessions)} session(s).`,
+      );
+    } else if (securityConfirm.kind === 'revoke_sessions') {
+      const res = await revokeAllUserSessions(securityConfirm.user.id);
+      setFeedback(`Revoked ${String(res.revoked_sessions)} session(s) for ${securityConfirm.user.email}.`);
+    } else {
+      await updateUserStatus(securityConfirm.user.id, false);
+      setFeedback(`Deactivated ${securityConfirm.user.email}.`);
+    }
+    setSecurityConfirm(null);
   };
 
   return (
@@ -134,7 +199,7 @@ export function UsersTeamsSection() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Users &amp; Teams</h1>
           <p className="mt-1 text-sm text-slate-600">
             {isAdmin
-              ? 'Organization-wide identity administration with invitations and team memberships.'
+              ? 'Organization-wide identity administration with invitations, security resets, and group memberships.'
               : user.role === 'auditor'
                 ? 'Organization-wide read-only visibility across users and security teams.'
                 : 'Object-level isolation active: only teams and peers within your assigned teams are visible.'}
@@ -242,25 +307,13 @@ export function UsersTeamsSection() {
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
               <tr>
-                <th scope="col" className="px-6 py-3">
-                  User
-                </th>
-                <th scope="col" className="px-6 py-3">
-                  Role
-                </th>
-                <th scope="col" className="px-6 py-3">
-                  Teams
-                </th>
-                <th scope="col" className="px-6 py-3">
-                  MFA
-                </th>
-                <th scope="col" className="px-6 py-3">
-                  Status
-                </th>
+                <th scope="col" className="px-6 py-3">User</th>
+                <th scope="col" className="px-6 py-3">Role</th>
+                <th scope="col" className="px-6 py-3">Teams</th>
+                <th scope="col" className="px-6 py-3">MFA</th>
+                <th scope="col" className="px-6 py-3">Status</th>
                 {isAdmin && (
-                  <th scope="col" className="px-6 py-3 text-right">
-                    Action
-                  </th>
+                  <th scope="col" className="px-6 py-3 text-right">Actions</th>
                 )}
               </tr>
             </thead>
@@ -333,15 +386,76 @@ export function UsersTeamsSection() {
                         </span>
                       </td>
                       {isAdmin && (
-                        <td className="px-6 py-3.5 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            disabled={isSelf}
-                            onClick={() => void handleStatusToggle(row.id, !row.is_active)}
-                            className="min-h-9 rounded border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-                          >
-                            {row.is_active ? 'Deactivate' : 'Activate'}
-                          </button>
+                        <td className="px-6 py-3.5 text-right">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => { setEditProfileTarget(row); }}
+                              className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setGroupsTarget(row); }}
+                              className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              Groups
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSelf}
+                              onClick={() => { setSecurityConfirm({ kind: 'reset_mfa', user: row }); }}
+                              className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                            >
+                              Reset MFA
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSelf}
+                              onClick={() =>
+                                { setSecurityConfirm({ kind: 'force_password', user: row }); }
+                              }
+                              className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                            >
+                              Force PW Reset
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSelf}
+                              onClick={() =>
+                                { setSecurityConfirm({ kind: 'revoke_sessions', user: row }); }
+                              }
+                              className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                            >
+                              Revoke Sessions
+                            </button>
+                            {row.is_active ? (
+                              <button
+                                type="button"
+                                disabled={isSelf}
+                                onClick={() =>
+                                  { setSecurityConfirm({ kind: 'deactivate', user: row }); }
+                                }
+                                className="rounded border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
+                              >
+                                Deactivate
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isSelf}
+                                onClick={() => {
+                                  void updateUserStatus(row.id, true)
+                                    .then(() => { setFeedback(`Re-activated ${row.email}.`); })
+                                    .catch((err: unknown) => { setError(extractApiErrorMessage(err)); });
+                                }}
+                                className="rounded border border-emerald-300 bg-white px-2.5 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
+                              >
+                                Activate
+                              </button>
+                            )}
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -353,6 +467,15 @@ export function UsersTeamsSection() {
         </div>
       </section>
 
+      {isAdmin && (
+        <TenantInvitesPanel
+          invites={invites}
+          loading={loading}
+          resendingId={resendingInviteId}
+          onResend={handleResendInvite}
+        />
+      )}
+
       <TeamDirectoryPanel
         visibleTeams={visibleTeams}
         visibleUsers={visibleUsers}
@@ -360,6 +483,78 @@ export function UsersTeamsSection() {
         onFeedback={setFeedback}
         onError={setError}
       />
+
+      {editProfileTarget && (
+        <EditUserProfileModal
+          targetUser={editProfileTarget}
+          onClose={() => { setEditProfileTarget(null); }}
+          onSave={async (userId, payload) => {
+            const updated = await updateUserProfile(userId, payload);
+            setFeedback(`Updated profile for ${updated.email}.`);
+          }}
+        />
+      )}
+
+      {groupsTarget && (
+        <UserGroupsModal
+          targetUser={groupsTarget}
+          groups={
+            groups.length > 0
+              ? groups
+              : teams.map((t) => ({
+                  id: t.id,
+                  tenant_id: user.organization_id,
+                  domain_id: t.domain_id ?? '',
+                  name: t.name,
+                  slug: t.slug,
+                  description: t.description,
+                  members: t.members ?? [],
+                  member_ids: t.member_ids,
+                  created_at: t.created_at,
+                }))
+          }
+          onClose={() => { setGroupsTarget(null); }}
+          onSave={async (userId, groupIds, nextRole) => {
+            const updated = await updateUserGroups(userId, groupIds, nextRole);
+            setFeedback(`Updated group assignments for ${updated.email}.`);
+          }}
+        />
+      )}
+
+      {securityConfirm && (
+        <ConfirmActionModal
+          title={
+            securityConfirm.kind === 'reset_mfa'
+              ? `Reset MFA for ${securityConfirm.user.email}?`
+              : securityConfirm.kind === 'force_password'
+                ? `Force password reset for ${securityConfirm.user.email}?`
+                : securityConfirm.kind === 'revoke_sessions'
+                  ? `Revoke all active sessions for ${securityConfirm.user.email}?`
+                  : `Deactivate ${securityConfirm.user.email}?`
+          }
+          description={
+            securityConfirm.kind === 'reset_mfa'
+              ? 'Clears TOTP enrollment, revokes all active sessions, and requires re-enrollment at next sign-in.'
+              : securityConfirm.kind === 'force_password'
+                ? 'Requires the user to change their password on next login and immediately terminates active sessions.'
+                : securityConfirm.kind === 'revoke_sessions'
+                  ? 'Immediately revokes all refresh and access sessions across all devices for this account.'
+                  : 'Prevents sign-in and revokes active tokens until re-activated by an administrator.'
+          }
+          confirmLabel={
+            securityConfirm.kind === 'reset_mfa'
+              ? 'Reset MFA'
+              : securityConfirm.kind === 'force_password'
+                ? 'Force Password Reset'
+                : securityConfirm.kind === 'revoke_sessions'
+                  ? 'Revoke All Sessions'
+                  : 'Deactivate Account'
+          }
+          variant="danger"
+          onCancel={() => { setSecurityConfirm(null); }}
+          onConfirm={executeSecurityConfirm}
+        />
+      )}
     </div>
   );
 }

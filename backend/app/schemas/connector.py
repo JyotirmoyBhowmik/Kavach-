@@ -256,6 +256,22 @@ class KeyRotationResponse(BaseModel):
     rotated_at: datetime
 
 
+class ConnectorRotateCredentialsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    credentials: dict[str, Any] = Field(
+        description="Write-only replacement vendor credentials to encrypt under active ENCRYPTION_KEY."
+    )
+    clear_last_error: bool = True
+
+    @field_validator("credentials")
+    @classmethod
+    def require_non_empty_rotation_credentials(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if not value:
+            raise ValueError("Credentials object must contain at least one key.")
+        return value
+
+
 class AwsInspectorWebhookResponse(BaseModel):
     """Response returned after verifying and ingesting a signed EventBridge Inspector2 finding."""
 

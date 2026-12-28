@@ -12,7 +12,14 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.core.errors import ErrorCode, build_problem_response
-from app.core.logging import actor_id_ctx, request_id_ctx, span_id_ctx, tenant_id_ctx, trace_id_ctx
+from app.core.logging import (
+    acting_context_ctx,
+    actor_id_ctx,
+    request_id_ctx,
+    span_id_ctx,
+    tenant_id_ctx,
+    trace_id_ctx,
+)
 from app.core.metrics import metrics_registry
 from app.core.observability import bind_observability_context
 from app.core.tracing import TRACEPARENT_HEADER, parse_or_generate_traceparent
@@ -81,6 +88,7 @@ class RequestContextLoggingMiddleware(BaseHTTPMiddleware):
         tenant_token = tenant_id_ctx.set(None)
         trace_token = trace_id_ctx.set(trace_id)
         span_token = span_id_ctx.set(active_span_id)
+        acting_token = acting_context_ctx.set(None)
         request.state.request_id = req_id
         request.state.trace_id = trace_id
         bind_observability_context(request_id=req_id, trace_id=trace_id)
@@ -123,6 +131,7 @@ class RequestContextLoggingMiddleware(BaseHTTPMiddleware):
             tenant_id_ctx.reset(tenant_token)
             trace_id_ctx.reset(trace_token)
             span_id_ctx.reset(span_token)
+            acting_context_ctx.reset(acting_token)
 
 
 class RequestBodyLimitMiddleware:

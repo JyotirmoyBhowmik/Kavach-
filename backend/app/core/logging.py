@@ -13,6 +13,7 @@ actor_id_ctx: ContextVar[str | None] = ContextVar("actor_id", default=None)
 tenant_id_ctx: ContextVar[str | None] = ContextVar("tenant_id", default=None)
 trace_id_ctx: ContextVar[str | None] = ContextVar("trace_id", default=None)
 span_id_ctx: ContextVar[str | None] = ContextVar("span_id", default=None)
+acting_context_ctx: ContextVar[dict[str, Any] | None] = ContextVar("acting_context", default=None)
 
 _SENSITIVE_KEY_TOKENS: tuple[str, ...] = (
     "password",

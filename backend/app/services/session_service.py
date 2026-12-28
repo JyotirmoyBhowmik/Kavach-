@@ -75,7 +75,7 @@ class SessionService:
             target_user_id = principal.user_id
 
         rows, total, next_cursor, has_more = await self._session_repo.list_sessions(
-            tenant_id=principal.tenant_id,
+            tenant_id=principal.home_tenant_id,
             user_id=target_user_id,
             active_only=active_only,
             cursor=cursor,
@@ -96,8 +96,9 @@ class SessionService:
         principal: Principal,
         ip_address: str | None = None,
     ) -> RevokeSessionResponse:
+        home_tenant_id = principal.home_tenant_id
         record = await self._session_repo.get_by_id(
-            tenant_id=principal.tenant_id,
+            tenant_id=home_tenant_id,
             session_id=session_id,
         )
         if record is None:
@@ -105,7 +106,7 @@ class SessionService:
 
         if record.user_id != principal.user_id and not principal.is_tenant_admin:
             await self._audit_repo.create_event(
-                tenant_id=principal.tenant_id,
+                tenant_id=home_tenant_id,
                 actor_user_id=principal.user_id,
                 actor_email=principal.email,
                 action="permission.denied",
@@ -125,16 +126,16 @@ class SessionService:
         )
         revoked = await self._session_repo.revoke_session(record, reason=reason)
         await self._auth_repo.revoke_token_family(
-            tenant_id=principal.tenant_id,
+            tenant_id=home_tenant_id,
             family_id=record.family_id,
         )
         await self._notification_repo.deactivate_tokens_for_session(
-            tenant_id=principal.tenant_id,
+            tenant_id=home_tenant_id,
             device_session_id=record.id,
         )
 
         await self._audit_repo.create_event(
-            tenant_id=principal.tenant_id,
+            tenant_id=home_tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
             action="session.revoked",
@@ -162,32 +163,33 @@ class SessionService:
         keep_session_id: UUID | None = None,
         ip_address: str | None = None,
     ) -> RevokeOtherSessionsResponse:
+        home_tenant_id = principal.home_tenant_id
         if keep_session_id is not None:
             keep = await self._session_repo.get_by_id(
-                tenant_id=principal.tenant_id,
+                tenant_id=home_tenant_id,
                 session_id=keep_session_id,
             )
             if keep is None or keep.user_id != principal.user_id:
                 raise NotFoundError("Device session to keep was not found.")
 
         revoked_records = await self._session_repo.revoke_other_sessions(
-            tenant_id=principal.tenant_id,
+            tenant_id=home_tenant_id,
             user_id=principal.user_id,
             keep_session_id=keep_session_id,
         )
         for rec in revoked_records:
             await self._auth_repo.revoke_token_family(
-                tenant_id=principal.tenant_id,
+                tenant_id=home_tenant_id,
                 family_id=rec.family_id,
             )
             await self._notification_repo.deactivate_tokens_for_session(
-                tenant_id=principal.tenant_id,
+                tenant_id=home_tenant_id,
                 device_session_id=rec.id,
             )
 
         revoked_ids = [rec.id for rec in revoked_records]
         await self._audit_repo.create_event(
-            tenant_id=principal.tenant_id,
+            tenant_id=home_tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
             action="session.revoked_others",

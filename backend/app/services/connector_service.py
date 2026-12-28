@@ -57,6 +57,7 @@ from app.schemas.connector import (
     ConnectorDescriptorResponse,
     ConnectorListResponse,
     ConnectorResponse,
+    ConnectorRotateCredentialsRequest,
     ConnectorTestResponse,
     ConnectorUpdateRequest,
     GenericMappingPreviewRequest,
@@ -240,6 +241,52 @@ class ConnectorService:
         )
         return _connector_to_response(connector)
 
+    async def rotate_single_connector_credentials(
+        self,
+        *,
+        connector_id: UUID,
+        payload: ConnectorRotateCredentialsRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> ConnectorResponse:
+        self._require_admin_role(principal)
+        connector = await self._load_connector_authorized(
+            connector_id=connector_id,
+            principal=principal,
+            action="connector.rotate_credentials",
+            ip_address=ip_address,
+        )
+        impl = get_connector_instance(connector.type)
+        self._validate_required_credentials(impl.required_credential_fields, payload.credentials)
+        impl.validate_credentials_and_config(payload.credentials, connector.config or {})
+        encrypted, key_id = self._encryption.encrypt_dict(
+            payload.credentials,
+            tenant_id=str(principal.tenant_id),
+        )
+        connector.credentials_encrypted = encrypted
+        connector.credentials_key_id = key_id
+        if payload.clear_last_error:
+            connector.last_error = None
+            connector.consecutive_failures = 0
+            if connector.status == ConnectorStatus.ERROR.value:
+                connector.status = ConnectorStatus.ACTIVE.value
+        await self._repo.save_connector(connector)
+
+        await self._audit(
+            principal=principal,
+            action="connector.credentials_rotated",
+            resource_id=str(connector.id),
+            outcome="success",
+            ip_address=ip_address,
+            details={
+                "connector_type": connector.type,
+                "credentials_key_id": key_id,
+                "credential_fields_supplied": sorted(payload.credentials.keys()),
+                "clear_last_error": payload.clear_last_error,
+            },
+        )
+        return _connector_to_response(connector)
+
     async def create_connector(
         self,
         *,
@@ -279,7 +326,7 @@ class ConnectorService:
             credentials_encrypted=encrypted,
             credentials_key_id=key_id,
             schedule=payload.schedule,
-            created_by_user_id=principal.user_id,
+            created_by_user_id=principal.audit_actor_user_id,
         )
 
         await self._audit(
@@ -1507,7 +1554,7 @@ class ConnectorService:
     ) -> None:
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action=action,
             target_type="connector",

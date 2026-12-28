@@ -12,28 +12,55 @@ from app.core.security import Principal, Role
 from app.models.iam import Domain, Group, Tenant, TenantInvite
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.iam_repository import IamRepository
+from app.repositories.platform_repository import PlatformRepository
 from app.repositories.tenant_repository import TenantRepository
 from app.schemas.auth import UserSummary
 from app.schemas.tenant import (
     AcceptInviteRequest,
     DomainCreateRequest,
+    DomainDeleteResponse,
     DomainListResponse,
     DomainMemberAssignRequest,
+    DomainMemberRoleUpdateRequest,
     DomainResponse,
+    DomainUpdateRequest,
     GroupCreateRequest,
+    GroupDeleteResponse,
     GroupListResponse,
     GroupMemberAssignRequest,
+    GroupMemberRoleUpdateRequest,
     GroupResponse,
+    GroupUpdateRequest,
     MembershipRoleEntry,
     TenantCreateRequest,
+    TenantDeleteResponse,
+    TenantFirstAdminCreateRequest,
     TenantInviteCreateRequest,
+    TenantInviteListResponse,
     TenantInviteResponse,
     TenantListResponse,
     TenantOnboardResponse,
     TenantResponse,
     TenantSettingsPayload,
+    TenantUpdateRequest,
 )
 from app.services.auth_service import user_to_summary
+from app.services.org_hierarchy_lifecycle import (
+    execute_remove_domain_member,
+    execute_remove_group_member,
+    execute_soft_delete_domain,
+    execute_soft_delete_group,
+    execute_update_domain,
+    execute_update_domain_member_role,
+    execute_update_group,
+    execute_update_group_member_role,
+)
+from app.services.platform_tenant_lifecycle import (
+    execute_create_first_tenant_admin,
+    execute_restore_tenant,
+    execute_soft_delete_tenant,
+    execute_update_tenant,
+)
 
 
 def _tenant_to_response(tenant: Tenant) -> TenantResponse:
@@ -42,6 +69,11 @@ def _tenant_to_response(tenant: Tenant) -> TenantResponse:
         name=tenant.name,
         slug=tenant.slug,
         is_active=tenant.is_active,
+        status=getattr(tenant, "status", "active"),
+        suspended_at=getattr(tenant, "suspended_at", None),
+        suspended_reason=getattr(tenant, "suspended_reason", None),
+        deleted_at=getattr(tenant, "deleted_at", None),
+        purge_after=getattr(tenant, "purge_after", None),
         settings=dict(tenant.settings or {}),
         created_at=tenant.created_at,
         updated_at=tenant.updated_at,
@@ -59,7 +91,11 @@ def _domain_to_response(domain: Domain) -> DomainResponse:
             MembershipRoleEntry(user_id=m.user_id, role=Role(m.role))
             for m in (domain.memberships or [])
         ],
-        group_ids=[g.id for g in (domain.groups or [])],
+        group_ids=[
+            g.id
+            for g in (domain.groups or [])
+            if getattr(g, "deleted_at", None) is None
+        ],
         created_at=domain.created_at,
     )
 
@@ -117,11 +153,22 @@ class TenantService:
         iam_repo: IamRepository,
         audit_repo: AuditRepository,
         settings: Settings,
+        platform_repo: PlatformRepository | None = None,
     ) -> None:
         self._tenant_repo = tenant_repo
         self._iam_repo = iam_repo
         self._audit_repo = audit_repo
         self._settings = settings
+        self._platform_repo = platform_repo
+
+    def _require_platform_repo(self) -> PlatformRepository:
+        if self._platform_repo is None:
+            raise KavachError(
+                code="INTERNAL_CONFIG_ERROR",
+                message="Platform repository is not configured for this route.",
+                status_code=500,
+            )
+        return self._platform_repo
 
     # ------------------------------------------------------------------
     # Platform-admin tenant provisioning & onboarding
@@ -240,7 +287,9 @@ class TenantService:
         expires_at = datetime.now(UTC) + timedelta(
             hours=self._settings.tenant_invite_expire_hours
         )
-        inviter_id = principal.user_id if tenant_id == principal.tenant_id else None
+        inviter_id = (
+            principal.audit_actor_user_id if tenant_id == principal.tenant_id else None
+        )
         invite = await self._tenant_repo.create_invite(
             tenant_id=tenant_id,
             email=str(payload.email),
@@ -265,6 +314,138 @@ class TenantService:
             details={"email": invite.email, "role": invite.role},
         )
         return _invite_to_response(invite, invite_url=invite_url)
+
+    async def list_invites(
+        self,
+        *,
+        tenant_id: UUID,
+        principal: Principal,
+    ) -> TenantInviteListResponse:
+        if not principal.is_platform_admin and tenant_id != principal.tenant_id:
+            raise NotFoundError("Tenant not found.")
+        tenant = await self._tenant_repo.get_tenant_by_id(tenant_id)
+        if tenant is None:
+            raise NotFoundError("Tenant not found.")
+        invites = await self._tenant_repo.list_invites(tenant_id=tenant_id)
+        items = [_invite_to_response(inv) for inv in invites]
+        return TenantInviteListResponse(items=items, total=len(items))
+
+    async def resend_invite(
+        self,
+        *,
+        tenant_id: UUID,
+        invite_id: UUID,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> TenantInviteResponse:
+        if not principal.is_platform_admin and tenant_id != principal.tenant_id:
+            raise NotFoundError("Tenant not found.")
+        tenant = await self._tenant_repo.get_tenant_by_id(tenant_id)
+        if tenant is None or not tenant.is_active:
+            raise NotFoundError("Tenant not found.")
+
+        invite = await self._tenant_repo.get_invite_by_id(
+            tenant_id=tenant_id,
+            invite_id=invite_id,
+        )
+        if invite is None:
+            raise NotFoundError("Invitation not found.")
+        if invite.accepted_at is not None:
+            raise ConflictError("This invitation has already been accepted.")
+
+        raw_token = generate_opaque_token(36)
+        now = datetime.now(UTC)
+        invite.token_hash = hash_opaque_token(raw_token)
+        invite.expires_at = now + timedelta(hours=self._settings.tenant_invite_expire_hours)
+        invite.updated_at = now
+        await self._tenant_repo.save_invite(invite)
+        invite_url = build_invite_url(self._settings.frontend_url, raw_token)
+
+        actor_id = principal.audit_actor_user_id if tenant_id == principal.tenant_id else None
+        await self._audit_repo.create_event(
+            tenant_id=tenant_id,
+            actor_user_id=actor_id,
+            actor_email=principal.email,
+            action="tenant.invite.resent",
+            target_type="tenant_invite",
+            target_id=str(invite.id),
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            outcome="success",
+            details={"email": invite.email, "role": invite.role},
+        )
+        return _invite_to_response(invite, invite_url=invite_url)
+
+    async def update_tenant(
+        self,
+        *,
+        tenant_id: UUID,
+        payload: TenantUpdateRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> TenantResponse:
+        return await execute_update_tenant(
+            platform_repo=self._require_platform_repo(),
+            audit_repo=self._audit_repo,
+            tenant_id=tenant_id,
+            payload=payload,
+            principal=principal,
+            ip_address=ip_address,
+        )
+
+    async def soft_delete_tenant(
+        self,
+        *,
+        tenant_id: UUID,
+        reason: str,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> TenantDeleteResponse:
+        return await execute_soft_delete_tenant(
+            platform_repo=self._require_platform_repo(),
+            audit_repo=self._audit_repo,
+            tenant_id=tenant_id,
+            reason=reason,
+            principal=principal,
+            ip_address=ip_address,
+        )
+
+    async def restore_tenant(
+        self,
+        *,
+        tenant_id: UUID,
+        reason: str | None,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> TenantResponse:
+        return await execute_restore_tenant(
+            platform_repo=self._require_platform_repo(),
+            audit_repo=self._audit_repo,
+            tenant_id=tenant_id,
+            reason=reason,
+            principal=principal,
+            ip_address=ip_address,
+        )
+
+    async def create_first_admin(
+        self,
+        *,
+        tenant_id: UUID,
+        payload: TenantFirstAdminCreateRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> UserSummary:
+        return await execute_create_first_tenant_admin(
+            platform_repo=self._require_platform_repo(),
+            tenant_repo=self._tenant_repo,
+            iam_repo=self._iam_repo,
+            audit_repo=self._audit_repo,
+            tenant_id=tenant_id,
+            payload=payload,
+            principal=principal,
+            user_to_summary=user_to_summary,
+            ip_address=ip_address,
+        )
 
     async def accept_invite(
         self,
@@ -472,7 +653,7 @@ class TenantService:
         ) or domain
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="domain.member.assigned",
             target_type="domain",
@@ -483,6 +664,79 @@ class TenantService:
             details={"user_id": str(user.id), "role": payload.role.value},
         )
         return _domain_to_response(refreshed)
+
+    async def update_domain(
+        self,
+        *,
+        domain_id: UUID,
+        payload: DomainUpdateRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> DomainResponse:
+        return await execute_update_domain(
+            tenant_repo=self._tenant_repo,
+            audit_repo=self._audit_repo,
+            domain_id=domain_id,
+            payload=payload,
+            principal=principal,
+            domain_to_response=_domain_to_response,
+            ip_address=ip_address,
+        )
+
+    async def update_domain_member_role(
+        self,
+        *,
+        domain_id: UUID,
+        user_id: UUID,
+        payload: DomainMemberRoleUpdateRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> DomainResponse:
+        return await execute_update_domain_member_role(
+            tenant_repo=self._tenant_repo,
+            audit_repo=self._audit_repo,
+            domain_id=domain_id,
+            user_id=user_id,
+            payload=payload,
+            principal=principal,
+            domain_to_response=_domain_to_response,
+            ip_address=ip_address,
+        )
+
+    async def remove_domain_member(
+        self,
+        *,
+        domain_id: UUID,
+        user_id: UUID,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> DomainResponse:
+        return await execute_remove_domain_member(
+            tenant_repo=self._tenant_repo,
+            audit_repo=self._audit_repo,
+            domain_id=domain_id,
+            user_id=user_id,
+            principal=principal,
+            domain_to_response=_domain_to_response,
+            ip_address=ip_address,
+        )
+
+    async def delete_domain(
+        self,
+        *,
+        domain_id: UUID,
+        reassign_to_domain_id: UUID | None,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> DomainDeleteResponse:
+        return await execute_soft_delete_domain(
+            tenant_repo=self._tenant_repo,
+            audit_repo=self._audit_repo,
+            domain_id=domain_id,
+            reassign_to_domain_id=reassign_to_domain_id,
+            principal=principal,
+            ip_address=ip_address,
+        )
 
     # ------------------------------------------------------------------
     # Groups (teams inside Domains inside caller's tenant)
@@ -604,7 +858,7 @@ class TenantService:
         ) or group
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="group.member.assigned",
             target_type="group",
@@ -615,3 +869,76 @@ class TenantService:
             details={"user_id": str(user.id), "role": payload.role.value},
         )
         return _group_to_response(refreshed)
+
+    async def update_group(
+        self,
+        *,
+        group_id: UUID,
+        payload: GroupUpdateRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> GroupResponse:
+        return await execute_update_group(
+            tenant_repo=self._tenant_repo,
+            audit_repo=self._audit_repo,
+            group_id=group_id,
+            payload=payload,
+            principal=principal,
+            group_to_response=_group_to_response,
+            ip_address=ip_address,
+        )
+
+    async def update_group_member_role(
+        self,
+        *,
+        group_id: UUID,
+        user_id: UUID,
+        payload: GroupMemberRoleUpdateRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> GroupResponse:
+        return await execute_update_group_member_role(
+            tenant_repo=self._tenant_repo,
+            audit_repo=self._audit_repo,
+            group_id=group_id,
+            user_id=user_id,
+            payload=payload,
+            principal=principal,
+            group_to_response=_group_to_response,
+            ip_address=ip_address,
+        )
+
+    async def remove_group_member(
+        self,
+        *,
+        group_id: UUID,
+        user_id: UUID,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> GroupResponse:
+        return await execute_remove_group_member(
+            tenant_repo=self._tenant_repo,
+            audit_repo=self._audit_repo,
+            group_id=group_id,
+            user_id=user_id,
+            principal=principal,
+            group_to_response=_group_to_response,
+            ip_address=ip_address,
+        )
+
+    async def delete_group(
+        self,
+        *,
+        group_id: UUID,
+        reassign_to_group_id: UUID | None,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> GroupDeleteResponse:
+        return await execute_soft_delete_group(
+            tenant_repo=self._tenant_repo,
+            audit_repo=self._audit_repo,
+            group_id=group_id,
+            reassign_to_group_id=reassign_to_group_id,
+            principal=principal,
+            ip_address=ip_address,
+        )

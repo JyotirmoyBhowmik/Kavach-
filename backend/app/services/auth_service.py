@@ -27,6 +27,7 @@ from app.core.crypto import (
 from app.core.errors import (
     AccountLockedError,
     AuthenticationError,
+    AuthorizationError,
     ConflictError,
     KavachError,
     SessionRevokedError,
@@ -60,6 +61,19 @@ class IssuedSession:
     refresh_token: str | None = None
     client_type: ClientType = ClientType.WEB
     session_id: UUID | None = None
+
+
+def _is_tenant_suspended(tenant: object | None) -> bool:
+    if tenant is None:
+        return True
+    status_val = getattr(tenant, "status", None)
+    is_active = bool(getattr(tenant, "is_active", True))
+    deleted_at = getattr(tenant, "deleted_at", None)
+    if deleted_at is not None:
+        return True
+    if status_val is not None and str(status_val).lower() in ("suspended", "pending_delete"):
+        return True
+    return not is_active
 
 
 def user_to_summary(user: User) -> UserSummary:
@@ -127,9 +141,14 @@ class AuthService:
         target_tenant_id: UUID | None = None
         if tenant_slug:
             tenant = await self._auth_repo.get_tenant_by_slug(tenant_slug)
-            if tenant is None or not tenant.is_active:
+            if tenant is None:
                 verify_password(password, None)
                 raise AuthenticationError("Invalid email or password.")
+            if _is_tenant_suspended(tenant):
+                verify_password(password, None)
+                raise AuthorizationError(
+                    "Tenant organization is suspended. Contact your platform administrator."
+                )
             target_tenant_id = tenant.id
 
         user = await self._auth_repo.get_user_by_email(
@@ -146,6 +165,25 @@ class AuthService:
                 extra={"actor_email": normalized_email, "ip_address": ip_address},
             )
             raise AuthenticationError("Invalid email or password.")
+
+        tenant_record = await self._auth_repo.get_tenant_by_id(user.tenant_id)
+        if _is_tenant_suspended(tenant_record):
+            verify_password(password, None)
+            await self._audit_repo.create_event(
+                tenant_id=user.tenant_id,
+                actor_user_id=user.id,
+                actor_email=user.email,
+                action="auth.login.denied",
+                target_type="tenant",
+                target_id=str(user.tenant_id),
+                request_id=request_id_ctx.get(),
+                ip_address=ip_address,
+                outcome="denied",
+                details={"reason": "tenant_suspended"},
+            )
+            raise AuthorizationError(
+                "Tenant organization is suspended. Contact your platform administrator."
+            )
 
         if not user.is_active:
             verify_password(password, None)
@@ -275,6 +313,11 @@ class AuthService:
         user = await self._auth_repo.get_user_by_id(tenant_id=tenant_id, user_id=user_id)
         if user is None or not user.is_active or not user.mfa_enabled or not user.mfa_secret_encrypted:
             raise AuthenticationError("MFA verification could not be completed.")
+        tenant_record = await self._auth_repo.get_tenant_by_id(user.tenant_id)
+        if _is_tenant_suspended(tenant_record):
+            raise AuthorizationError(
+                "Tenant organization is suspended. Contact your platform administrator."
+            )
 
         secret_key = self._settings.secret_key.get_secret_value()
         totp_secret = decrypt_totp_secret(user.mfa_secret_encrypted, secret_key=secret_key)
@@ -328,7 +371,7 @@ class AuthService:
         ip_address: str | None = None,
     ) -> MfaEnrollResponse:
         user = await self._auth_repo.get_user_by_id(
-            tenant_id=principal.tenant_id,
+            tenant_id=principal.home_tenant_id,
             user_id=principal.user_id,
         )
         if user is None or not user.is_active:
@@ -376,7 +419,7 @@ class AuthService:
         ip_address: str | None = None,
     ) -> MfaConfirmResponse:
         user = await self._auth_repo.get_user_by_id(
-            tenant_id=principal.tenant_id,
+            tenant_id=principal.home_tenant_id,
             user_id=principal.user_id,
         )
         if user is None or not user.mfa_secret_encrypted:
@@ -414,7 +457,7 @@ class AuthService:
         ip_address: str | None = None,
     ) -> ChangePasswordResponse:
         user = await self._auth_repo.get_user_by_id(
-            tenant_id=principal.tenant_id,
+            tenant_id=principal.home_tenant_id,
             user_id=principal.user_id,
         )
         if user is None or not user.is_active:
@@ -598,6 +641,18 @@ class AuthService:
                 await self._session_repo.revoke_session(device_session, reason="account_inactive")
             raise AuthenticationError("Account is inactive.")
 
+        tenant_record = await self._auth_repo.get_tenant_by_id(user.tenant_id)
+        if _is_tenant_suspended(tenant_record):
+            await self._auth_repo.revoke_token_family(
+                tenant_id=stored.tenant_id,
+                family_id=stored.family_id,
+            )
+            if device_session is not None and self._session_repo is not None:
+                await self._session_repo.revoke_session(device_session, reason="tenant_suspended")
+            raise AuthorizationError(
+                "Tenant organization is suspended. Contact your platform administrator."
+            )
+
         if device_session is not None and self._session_repo is not None:
             await self._session_repo.touch_session(
                 device_session,
@@ -692,7 +747,7 @@ class AuthService:
 
     async def get_current_user_summary(self, principal: Principal) -> UserSummary:
         user = await self._auth_repo.get_user_by_id(
-            tenant_id=principal.tenant_id,
+            tenant_id=principal.home_tenant_id,
             user_id=principal.user_id,
         )
         if user is None or not user.is_active:
@@ -701,15 +756,15 @@ class AuthService:
 
     async def get_session_context(self, principal: Principal) -> AuthSessionResponse:
         user = await self._auth_repo.get_user_by_id(
-            tenant_id=principal.tenant_id,
+            tenant_id=principal.home_tenant_id,
             user_id=principal.user_id,
         )
         if user is None or not user.is_active:
             raise AuthenticationError("Authenticated user is inactive or missing.")
 
         tenant = await self._auth_repo.get_tenant_by_id(user.tenant_id)
-        if tenant is None or not tenant.is_active:
-            raise AuthenticationError("Authenticated tenant is inactive or missing.")
+        if _is_tenant_suspended(tenant):
+            raise AuthorizationError("Authenticated tenant is suspended or inactive.")
 
         summary = user_to_summary(user)
         unique_roles: list[Role] = []
@@ -729,6 +784,7 @@ class AuthService:
                 name=tenant.name,
                 slug=tenant.slug,
                 is_active=tenant.is_active,
+                status=getattr(tenant, "status", "active"),
             ),
             role=summary.role,
             roles=unique_roles,

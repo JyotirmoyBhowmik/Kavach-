@@ -14,12 +14,12 @@ interface EnrollmentTokenModalProps {
   teams: readonly TeamRecord[];
   serverOrigin: string;
   onCreateToken: (payload: EnrollmentTokenCreateRequest) => Promise<EnrollmentTokenCreateResponse>;
+  onTokenCreated?: (enrollmentToken: string) => void;
   onClose: () => void;
 }
 
 const PLATFORM_TABS: readonly { id: AgentInstallPlatform; label: string }[] = [
   { id: 'linux', label: 'Linux (systemd)' },
-  { id: 'macos', label: 'macOS (launchd)' },
   { id: 'windows', label: 'Windows (PowerShell)' },
 ];
 
@@ -27,6 +27,7 @@ export function EnrollmentTokenModal({
   teams,
   serverOrigin,
   onCreateToken,
+  onTokenCreated,
   onClose,
 }: EnrollmentTokenModalProps) {
   const [values, setValues] = useState<EnrollmentTokenFormValues>(() => ({
@@ -60,6 +61,7 @@ export function EnrollmentTokenModal({
         allowed_cidr: values.allowed_cidr.trim() || null,
       });
       setCreated(result);
+      onTokenCreated?.(result.enrollment_token);
     } catch (err) {
       setErrorMessage(extractApiErrorMessage(err));
     } finally {
