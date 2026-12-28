@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, RefreshCw, Server, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getConfiguredApiBaseUrl } from '../api/client';
@@ -9,6 +9,12 @@ import type { OrganizationStatusResponse, ProbeSnapshot, UserSummary } from '../
 export function ArchitectureSection() {
   const { user, tenant, authMode, fetchCurrentUserProfile, fetchOrganizationStatus } = useAuth();
   const apiBase = getConfiguredApiBaseUrl();
+  const organizationId = user?.organization_id ?? '';
+
+  const fetchProfileRef = useRef(fetchCurrentUserProfile);
+  fetchProfileRef.current = fetchCurrentUserProfile;
+  const fetchOrgStatusRef = useRef(fetchOrganizationStatus);
+  fetchOrgStatusRef.current = fetchOrganizationStatus;
 
   const [probe, setProbe] = useState<ProbeSnapshot | null>(null);
   const [profile, setProfile] = useState<UserSummary | null>(user);
@@ -26,10 +32,10 @@ export function ArchitectureSection() {
         setError(probeResult.errorMessage);
       }
 
-      if (authMode === 'live' && apiBase && user) {
+      if (authMode === 'live' && apiBase && organizationId) {
         const [meRes, statusRes] = await Promise.allSettled([
-          fetchCurrentUserProfile(),
-          fetchOrganizationStatus(user.organization_id),
+          fetchProfileRef.current(),
+          fetchOrgStatusRef.current(organizationId),
         ]);
         if (meRes.status === 'fulfilled' && meRes.value) {
           setProfile(meRes.value);
@@ -46,7 +52,7 @@ export function ArchitectureSection() {
     } finally {
       setLoading(false);
     }
-  }, [apiBase, authMode, fetchCurrentUserProfile, fetchOrganizationStatus, user]);
+  }, [apiBase, authMode, organizationId]);
 
   useEffect(() => {
     void loadDiagnostics();

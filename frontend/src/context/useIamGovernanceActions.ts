@@ -48,8 +48,8 @@ export function useIamGovernanceActions(args: IamHookArgs) {
     appendAudit,
   } = args;
 
-  const stateRef = useRef({ users, teams, auditLogs });
-  stateRef.current = { users, teams, auditLogs };
+  const stateRef = useRef({ user, users, teams, auditLogs });
+  stateRef.current = { user, users, teams, auditLogs };
 
   const refreshUsers = useCallback(async (): Promise<UserSummary[]> => {
     if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
@@ -304,12 +304,12 @@ export function useIamGovernanceActions(args: IamHookArgs) {
 
   const fetchCurrentUserProfile = useCallback(async (): Promise<UserSummary | null> => {
     if (import.meta.env.VITE_DEMO_MODE === 'true' || !apiBase) {
-      return user;
+      return stateRef.current.user;
     }
     const me = normalizeUserSummary(await apiClient.requestJson<UserSummary>('/api/v1/auth/me'));
     setUser(me);
     return me;
-  }, [apiBase, apiClient, setUser, user]);
+  }, [apiBase, apiClient, setUser]);
 
   const fetchOrganizationStatus = useCallback(
     async (organizationId: string): Promise<OrganizationStatusResponse | null> => {

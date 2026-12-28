@@ -67,6 +67,10 @@ test('buildAgentInstallCommands uses API origin, served download paths, and no m
   assert.ok(cmds.windows.includes('https://api.kavach.jyotirmoyb.com/api/v1/agent/downloads/windows-msi'));
   assert.ok(cmds.windows.includes("SERVER_URL=https://api.kavach.jyotirmoyb.com"));
   assert.ok(cmds.windows.includes("ENROLLMENT_TOKEN=kve_abcDEF1234567890"));
+  assert.equal(cmds.windows.includes('\\"'), false);
+  assert.equal(cmds.windows.includes('powershell -NoProfile -ExecutionPolicy Bypass -Command'), false);
+  assert.ok(cmds.windows.includes("Join-Path $env:TEMP 'kavach-agent.msi'"));
+  assert.ok(cmds.windows.includes(`('"' + $msi + '"')`));
 
   const psCmd = buildWindowsScriptInstallCommand(
     'https://api.kavach.jyotirmoyb.com',

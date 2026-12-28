@@ -264,6 +264,13 @@ export function EnrollmentTokenModal({
                   ))
                 )}
               </select>
+              <p
+                className={`mt-1 text-xs ${teams.length === 0 ? 'text-amber-700' : 'text-slate-500'}`}
+              >
+                {teams.length === 0
+                  ? 'No groups loaded. Create a group (team) under Users & Teams first, or verify the backend teams endpoint is reachable.'
+                  : 'Assigns enrolled agents and their discovered assets to this group (team) from Users & Teams for RBAC and scheduling.'}
+              </p>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

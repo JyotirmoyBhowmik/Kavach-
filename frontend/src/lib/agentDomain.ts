@@ -104,10 +104,9 @@ export function buildAgentInstallCommands(
   ].join('\n');
 
   const windows = [
-    `powershell -NoProfile -ExecutionPolicy Bypass -Command "`,
-    `  Invoke-WebRequest -UseBasicParsing -Uri '${msiUrl}' -OutFile $env:TEMP\\kavach-agent.msi;`,
-    `  Start-Process msiexec.exe -Wait -ArgumentList '/i', \\"$env:TEMP\\kavach-agent.msi\\", '/qn', 'SERVER_URL=${origin}', 'ENROLLMENT_TOKEN=${token}'`,
-    `"`,
+    `$msi = Join-Path $env:TEMP 'kavach-agent.msi'`,
+    `Invoke-WebRequest -UseBasicParsing -Uri '${msiUrl}' -OutFile $msi`,
+    `Start-Process msiexec.exe -Wait -ArgumentList '/i', ('"' + $msi + '"'), '/qn', 'SERVER_URL=${origin}', 'ENROLLMENT_TOKEN=${token}'`,
   ].join('\n');
 
   return { linux, windows };
