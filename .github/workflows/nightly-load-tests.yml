@@ -36,7 +36,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Guard against accidentally targeting production
         env:
@@ -87,7 +87,7 @@ jobs:
 
       - name: Upload k6 summary reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-k6-summaries-${{ github.run_id }}
           path: loadtest-results/*.json
