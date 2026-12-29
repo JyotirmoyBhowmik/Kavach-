@@ -24,7 +24,7 @@ async def _run(sources: list[str] | None, force: bool, prune_unused: bool) -> in
     async with factory() as session:
         await set_rls_context(session, tenant_id=None, bypass_rls=True, auth_lookup=False)
         svc = KbFeedSyncService(kb_repo=KbRepository(session), settings=settings)
-        results = await svc.sync_enabled_feeds(
+        results = await svc.sync_all_due(
             sources=parsed_sources,
             force=force,
             prune_unused=prune_unused,
