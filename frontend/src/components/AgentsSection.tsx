@@ -10,6 +10,7 @@ import {
   bulkAgentActionApi,
   createEnrollmentTokenApi,
   decommissionAgentApi,
+  deleteEnrollmentTokenApi,
   listAgentOfflineAlertsApi,
   listAgentsApi,
   listEnrollmentTokensApi,
@@ -220,6 +221,20 @@ export function AgentsSection() {
     try {
       const updated = await revokeEnrollmentTokenApi(apiClient, tokenId);
       setTokens((prev) => prev.map((t) => (t.id === tokenId ? updated : t)));
+    } catch (err) {
+      setErrorMessage(extractApiErrorMessage(err));
+    }
+  };
+
+  const handleDeleteToken = async (token: EnrollmentToken) => {
+    setErrorMessage(null);
+    setNoticeMessage(null);
+    try {
+      if (!isDemoMode) {
+        await deleteEnrollmentTokenApi(apiClient, token.id);
+      }
+      setTokens((prev) => prev.filter((t) => t.id !== token.id));
+      setNoticeMessage(`Deleted enrollment token "${token.label}".`);
     } catch (err) {
       setErrorMessage(extractApiErrorMessage(err));
     }
@@ -712,6 +727,9 @@ export function AgentsSection() {
             }}
             onRevokeToken={(tokenId) => {
               void handleRevokeToken(tokenId);
+            }}
+            onDeleteToken={(tok) => {
+              void handleDeleteToken(tok);
             }}
           />
         </>

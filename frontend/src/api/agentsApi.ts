@@ -122,6 +122,27 @@ export async function updateEnrollmentTokenApi(
   );
 }
 
+export async function deleteEnrollmentTokenApi(
+  client: KavachApiClient,
+  tokenId: string,
+): Promise<void> {
+  const response = await client.request(
+    `/api/v1/agents/enrollment-tokens/${encodeURIComponent(tokenId)}`,
+    {
+      method: 'DELETE',
+    },
+  );
+  if (!response.ok) {
+    let errBody: unknown = null;
+    try {
+      errBody = await response.json();
+    } catch {
+      errBody = null;
+    }
+    throwIfError(errBody, response, 'Unable to delete enrollment token');
+  }
+}
+
 export async function revokeAgentApi(
   client: KavachApiClient,
   agentId: string,

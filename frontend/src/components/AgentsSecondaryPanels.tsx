@@ -7,6 +7,7 @@ export function EnrollmentTokensTable({
   onOpenToken,
   onEditToken,
   onRevokeToken,
+  onDeleteToken,
 }: {
   tokens: EnrollmentToken[];
   groupNames: ReadonlyMap<string, string>;
@@ -14,6 +15,7 @@ export function EnrollmentTokensTable({
   onOpenToken: (token: EnrollmentToken) => void;
   onEditToken: (token: EnrollmentToken) => void;
   onRevokeToken: (tokenId: string) => void;
+  onDeleteToken: (token: EnrollmentToken) => void;
 }) {
   if (tokens.length === 0) return null;
 
@@ -101,6 +103,17 @@ export function EnrollmentTokensTable({
                           className="rounded border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
                         >
                           Revoke Token
+                        </button>
+                      )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteToken(tok);
+                          }}
+                          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+                        >
+                          Delete
                         </button>
                       )}
                     </div>

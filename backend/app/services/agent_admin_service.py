@@ -140,6 +140,39 @@ class AgentAdminService:
         )
         return self._token_to_response(token_row, now=now)
 
+    async def delete_enrollment_token(
+        self,
+        *,
+        token_id: UUID,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> None:
+        self._require_admin(principal)
+        token_row = await self._repo.get_enrollment_token_by_id(
+            tenant_id=principal.tenant_id, token_id=token_id
+        )
+        if token_row is None:
+            raise NotFoundError("Enrollment token was not found.")
+        linked_agents = await self._repo.count_agents_for_token(
+            tenant_id=principal.tenant_id, token_id=token_id
+        )
+        if linked_agents > 0:
+            raise ConflictError(
+                "Enrollment token cannot be deleted because enrolled agents reference it. Revoke it instead."
+            )
+        label = token_row.label
+        await self._repo.delete_enrollment_token(token=token_row)
+        await self._audit(
+            tenant_id=principal.tenant_id,
+            actor_user_id=principal.audit_actor_user_id,
+            actor_email=principal.email,
+            action="agent.enrollment_token_deleted",
+            target_type="enrollment_token",
+            target_id=str(token_id),
+            ip_address=ip_address,
+            details={"label": label},
+        )
+
     async def update_enrollment_token(
         self,
         *,

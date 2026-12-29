@@ -184,6 +184,34 @@ async def revoke_agent_enrollment_token(
     return result
 
 
+@agents_admin_v1_router.delete(
+    "/enrollment-tokens/{token_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit_tenant("agent_tokens_delete"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+    },
+    summary="Delete an unused endpoint agent enrollment token (admin only)",
+)
+async def delete_agent_enrollment_token(
+    token_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
+    service: AgentAdminService = Depends(get_agent_admin_service),
+) -> None:
+    await service.delete_enrollment_token(
+        token_id=token_id,
+        principal=principal,
+        ip_address=extract_client_ip(request, settings),
+    )
+    await session.commit()
+
+
 @agents_admin_v1_router.get(
     "/alerts",
     response_model=AgentOfflineAlertListResponse,

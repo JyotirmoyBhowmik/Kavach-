@@ -145,6 +145,19 @@ class AgentRepository(TenantScopedRepository):
         await self._session.flush()
         return token
 
+    async def count_agents_for_token(self, *, tenant_id: UUID, token_id: UUID) -> int:
+        tid = self._require_tenant_id(tenant_id)
+        stmt = (
+            select(func.count())
+            .select_from(Agent)
+            .where(Agent.tenant_id == tid, Agent.enrollment_token_id == token_id)
+        )
+        return int((await self._session.execute(stmt)).scalar_one())
+
+    async def delete_enrollment_token(self, *, token: EnrollmentToken) -> None:
+        await self._session.delete(token)
+        await self._session.flush()
+
     # --- Agents ---
 
     async def get_agent_by_id(self, *, tenant_id: UUID, agent_id: UUID) -> Agent | None:
