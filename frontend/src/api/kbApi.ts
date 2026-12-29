@@ -36,7 +36,7 @@ function throwIfError(
 
 export async function getKbConfigApi(client: KavachApiClient): Promise<KbIngestionConfig> {
   const { data, error, response } = await client.GET('/api/v1/kb/config');
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to load knowledge base configuration');
   }
   return data as unknown as KbIngestionConfig;
@@ -49,7 +49,7 @@ export async function updateKbConfigApi(
   const { data, error, response } = await client.PUT('/api/v1/kb/config', {
     body: payload,
   });
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to update knowledge base configuration');
   }
   return data as unknown as KbIngestionConfig;
@@ -57,7 +57,7 @@ export async function updateKbConfigApi(
 
 export async function getKbSyncStatusApi(client: KavachApiClient): Promise<KbSyncState[]> {
   const { data, error, response } = await client.GET('/api/v1/kb/status');
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to load knowledge base sync status');
   }
   return data as unknown as KbSyncState[];
@@ -74,7 +74,7 @@ export async function triggerKbSyncApi(
       prune_unused: options.prune_unused ?? true,
     },
   });
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to sync vulnerability knowledge base feeds');
   }
   return data as unknown as KbSyncStepResult[];
@@ -82,7 +82,7 @@ export async function triggerKbSyncApi(
 
 export async function listKbAlertsApi(client: KavachApiClient): Promise<KbSyncAlertListResponse> {
   const { data, error, response } = await client.GET('/api/v1/kb/alerts');
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to load knowledge base sync alerts');
   }
   return data as unknown as KbSyncAlertListResponse;
@@ -95,7 +95,7 @@ export async function acknowledgeKbAlertApi(
   const { data, error, response } = await client.POST('/api/v1/kb/alerts/{alert_id}/acknowledge', {
     params: { path: { alert_id: alertId } },
   });
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to acknowledge knowledge base alert');
   }
   return data as unknown as KbSyncAlert;

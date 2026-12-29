@@ -33,7 +33,7 @@ function throwIfError(
 
 export async function getMatchingStatusApi(client: KavachApiClient): Promise<MatchJobStatus> {
   const { data, error, response } = await client.GET('/api/v1/findings/match/status');
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to load vulnerability matching status');
   }
   return data as unknown as MatchJobStatus;
@@ -51,7 +51,7 @@ export async function triggerVulnerabilityMatchingApi(
       time_budget_seconds: payload.time_budget_seconds ?? null,
     },
   });
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to run vulnerability matching');
   }
   return data as unknown as MatchRunSummary;
@@ -74,7 +74,7 @@ export async function listVexSuppressionsApi(
       },
     },
   });
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to load VEX statements');
   }
   return data as unknown as VexSuppressionListResponse;
@@ -96,7 +96,7 @@ export async function createVexSuppressionApi(
       expires_at: payload.expires_at ?? null,
     },
   });
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to save VEX statement');
   }
   return data as unknown as VexSuppression;
@@ -111,7 +111,7 @@ export async function revokeVexSuppressionApi(
       path: { vex_id: vexId },
     },
   });
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to revoke VEX statement');
   }
   return data as unknown as VexSuppression;
