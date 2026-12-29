@@ -440,16 +440,30 @@ class KbRepository:
         if not scores_by_cve:
             return 0
         ts = now or datetime.now(UTC)
-        rows = (
-            await self._session.execute(
-                select(KbAdvisory).where(KbAdvisory.advisory_id.in_(list(scores_by_cve.keys())))
-            )
-        ).scalars().all()
+        if not store_all:
+            # Fast path: fetch existing advisories once and look up EPSS scores in memory
+            # instead of sending ~260k CVE IDs in an IN (...) clause (asyncpg 32,767 arg limit).
+            rows = (await self._session.execute(select(KbAdvisory))).scalars().all()
+        else:
+            rows = []
+            cve_keys = list(scores_by_cve.keys())
+            chunk_size = 5000
+            for i in range(0, len(cve_keys), chunk_size):
+                chunk = cve_keys[i : i + chunk_size]
+                chunk_rows = (
+                    await self._session.execute(
+                        select(KbAdvisory).where(KbAdvisory.advisory_id.in_(chunk))
+                    )
+                ).scalars().all()
+                rows.extend(chunk_rows)
         updated = 0
         seen: set[str] = set()
         for row in rows:
+            score_pair = scores_by_cve.get(row.advisory_id)
+            if score_pair is None:
+                continue
             seen.add(row.advisory_id)
-            score, pct = scores_by_cve[row.advisory_id]
+            score, pct = score_pair
             row.epss_score = score
             row.epss_percentile = pct
             row.updated_at = ts
