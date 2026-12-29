@@ -1,9 +1,7 @@
 name: Deploy Production (Zero-Downtime ECS)
 
 on:
-  push:
-    tags:
-      - "v*"
+  # Manual-only while deploying on Vercel + Neon (no AWS ECS cluster active).
   workflow_dispatch:
     inputs:
       image_tag:

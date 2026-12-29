@@ -1,13 +1,7 @@
 name: Deploy Staging (Zero-Downtime ECS)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "backend/**"
-      - "infra/terraform/**"
-      - "scripts/check_expand_contract.py"
-      - ".github/workflows/deploy-staging.yml"
+  # Manual-only while deploying on Vercel + Neon (no AWS ECS cluster active).
   workflow_dispatch:
 
 permissions:

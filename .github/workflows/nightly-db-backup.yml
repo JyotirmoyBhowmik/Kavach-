@@ -1,11 +1,7 @@
 name: Nightly Encrypted Database Backup & Weekly Restore Drill
 
 on:
-  schedule:
-    # Nightly logical backup at 03:15 UTC
-    - cron: "15 3 * * *"
-    # Weekly automated restore verification drill every Sunday at 04:30 UTC
-    - cron: "30 4 * * 0"
+  # Manual-only while running on Neon (Neon provides built-in PITR; no AWS S3 backup secrets configured).
   workflow_dispatch:
     inputs:
       run_restore_drill:

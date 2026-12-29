@@ -1,9 +1,7 @@
 name: Kavach Serverless Sync Scheduler
 
 on:
-  schedule:
-    # Trigger one time-budgeted sync scheduler tick every 15 minutes
-    - cron: '*/15 * * * *'
+  # Manual-only until INTERNAL_JOB_SECRET and PRODUCTION_API_URL are configured in GitHub Secrets/Vars.
   workflow_dispatch:
     inputs:
       max_connectors:

@@ -1,9 +1,7 @@
 name: Nightly k6 Load Tests (Staging Gate)
 
 on:
-  schedule:
-    # Run nightly at 02:30 UTC (before the 03:15 UTC backup window).
-    - cron: "30 2 * * *"
+  # Manual-only while no AWS ECS staging load-test environment is configured.
   workflow_dispatch:
     inputs:
       mode:
