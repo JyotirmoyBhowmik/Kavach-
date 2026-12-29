@@ -77,7 +77,7 @@ export function EditOrgEntityModal({
               type="text"
               required
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => { setName(e.target.value); }}
               className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
@@ -90,7 +90,7 @@ export function EditOrgEntityModal({
               type="text"
               required
               value={slug}
-              onChange={(e) => setSlug(e.target.value)}
+              onChange={(e) => { setSlug(e.target.value); }}
               className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 font-mono text-sm"
             />
           </div>
@@ -102,7 +102,7 @@ export function EditOrgEntityModal({
               <select
                 id="org-edit-domain"
                 value={domainId}
-                onChange={(e) => setDomainId(e.target.value)}
+                onChange={(e) => { setDomainId(e.target.value); }}
                 className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm"
               >
                 {domains.map((d) => (
@@ -121,7 +121,7 @@ export function EditOrgEntityModal({
               id="org-edit-desc"
               type="text"
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => { setDescription(e.target.value); }}
               className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
@@ -204,7 +204,7 @@ export function DeleteOrgEntityModal({
             <select
               id="reassign-target-select"
               value={reassignId}
-              onChange={(e) => setReassignId(e.target.value)}
+              onChange={(e) => { setReassignId(e.target.value); }}
               className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm"
             >
               <option value="">None (refuse if non-empty)</option>
@@ -306,8 +306,8 @@ export function ManageOrgMembersModal({
                         setError(null);
                         setBusyId(m.user_id);
                         void onChangeRole(m.user_id, e.target.value as Role)
-                          .catch((err: unknown) => setError(extractApiErrorMessage(err)))
-                          .finally(() => setBusyId(null));
+                          .catch((err: unknown) => { setError(extractApiErrorMessage(err)); })
+                          .finally(() => { setBusyId(null); });
                       }}
                       className="rounded border border-slate-300 bg-white px-2 py-1 font-mono text-xs"
                     >
@@ -324,8 +324,8 @@ export function ManageOrgMembersModal({
                         setError(null);
                         setBusyId(m.user_id);
                         void onRemoveMember(m.user_id)
-                          .catch((err: unknown) => setError(extractApiErrorMessage(err)))
-                          .finally(() => setBusyId(null));
+                          .catch((err: unknown) => { setError(extractApiErrorMessage(err)); })
+                          .finally(() => { setBusyId(null); });
                       }}
                       className="rounded border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50"
                     >

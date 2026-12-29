@@ -152,7 +152,7 @@ export function AssetInstalledSoftwarePanel({ assetId }: AssetInstalledSoftwareP
               <input
                 type="search"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); }}
                 aria-label="Filter installed packages"
                 placeholder="Search package or version..."
                 className="w-full sm:w-56 rounded-md border border-slate-300 py-1.5 pr-3 pl-8 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
@@ -161,7 +161,7 @@ export function AssetInstalledSoftwarePanel({ assetId }: AssetInstalledSoftwareP
             <select
               aria-label="Filter by ecosystem"
               value={ecosystem}
-              onChange={(e) => setEcosystem(e.target.value)}
+              onChange={(e) => { setEcosystem(e.target.value); }}
               className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
             >
               <option value="all">All ecosystems</option>

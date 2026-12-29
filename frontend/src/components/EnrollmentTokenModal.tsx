@@ -242,7 +242,7 @@ export function EnrollmentTokenModal({
                 type="text"
                 required
                 value={values.label}
-                onChange={(e) => setValues((prev) => ({ ...prev, label: e.target.value }))}
+                onChange={(e) => { setValues((prev) => ({ ...prev, label: e.target.value })); }}
                 placeholder="e.g. prod-ubuntu-fleet-rollout"
                 className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
               />
@@ -255,7 +255,7 @@ export function EnrollmentTokenModal({
               <select
                 id="agent-token-group"
                 value={values.owner_group_id}
-                onChange={(e) => setValues((prev) => ({ ...prev, owner_group_id: e.target.value }))}
+                onChange={(e) => { setValues((prev) => ({ ...prev, owner_group_id: e.target.value })); }}
                 className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
               >
                 {teams.length === 0 ? (
@@ -292,10 +292,10 @@ export function EnrollmentTokenModal({
                   max={1440}
                   value={values.expires_in_minutes}
                   onChange={(e) =>
-                    setValues((prev) => ({
+                    { setValues((prev) => ({
                       ...prev,
                       expires_in_minutes: Number(e.target.value) || 15,
-                    }))
+                    })); }
                   }
                   className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-slate-900 focus:outline-none"
                 />
@@ -315,10 +315,10 @@ export function EnrollmentTokenModal({
                   max={100}
                   value={values.max_uses}
                   onChange={(e) =>
-                    setValues((prev) => ({
+                    { setValues((prev) => ({
                       ...prev,
                       max_uses: Number(e.target.value) || 1,
-                    }))
+                    })); }
                   }
                   className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-slate-900 focus:outline-none"
                 />
@@ -333,7 +333,7 @@ export function EnrollmentTokenModal({
                 id="agent-token-cidr"
                 type="text"
                 value={values.allowed_cidr}
-                onChange={(e) => setValues((prev) => ({ ...prev, allowed_cidr: e.target.value }))}
+                onChange={(e) => { setValues((prev) => ({ ...prev, allowed_cidr: e.target.value })); }}
                 placeholder="e.g. 10.20.0.0/16"
                 className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
               />

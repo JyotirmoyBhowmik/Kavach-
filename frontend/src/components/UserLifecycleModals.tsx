@@ -69,7 +69,7 @@ export function EditUserProfileModal({
               type="text"
               required
               value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
+              onChange={(e) => { setFullName(e.target.value); }}
               className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 text-sm text-slate-900"
             />
           </div>
@@ -82,7 +82,7 @@ export function EditUserProfileModal({
               type="email"
               required
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => { setEmail(e.target.value); }}
               className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
             />
           </div>
@@ -173,7 +173,7 @@ export function UserGroupsModal({
             <select
               id="user-groups-role"
               value={groupRole}
-              onChange={(e) => setGroupRole(e.target.value as Role)}
+              onChange={(e) => { setGroupRole(e.target.value as Role); }}
               className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900"
             >
               {ROLES.map((r) => (
@@ -196,7 +196,7 @@ export function UserGroupsModal({
                     <input
                       type="checkbox"
                       checked={selectedIds.includes(grp.id)}
-                      onChange={() => toggleGroup(grp.id)}
+                      onChange={() => { toggleGroup(grp.id); }}
                       className="h-4 w-4 rounded border-slate-300"
                     />
                     <span className="font-medium">{grp.name}</span>

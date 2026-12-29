@@ -647,7 +647,7 @@ export function AgentsSection() {
                     type="button"
                     onClick={() =>
                       void handleBulkAction('scan_now').catch((err: unknown) =>
-                        setErrorMessage(extractApiErrorMessage(err)),
+                        { setErrorMessage(extractApiErrorMessage(err)); },
                       )
                     }
                     className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-800 hover:bg-slate-100"
@@ -659,21 +659,21 @@ export function AgentsSection() {
                   <>
                     <button
                       type="button"
-                      onClick={() => setBulkMoveOpen(true)}
+                      onClick={() => { setBulkMoveOpen(true); }}
                       className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-800 hover:bg-slate-100"
                     >
                       Move Group
                     </button>
                     <button
                       type="button"
-                      onClick={() => setBulkConfirmAction('decommission')}
+                      onClick={() => { setBulkConfirmAction('decommission'); }}
                       className="rounded border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-50"
                     >
                       Decommission
                     </button>
                     <button
                       type="button"
-                      onClick={() => setBulkConfirmAction('revoke')}
+                      onClick={() => { setBulkConfirmAction('revoke'); }}
                       className="rounded border border-red-200 bg-white px-2.5 py-1 font-medium text-red-700 hover:bg-red-50"
                     >
                       Revoke
@@ -836,7 +836,7 @@ export function AgentsSection() {
         <ManageAgentModal
           agent={manageTarget}
           teams={teams}
-          onClose={() => setManageTarget(null)}
+          onClose={() => { setManageTarget(null); }}
           onSave={handleUpdateAgent}
         />
       )}
@@ -847,7 +847,7 @@ export function AgentsSection() {
           description="Stops accepting future check-ins and allows the linked asset to be deleted, while preserving historical inventory and finding records."
           confirmLabel="Decommission Agent"
           variant="danger"
-          onCancel={() => setDecommissionTarget(null)}
+          onCancel={() => { setDecommissionTarget(null); }}
           onConfirm={async (reason) => {
             await handleDecommissionAgent(decommissionTarget, reason);
           }}
@@ -858,7 +858,7 @@ export function AgentsSection() {
         <BulkMoveGroupModal
           selectedCount={selectedAgentIds.length}
           teams={teams}
-          onClose={() => setBulkMoveOpen(false)}
+          onClose={() => { setBulkMoveOpen(false); }}
           onConfirm={async (ownerGroupId, reason) => {
             await handleBulkAction('move_group', { owner_group_id: ownerGroupId, reason });
           }}
@@ -881,7 +881,7 @@ export function AgentsSection() {
             bulkConfirmAction === 'decommission' ? 'Decommission Selected' : 'Revoke Selected'
           }
           variant="danger"
-          onCancel={() => setBulkConfirmAction(null)}
+          onCancel={() => { setBulkConfirmAction(null); }}
           onConfirm={async (reason) => {
             const act = bulkConfirmAction;
             setBulkConfirmAction(null);

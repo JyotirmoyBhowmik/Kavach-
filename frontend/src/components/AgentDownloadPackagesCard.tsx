@@ -168,7 +168,7 @@ export function AgentDownloadPackagesCard({
             </span>
             <button
               type="button"
-              onClick={() => onCopy(shaVerifySnippet, 'verify-snippet')}
+              onClick={() => { onCopy(shaVerifySnippet, 'verify-snippet'); }}
               className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-100 hover:bg-slate-700"
             >
               {copiedId === 'verify-snippet' ? (

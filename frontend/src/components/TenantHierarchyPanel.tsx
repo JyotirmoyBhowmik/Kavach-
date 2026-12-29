@@ -286,7 +286,7 @@ export function TenantHierarchyPanel() {
                       )}
                       <button
                         type="button"
-                        onClick={() => setMembersEntityId({ kind: 'domain', id: dom.id })}
+                        onClick={() => { setMembersEntityId({ kind: 'domain', id: dom.id }); }}
                         className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
                       >
                         Members
@@ -294,14 +294,14 @@ export function TenantHierarchyPanel() {
                       <button
                         type="button"
                         onClick={() =>
-                          setEditEntity({
+                          { setEditEntity({
                             kind: 'domain',
                             id: dom.id,
                             name: dom.name,
                             slug: dom.slug,
                             description: dom.description,
                             members: dom.members,
-                          })
+                          }); }
                         }
                         className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
                       >
@@ -310,14 +310,14 @@ export function TenantHierarchyPanel() {
                       <button
                         type="button"
                         onClick={() =>
-                          setDeleteEntity({
+                          { setDeleteEntity({
                             kind: 'domain',
                             id: dom.id,
                             name: dom.name,
                             slug: dom.slug,
                             description: dom.description,
                             members: dom.members,
-                          })
+                          }); }
                         }
                         className="rounded border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
                       >
@@ -434,7 +434,7 @@ export function TenantHierarchyPanel() {
                       )}
                       <button
                         type="button"
-                        onClick={() => setMembersEntityId({ kind: 'group', id: grp.id })}
+                        onClick={() => { setMembersEntityId({ kind: 'group', id: grp.id }); }}
                         className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
                       >
                         Members
@@ -442,7 +442,7 @@ export function TenantHierarchyPanel() {
                       <button
                         type="button"
                         onClick={() =>
-                          setEditEntity({
+                          { setEditEntity({
                             kind: 'group',
                             id: grp.id,
                             name: grp.name,
@@ -450,7 +450,7 @@ export function TenantHierarchyPanel() {
                             description: grp.description,
                             domainId: grp.domain_id,
                             members: grp.members,
-                          })
+                          }); }
                         }
                         className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
                       >
@@ -459,7 +459,7 @@ export function TenantHierarchyPanel() {
                       <button
                         type="button"
                         onClick={() =>
-                          setDeleteEntity({
+                          { setDeleteEntity({
                             kind: 'group',
                             id: grp.id,
                             name: grp.name,
@@ -467,7 +467,7 @@ export function TenantHierarchyPanel() {
                             description: grp.description,
                             domainId: grp.domain_id,
                             members: grp.members,
-                          })
+                          }); }
                         }
                         className="rounded border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
                       >
@@ -486,7 +486,7 @@ export function TenantHierarchyPanel() {
         <EditOrgEntityModal
           entity={editEntity}
           domains={domains}
-          onClose={() => setEditEntity(null)}
+          onClose={() => { setEditEntity(null); }}
           onSave={async (payload) => {
             if (editEntity.kind === 'domain') {
               const updated = await updateDomain(editEntity.id, payload);
@@ -507,7 +507,7 @@ export function TenantHierarchyPanel() {
               ? domains.map((d) => ({ id: d.id, name: d.name }))
               : groups.map((g) => ({ id: g.id, name: g.name }))
           }
-          onClose={() => setDeleteEntity(null)}
+          onClose={() => { setDeleteEntity(null); }}
           onConfirm={async (reassignId) => {
             if (deleteEntity.kind === 'domain') {
               await deleteDomain(deleteEntity.id, reassignId);
@@ -537,7 +537,7 @@ export function TenantHierarchyPanel() {
               members: activeTarget.members,
             }}
             users={users}
-            onClose={() => setMembersEntityId(null)}
+            onClose={() => { setMembersEntityId(null); }}
             onChangeRole={async (userId, nextRole) => {
               if (membersEntityId.kind === 'domain') {
                 await updateDomainMemberRole(activeTarget.id, userId, nextRole);

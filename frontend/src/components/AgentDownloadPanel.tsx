@@ -206,14 +206,14 @@ export function AgentDownloadPanel({
             id="agent-download-inline-token"
             type="text"
             value={enrollmentToken}
-            onChange={(e) => onEnrollmentTokenChange(e.target.value)}
+            onChange={(e) => { onEnrollmentTokenChange(e.target.value); }}
             placeholder="Paste enrollment token (kvt_... or kve_...) or create one above"
             className="w-full flex-1 rounded-md border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
           />
           <button
             type="button"
             disabled={!enrollmentToken.trim()}
-            onClick={() => handleCopy(enrollmentToken.trim(), 'inline-token')}
+            onClick={() => { handleCopy(enrollmentToken.trim(), 'inline-token'); }}
             className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {copiedId === 'inline-token' ? (
@@ -249,7 +249,7 @@ export function AgentDownloadPanel({
                 type="button"
                 role="tab"
                 aria-selected={platform === tab.id}
-                onClick={() => setPlatform(tab.id)}
+                onClick={() => { setPlatform(tab.id); }}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   platform === tab.id
                     ? 'bg-slate-900 text-white'
@@ -271,7 +271,7 @@ export function AgentDownloadPanel({
             </span>
             <button
               type="button"
-              onClick={() => handleCopy(installCommands[platform], `cmd-${platform}`)}
+              onClick={() => { handleCopy(installCommands[platform], `cmd-${platform}`); }}
               className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-100 hover:bg-slate-700"
             >
               {copiedId === `cmd-${platform}` ? (
@@ -303,7 +303,7 @@ export function AgentDownloadPanel({
                 <input
                   type="checkbox"
                   checked={allowUnsignedForDev}
-                  onChange={(e) => setAllowUnsignedForDev(e.target.checked)}
+                  onChange={(e) => { setAllowUnsignedForDev(e.target.checked); }}
                   className="h-3.5 w-3.5 rounded border-slate-300"
                 />
                 <span>Include -AllowUnsignedForDev (lab only)</span>
@@ -315,7 +315,7 @@ export function AgentDownloadPanel({
               </pre>
               <button
                 type="button"
-                onClick={() => handleCopy(windowsScriptCommand, 'cmd-win-ps1')}
+                onClick={() => { handleCopy(windowsScriptCommand, 'cmd-win-ps1'); }}
                 className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 {copiedId === 'cmd-win-ps1' ? (

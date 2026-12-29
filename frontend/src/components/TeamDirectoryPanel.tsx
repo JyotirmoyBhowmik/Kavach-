@@ -235,7 +235,7 @@ export function TeamDirectoryPanel({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setMembersTeamId(team.id)}
+                          onClick={() => { setMembersTeamId(team.id); }}
                           className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                         >
                           Members
@@ -243,7 +243,7 @@ export function TeamDirectoryPanel({
                         <button
                           type="button"
                           onClick={() =>
-                            setEditTeam({
+                            { setEditTeam({
                               kind: 'team',
                               id: team.id,
                               name: team.name,
@@ -253,7 +253,7 @@ export function TeamDirectoryPanel({
                               members:
                                 team.members ??
                                 team.member_ids.map((uid) => ({ user_id: uid, role: 'remediator' })),
-                            })
+                            }); }
                           }
                           className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                         >
@@ -262,7 +262,7 @@ export function TeamDirectoryPanel({
                         <button
                           type="button"
                           onClick={() =>
-                            setDeleteTeamTarget({
+                            { setDeleteTeamTarget({
                               kind: 'team',
                               id: team.id,
                               name: team.name,
@@ -270,7 +270,7 @@ export function TeamDirectoryPanel({
                               description: team.description,
                               domainId: team.domain_id,
                               members: team.members ?? [],
-                            })
+                            }); }
                           }
                           className="rounded border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
                         >
@@ -290,7 +290,7 @@ export function TeamDirectoryPanel({
         <EditOrgEntityModal
           entity={editTeam}
           domains={domains}
-          onClose={() => setEditTeam(null)}
+          onClose={() => { setEditTeam(null); }}
           onSave={async (payload) => {
             const updated = await updateTeam(editTeam.id, payload);
             onFeedback(`Updated team "${updated.name}".`);
@@ -302,7 +302,7 @@ export function TeamDirectoryPanel({
         <DeleteOrgEntityModal
           entity={deleteTeamTarget}
           alternatives={visibleTeams.map((t) => ({ id: t.id, name: t.name }))}
-          onClose={() => setDeleteTeamTarget(null)}
+          onClose={() => { setDeleteTeamTarget(null); }}
           onConfirm={async (reassignId) => {
             await deleteTeam(deleteTeamTarget.id, reassignId);
             onFeedback(`Deleted team "${deleteTeamTarget.name}".`);
@@ -326,7 +326,7 @@ export function TeamDirectoryPanel({
                 activeTeam.member_ids.map((uid) => ({ user_id: uid, role: 'remediator' })),
             }}
             users={visibleUsers}
-            onClose={() => setMembersTeamId(null)}
+            onClose={() => { setMembersTeamId(null); }}
             onChangeRole={async (userId, nextRole) => {
               await updateTeamMemberRole(activeTeam.id, userId, nextRole);
               onFeedback(`Updated team member role to ${nextRole}.`);

@@ -370,7 +370,7 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
                   type="checkbox"
                   disabled={!isAdmin}
                   checked={autoDiscover}
-                  onChange={(e) => setAutoDiscover(e.target.checked)}
+                  onChange={(e) => { setAutoDiscover(e.target.checked); }}
                 />
                 <span>Auto-discover ecosystems &amp; distros from tenant inventory</span>
               </label>
@@ -379,7 +379,7 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
                   type="checkbox"
                   disabled={!isAdmin}
                   checked={pruneUnused}
-                  onChange={(e) => setPruneUnused(e.target.checked)}
+                  onChange={(e) => { setPruneUnused(e.target.checked); }}
                 />
                 <span>Prune package ranges for unused ecosystems/distros</span>
               </label>
@@ -392,7 +392,7 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
                   type="text"
                   disabled={!isAdmin}
                   value={ecosystemsInput}
-                  onChange={(e) => setEcosystemsInput(e.target.value)}
+                  onChange={(e) => { setEcosystemsInput(e.target.value); }}
                   placeholder="pypi, npm, go"
                   className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-900"
                 />
@@ -403,7 +403,7 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
                   type="text"
                   disabled={!isAdmin}
                   value={distrosInput}
-                  onChange={(e) => setDistrosInput(e.target.value)}
+                  onChange={(e) => { setDistrosInput(e.target.value); }}
                   placeholder="debian:12, ubuntu:22.04, alpine:3.19"
                   className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-900"
                 />
@@ -419,7 +419,7 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
                       type="checkbox"
                       disabled={!isAdmin}
                       checked={enabledSources.includes(src.id)}
-                      onChange={() => toggleSource(src.id)}
+                      onChange={() => { toggleSource(src.id); }}
                     />
                     <span>{src.label}</span>
                   </label>

@@ -85,7 +85,7 @@ export function ApiKeyEditModal({
                 type="text"
                 required
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => { setName(e.target.value); }}
                 className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
             </div>
@@ -96,7 +96,7 @@ export function ApiKeyEditModal({
               <select
                 id="edit-apikey-role"
                 value={role}
-                onChange={(e) => setRole(e.target.value as ApiKeyRole)}
+                onChange={(e) => { setRole(e.target.value as ApiKeyRole); }}
                 className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
               >
                 {API_KEY_ROLES.map((r) => (
@@ -115,7 +115,7 @@ export function ApiKeyEditModal({
               id="edit-apikey-desc"
               type="text"
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => { setDescription(e.target.value); }}
               className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 text-sm text-slate-900"
             />
           </div>
@@ -132,7 +132,7 @@ export function ApiKeyEditModal({
                   <input
                     type="checkbox"
                     checked={scopes.includes(scope)}
-                    onChange={() => toggleScope(scope)}
+                    onChange={() => { toggleScope(scope); }}
                     className="mt-0.5 h-4 w-4 rounded border-slate-300"
                   />
                   <span>

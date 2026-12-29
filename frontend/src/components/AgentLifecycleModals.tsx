@@ -73,7 +73,7 @@ export function ManageAgentModal({
               type="text"
               required
               value={hostname}
-              onChange={(e) => setHostname(e.target.value)}
+              onChange={(e) => { setHostname(e.target.value); }}
               className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
             />
           </div>
@@ -84,7 +84,7 @@ export function ManageAgentModal({
             <select
               id="agent-group-select"
               value={ownerGroupId}
-              onChange={(e) => setOwnerGroupId(e.target.value)}
+              onChange={(e) => { setOwnerGroupId(e.target.value); }}
               className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
             >
               {teams.map((t) => (
@@ -179,7 +179,7 @@ export function BulkMoveGroupModal({
               id="bulk-move-group-select"
               required
               value={ownerGroupId}
-              onChange={(e) => setOwnerGroupId(e.target.value)}
+              onChange={(e) => { setOwnerGroupId(e.target.value); }}
               className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
             >
               {teams.map((t) => (
@@ -197,7 +197,7 @@ export function BulkMoveGroupModal({
               id="bulk-move-reason"
               type="text"
               value={reason}
-              onChange={(e) => setReason(e.target.value)}
+              onChange={(e) => { setReason(e.target.value); }}
               placeholder="e.g. Service ownership transfer"
               className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 text-sm text-slate-900"
             />

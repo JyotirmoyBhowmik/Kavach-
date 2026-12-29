@@ -325,7 +325,7 @@ export function ConnectorsSection() {
       {actions.rotateTarget && (
         <ConnectorRotateCredsModal
           connector={actions.rotateTarget}
-          onClose={() => actions.setRotateTarget(null)}
+          onClose={() => { actions.setRotateTarget(null); }}
           onRotate={actions.handleRotateCredentials}
         />
       )}
