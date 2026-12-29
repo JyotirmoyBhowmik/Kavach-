@@ -225,20 +225,37 @@ class KbRepository:
         """Idempotently upsert normalized advisories, deduplicated affected ranges, and provenance."""
         if not advisories:
             return 0
-        ts = now or datetime.now(UTC)
-        upserted = 0
-        sev_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
+        from uuid import uuid4
 
-        for raw_item in advisories:
-            item = (
-                compact_advisory_for_storage(raw_item, drop_raw_events=True, drop_raw_metadata=True)
-                if drop_raw_payloads
-                else raw_item
-            )
-            stmt = select(KbAdvisory).where(KbAdvisory.advisory_id == item.advisory_id)
-            row = (await self._session.execute(stmt)).scalar_one_or_none()
+        ts = now or datetime.now(UTC)
+        sev_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
+        compacted = [
+            compact_advisory_for_storage(raw_item, drop_raw_events=True, drop_raw_metadata=True)
+            if drop_raw_payloads
+            else raw_item
+            for raw_item in advisories
+        ]
+
+        # Prefetch all existing KbAdvisory rows in chunked IN clauses (eliminates N+1 SELECTs).
+        adv_ids = list({item.advisory_id for item in compacted})
+        existing_by_adv_id: dict[str, KbAdvisory] = {}
+        chunk_size = 5000
+        for i in range(0, len(adv_ids), chunk_size):
+            chunk = adv_ids[i : i + chunk_size]
+            found = (
+                await self._session.execute(
+                    select(KbAdvisory).where(KbAdvisory.advisory_id.in_(chunk))
+                )
+            ).scalars().all()
+            for existing_row in found:
+                existing_by_adv_id[existing_row.advisory_id] = existing_row
+
+        rows_for_items: list[tuple[KbAdvisory, NormalizedAdvisory]] = []
+        for item in compacted:
+            row = existing_by_adv_id.get(item.advisory_id)
             if row is None:
                 row = KbAdvisory(
+                    id=uuid4(),
                     advisory_id=item.advisory_id,
                     aliases=list(dict.fromkeys(item.aliases)),
                     cve_ids=list(dict.fromkeys(item.cve_ids)),
@@ -270,7 +287,7 @@ class KbRepository:
                     references=sanitize_http_urls(item.references),
                 )
                 self._session.add(row)
-                await self._session.flush()
+                existing_by_adv_id[item.advisory_id] = row
             else:
                 merged_aliases = list(dict.fromkeys([*(row.aliases or []), *item.aliases]))
                 merged_cves = list(dict.fromkeys([*(row.cve_ids or []), *item.cve_ids]))
@@ -324,14 +341,64 @@ class KbRepository:
                     row.references = sanitize_http_urls([*(row.references or []), *item.references])
                 row.updated_at = ts
                 self._session.add(row)
-                await self._session.flush()
+            rows_for_items.append((row, item))
 
-            await self._upsert_ranges(advisory_row_id=row.id, ranges=item.affected_ranges, now=ts)
-            if item.provenance is not None:
-                await self._upsert_provenance(advisory_row_id=row.id, adv=item, now=ts)
-            upserted += 1
+        # Single batched flush for all advisories before FK-dependent ranges/provenance.
+        await self._session.flush()
 
-        return upserted
+        # Prefetch existing provenance rows in chunked IN clauses.
+        prov_row_ids = list({row.id for row, item in rows_for_items if item.provenance is not None})
+        existing_prov: dict[tuple[UUID, str, str, str], KbAdvisoryProvenance] = {}
+        for i in range(0, len(prov_row_ids), chunk_size):
+            chunk_ids = prov_row_ids[i : i + chunk_size]
+            found_prov = (
+                await self._session.execute(
+                    select(KbAdvisoryProvenance).where(
+                        KbAdvisoryProvenance.advisory_row_id.in_(chunk_ids)
+                    )
+                )
+            ).scalars().all()
+            for ep in found_prov:
+                existing_prov[(ep.advisory_row_id, ep.source, ep.source_record_id, ep.feed_key)] = ep
+
+        for row, item in rows_for_items:
+            if item.affected_ranges:
+                await self._upsert_ranges(advisory_row_id=row.id, ranges=item.affected_ranges, now=ts)
+            prov = item.provenance
+            if prov is not None:
+                pkey = (row.id, prov.source, prov.source_record_id, prov.feed_key)
+                existing = existing_prov.get(pkey)
+                if existing is None:
+                    new_prov = KbAdvisoryProvenance(
+                        advisory_row_id=row.id,
+                        source=prov.source,
+                        source_record_id=prov.source_record_id,
+                        feed_key=prov.feed_key,
+                        source_url=prov.source_url,
+                        source_license=prov.source_license,
+                        payload_sha256=prov.payload_sha256,
+                        source_published_at=prov.source_published_at,
+                        source_modified_at=prov.source_modified_at,
+                        fetched_at=prov.fetched_at,
+                        raw_metadata=dict(prov.raw_metadata),
+                        created_at=ts,
+                        updated_at=ts,
+                    )
+                    self._session.add(new_prov)
+                    existing_prov[pkey] = new_prov
+                else:
+                    existing.source_url = prov.source_url
+                    existing.source_license = prov.source_license or existing.source_license
+                    existing.payload_sha256 = prov.payload_sha256
+                    existing.source_published_at = prov.source_published_at or existing.source_published_at
+                    existing.source_modified_at = prov.source_modified_at or existing.source_modified_at
+                    existing.fetched_at = prov.fetched_at
+                    existing.raw_metadata = dict(prov.raw_metadata)
+                    existing.updated_at = ts
+                    self._session.add(existing)
+
+        await self._session.flush()
+        return len(rows_for_items)
 
     async def _upsert_ranges(
         self,
