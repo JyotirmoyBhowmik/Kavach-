@@ -48,6 +48,7 @@ jobs:
         working-directory: backend
         env:
           APP_ENV: development
+          SECRET_KEY: kb-sync-worker-unused-placeholder-at-least-32-chars!!
           DATABASE_URL: ${{ secrets.PROD_DATABASE_URL || secrets.PROD_MIGRATION_DATABASE_URL }}
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
           KB_SOURCES: ${{ inputs.sources || 'cisa_kev,msrc,nvd,epss,osv' }}
