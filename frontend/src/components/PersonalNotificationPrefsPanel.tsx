@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Bell, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
@@ -37,18 +37,24 @@ export function PersonalNotificationPrefsPanel({
     timezone: 'UTC',
   });
 
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const didLoadRef = useRef(false);
+
   const loadPreferences = useCallback(async () => {
     setLoading(true);
     try {
       await refreshUserNotificationPreferences();
     } catch (err) {
-      onError(extractApiErrorMessage(err));
+      onErrorRef.current(extractApiErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [onError, refreshUserNotificationPreferences]);
+  }, [refreshUserNotificationPreferences]);
 
   useEffect(() => {
+    if (didLoadRef.current) return;
+    didLoadRef.current = true;
     void loadPreferences();
   }, [loadPreferences]);
 
