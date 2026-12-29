@@ -2,11 +2,17 @@ import type { AgentSummary, EnrollmentToken } from '../types/api';
 
 export function EnrollmentTokensTable({
   tokens,
+  groupNames,
   isAdmin,
+  onOpenToken,
+  onEditToken,
   onRevokeToken,
 }: {
   tokens: EnrollmentToken[];
+  groupNames: ReadonlyMap<string, string>;
   isAdmin: boolean;
+  onOpenToken: (token: EnrollmentToken) => void;
+  onEditToken: (token: EnrollmentToken) => void;
   onRevokeToken: (tokenId: string) => void;
 }) {
   if (tokens.length === 0) return null;
@@ -20,17 +26,21 @@ export function EnrollmentTokensTable({
             <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-600">
               <tr>
                 <th scope="col" className="px-4 py-3">Label</th>
+                <th scope="col" className="px-4 py-3">Owner Group</th>
                 <th scope="col" className="px-4 py-3">Uses Remaining</th>
                 <th scope="col" className="px-4 py-3">CIDR Scope</th>
                 <th scope="col" className="px-4 py-3">Expires</th>
                 <th scope="col" className="px-4 py-3">State</th>
-                {isAdmin && <th scope="col" className="px-4 py-3 text-right">Actions</th>}
+                <th scope="col" className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {tokens.map((tok) => (
                 <tr key={tok.id}>
                   <td className="px-4 py-2.5 font-medium text-slate-900">{tok.label}</td>
+                  <td className="px-4 py-2.5 text-xs text-slate-600">
+                    {groupNames.get(tok.owner_group_id) ?? '—'}
+                  </td>
                   <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-slate-700">
                     {String(tok.uses_remaining)} / {String(tok.max_uses)}
                   </td>
@@ -60,21 +70,41 @@ export function EnrollmentTokensTable({
                       </span>
                     )}
                   </td>
-                  {isAdmin && (
-                    <td className="px-4 py-2.5 text-right">
-                      {tok.is_active && (
+                  <td className="px-4 py-2.5 text-right">
+                    <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onOpenToken(tok);
+                        }}
+                        className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        Open
+                      </button>
+                      {isAdmin && !tok.revoked_at && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onEditToken(tok);
+                          }}
+                          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          Edit
+                        </button>
+                      )}
+                      {isAdmin && tok.is_active && (
                         <button
                           type="button"
                           onClick={() => {
                             onRevokeToken(tok.id);
                           }}
-                          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          className="rounded border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
                         >
                           Revoke Token
                         </button>
                       )}
-                    </td>
-                  )}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>

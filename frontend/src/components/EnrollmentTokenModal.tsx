@@ -13,6 +13,8 @@ import type {
 interface EnrollmentTokenModalProps {
   teams: readonly TeamRecord[];
   serverOrigin: string;
+  initialOwnerGroupId?: string;
+  initialLabel?: string;
   onCreateToken: (payload: EnrollmentTokenCreateRequest) => Promise<EnrollmentTokenCreateResponse>;
   onTokenCreated?: (enrollmentToken: string) => void;
   onClose: () => void;
@@ -26,13 +28,15 @@ const PLATFORM_TABS: readonly { id: AgentInstallPlatform; label: string }[] = [
 export function EnrollmentTokenModal({
   teams,
   serverOrigin,
+  initialOwnerGroupId,
+  initialLabel,
   onCreateToken,
   onTokenCreated,
   onClose,
 }: EnrollmentTokenModalProps) {
   const [values, setValues] = useState<EnrollmentTokenFormValues>(() => ({
-    owner_group_id: teams[0]?.id ?? '',
-    label: '',
+    owner_group_id: initialOwnerGroupId || teams[0]?.id || '',
+    label: initialLabel ?? '',
     expires_in_minutes: 15,
     max_uses: 1,
     allowed_cidr: '',

@@ -14,6 +14,7 @@ import type {
   EnrollmentTokenCreateRequest,
   EnrollmentTokenCreateResponse,
   EnrollmentTokenListResponse,
+  EnrollmentTokenUpdateInput,
 } from '../types/agents';
 
 function throwIfError(
@@ -105,6 +106,20 @@ export async function revokeEnrollmentTokenApi(
     throwIfError(error, response, 'Unable to revoke enrollment token');
   }
   return data;
+}
+
+export async function updateEnrollmentTokenApi(
+  client: KavachApiClient,
+  tokenId: string,
+  payload: EnrollmentTokenUpdateInput,
+): Promise<EnrollmentToken> {
+  return client.requestJson<EnrollmentToken>(
+    `/api/v1/agents/enrollment-tokens/${encodeURIComponent(tokenId)}`,
+    {
+      method: 'PATCH',
+      json: payload,
+    },
+  );
 }
 
 export async function revokeAgentApi(

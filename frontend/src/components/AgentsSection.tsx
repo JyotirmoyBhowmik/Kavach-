@@ -16,6 +16,7 @@ import {
   revokeAgentApi,
   revokeEnrollmentTokenApi,
   updateAgentApi,
+  updateEnrollmentTokenApi,
 } from '../api/agentsApi';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -44,6 +45,7 @@ import type {
   EnrollmentToken,
   EnrollmentTokenCreateRequest,
   EnrollmentTokenCreateResponse,
+  EnrollmentTokenUpdateInput,
 } from '../types/api';
 import { AgentCoveragePanel } from './AgentCoveragePanel';
 import { AgentDownloadPanel } from './AgentDownloadPanel';
@@ -53,6 +55,10 @@ import { AgentSchedulesPanel } from './AgentSchedulesPanel';
 import { EnrollmentTokensTable, RevokeAgentDialog } from './AgentsSecondaryPanels';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import { EnrollmentTokenModal } from './EnrollmentTokenModal';
+import {
+  EnrollmentTokenDetailModal,
+  EnrollmentTokenEditModal,
+} from './EnrollmentTokenManageModals';
 
 type SectionView = 'fleet' | 'download' | 'coverage' | 'schedules';
 
@@ -92,6 +98,12 @@ export function AgentsSection() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
   const [showTokenModal, setShowTokenModal] = useState(false);
+  const [replaceTokenDefaults, setReplaceTokenDefaults] = useState<{
+    ownerGroupId?: string;
+    label?: string;
+  } | null>(null);
+  const [viewTokenTarget, setViewTokenTarget] = useState<EnrollmentToken | null>(null);
+  const [editTokenTarget, setEditTokenTarget] = useState<EnrollmentToken | null>(null);
   const [inlineEnrollmentToken, setInlineEnrollmentToken] = useState<string>('');
   const [revokeTarget, setRevokeTarget] = useState<AgentSummary | null>(null);
   const [decommissionTarget, setDecommissionTarget] = useState<AgentSummary | null>(null);
@@ -211,6 +223,39 @@ export function AgentsSection() {
     } catch (err) {
       setErrorMessage(extractApiErrorMessage(err));
     }
+  };
+
+  const handleUpdateToken = async (tokenId: string, payload: EnrollmentTokenUpdateInput) => {
+    setErrorMessage(null);
+    setNoticeMessage(null);
+    if (isDemoMode) {
+      setTokens((prev) =>
+        prev.map((t) => {
+          if (t.id !== tokenId) return t;
+          const usedCount = Math.max(0, t.max_uses - t.uses_remaining);
+          const nextMax = payload.max_uses ?? t.max_uses;
+          const nextRemaining = nextMax - usedCount;
+          const nextExpires = payload.expires_in_minutes
+            ? new Date(Date.now() + payload.expires_in_minutes * 60_000).toISOString()
+            : t.expires_at;
+          return {
+            ...t,
+            label: payload.label ?? t.label,
+            owner_group_id: payload.owner_group_id ?? t.owner_group_id,
+            max_uses: nextMax,
+            uses_remaining: nextRemaining,
+            allowed_cidr: 'allowed_cidr' in payload ? (payload.allowed_cidr ?? null) : t.allowed_cidr,
+            expires_at: nextExpires,
+            is_active: !t.revoked_at && nextRemaining > 0 && Date.parse(nextExpires) > Date.now(),
+          };
+        }),
+      );
+      setNoticeMessage('Updated enrollment token.');
+      return;
+    }
+    const updated = await updateEnrollmentTokenApi(apiClient, tokenId, payload);
+    setTokens((prev) => prev.map((t) => (t.id === tokenId ? updated : t)));
+    setNoticeMessage(`Updated enrollment token "${updated.label}".`);
   };
 
   const handleConfirmRevokeAgent = async () => {
@@ -657,7 +702,14 @@ export function AgentsSection() {
 
           <EnrollmentTokensTable
             tokens={tokens}
+            groupNames={groupNames}
             isAdmin={isAdmin}
+            onOpenToken={(tok) => {
+              setViewTokenTarget(tok);
+            }}
+            onEditToken={(tok) => {
+              setEditTokenTarget(tok);
+            }}
             onRevokeToken={(tokenId) => {
               void handleRevokeToken(tokenId);
             }}
@@ -699,12 +751,52 @@ export function AgentsSection() {
         <EnrollmentTokenModal
           teams={teams}
           serverOrigin={serverOrigin}
+          initialOwnerGroupId={replaceTokenDefaults?.ownerGroupId}
+          initialLabel={replaceTokenDefaults?.label}
           onCreateToken={handleCreateToken}
           onTokenCreated={(tokenValue) => {
             setInlineEnrollmentToken(tokenValue);
           }}
           onClose={() => {
             setShowTokenModal(false);
+            setReplaceTokenDefaults(null);
+          }}
+        />
+      )}
+
+      {viewTokenTarget && (
+        <EnrollmentTokenDetailModal
+          token={viewTokenTarget}
+          serverOrigin={serverOrigin}
+          teamName={groupNames.get(viewTokenTarget.owner_group_id) ?? 'Unknown group'}
+          isAdmin={isAdmin}
+          onEdit={() => {
+            const target = viewTokenTarget;
+            setViewTokenTarget(null);
+            setEditTokenTarget(target);
+          }}
+          onReplace={() => {
+            const target = viewTokenTarget;
+            setViewTokenTarget(null);
+            setReplaceTokenDefaults({
+              ownerGroupId: target.owner_group_id,
+              label: target.label,
+            });
+            setShowTokenModal(true);
+          }}
+          onClose={() => {
+            setViewTokenTarget(null);
+          }}
+        />
+      )}
+
+      {editTokenTarget && (
+        <EnrollmentTokenEditModal
+          token={editTokenTarget}
+          teams={teams}
+          onSave={handleUpdateToken}
+          onClose={() => {
+            setEditTokenTarget(null);
           }}
         />
       )}

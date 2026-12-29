@@ -28,6 +28,7 @@ from app.schemas.agent import (
     EnrollmentTokenCreateResponse,
     EnrollmentTokenListResponse,
     EnrollmentTokenResponse,
+    EnrollmentTokenUpdateRequest,
 )
 from app.schemas.agent_operations import BulkOfflineAlertItem
 from app.services.agent_identity import blocklist_revoked_fingerprints, is_agent_offline
@@ -137,6 +138,97 @@ class AgentAdminService:
             ip_address=ip_address,
             details={"label": token_row.label},
         )
+        return self._token_to_response(token_row, now=now)
+
+    async def update_enrollment_token(
+        self,
+        *,
+        token_id: UUID,
+        payload: EnrollmentTokenUpdateRequest,
+        principal: Principal,
+        ip_address: str | None = None,
+    ) -> EnrollmentTokenResponse:
+        self._require_admin(principal)
+        token_row = await self._repo.get_enrollment_token_by_id(
+            tenant_id=principal.tenant_id, token_id=token_id
+        )
+        if token_row is None:
+            raise NotFoundError("Enrollment token was not found.")
+        if token_row.revoked_at is not None:
+            raise ConflictError("Revoked enrollment tokens cannot be edited.")
+
+        fields_set = payload.model_fields_set
+        now = datetime.now(UTC)
+        changes: dict[str, Any] = {}
+
+        if "label" in fields_set and payload.label is not None:
+            cleaned_label = payload.label.strip()
+            if len(cleaned_label) < 2:
+                raise ConflictError("Token label must be at least 2 characters.")
+            if cleaned_label != token_row.label:
+                changes["label"] = {"from": token_row.label, "to": cleaned_label}
+                token_row.label = cleaned_label
+
+        if (
+            "owner_group_id" in fields_set
+            and payload.owner_group_id is not None
+            and payload.owner_group_id != token_row.owner_group_id
+        ):
+            group = await self._iam_repo.get_group_by_id(
+                tenant_id=principal.tenant_id, group_id=payload.owner_group_id
+            )
+            if group is None:
+                raise NotFoundError("Owner group was not found in the active tenant.")
+            changes["owner_group_id"] = {
+                "from": str(token_row.owner_group_id),
+                "to": str(payload.owner_group_id),
+            }
+            token_row.owner_group_id = payload.owner_group_id
+
+        if "allowed_cidr" in fields_set and payload.allowed_cidr != token_row.allowed_cidr:
+            changes["allowed_cidr"] = {
+                "from": token_row.allowed_cidr,
+                "to": payload.allowed_cidr,
+            }
+            token_row.allowed_cidr = payload.allowed_cidr
+
+        if "max_uses" in fields_set and payload.max_uses is not None:
+            used_count = max(0, token_row.max_uses - token_row.uses_remaining)
+            if payload.max_uses < used_count:
+                raise ConflictError(
+                    f"Max uses ({payload.max_uses}) cannot be less than uses already consumed ({used_count})."
+                )
+            if payload.max_uses != token_row.max_uses:
+                new_remaining = payload.max_uses - used_count
+                changes["max_uses"] = {"from": token_row.max_uses, "to": payload.max_uses}
+                changes["uses_remaining"] = {
+                    "from": token_row.uses_remaining,
+                    "to": new_remaining,
+                }
+                token_row.max_uses = payload.max_uses
+                token_row.uses_remaining = new_remaining
+
+        if "expires_in_minutes" in fields_set and payload.expires_in_minutes is not None:
+            new_expires_at = now + timedelta(minutes=payload.expires_in_minutes)
+            changes["expires_at"] = {
+                "from": token_row.expires_at.isoformat(),
+                "to": new_expires_at.isoformat(),
+            }
+            token_row.expires_at = new_expires_at
+
+        if changes:
+            token_row.updated_at = now
+            await self._repo.save_enrollment_token(token_row)
+            await self._audit(
+                tenant_id=principal.tenant_id,
+                actor_user_id=principal.audit_actor_user_id,
+                actor_email=principal.email,
+                action="agent.enrollment_token_updated",
+                target_type="enrollment_token",
+                target_id=str(token_row.id),
+                ip_address=ip_address,
+                details={"changes": changes},
+            )
         return self._token_to_response(token_row, now=now)
 
     async def list_agents(

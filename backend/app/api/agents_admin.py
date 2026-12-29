@@ -32,6 +32,7 @@ from app.schemas.agent import (
     EnrollmentTokenCreateResponse,
     EnrollmentTokenListResponse,
     EnrollmentTokenResponse,
+    EnrollmentTokenUpdateRequest,
 )
 from app.schemas.agent_operations import (
     AgentGroupScheduleListResponse,
@@ -124,6 +125,37 @@ async def list_agent_enrollment_tokens(
     service: AgentAdminService = Depends(get_agent_admin_service),
 ) -> EnrollmentTokenListResponse:
     result = await service.list_enrollment_tokens(principal=principal)
+    await session.commit()
+    return result
+
+
+@agents_admin_v1_router.patch(
+    "/enrollment-tokens/{token_id}",
+    response_model=EnrollmentTokenResponse,
+    dependencies=[Depends(rate_limit_tenant("agent_tokens_update"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+    },
+    summary="Update enrollment token label, owner group, CIDR scope, max uses, or expiry (admin only)",
+)
+async def update_agent_enrollment_token(
+    token_id: UUID,
+    payload: EnrollmentTokenUpdateRequest,
+    request: Request,
+    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
+    service: AgentAdminService = Depends(get_agent_admin_service),
+) -> EnrollmentTokenResponse:
+    result = await service.update_enrollment_token(
+        token_id=token_id,
+        payload=payload,
+        principal=principal,
+        ip_address=extract_client_ip(request, settings),
+    )
     await session.commit()
     return result
 

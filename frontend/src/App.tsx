@@ -48,6 +48,7 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { ScansSection } from './components/ScansSection';
 import { UsersTeamsSection } from './components/UsersTeamsSection';
 import { VulnerabilitiesSection } from './components/VulnerabilitiesSection';
+import { WorkspaceSidebarNav } from './components/WorkspaceSidebarNav';
 import { useAuth } from './context/AuthContext';
 import { getConfiguredApiBaseUrl } from './lib/apiOrigin';
 import { runSystemProbe } from './lib/systemProbe';
@@ -56,6 +57,15 @@ import {
   getNavRoutesForRole,
   isRoleAllowedOnRoute,
 } from './lib/authDomain';
+import {
+  buildNavLayout,
+  clearNavPreferences,
+  createDefaultNavPreferences,
+  getNavLayoutStorageKey,
+  loadNavPreferences,
+  saveNavPreferences,
+  type NavLayoutPreferences,
+} from './lib/navLayout';
 import type { AppRouteId } from './types/api';
 
 const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
@@ -87,6 +97,14 @@ export default function App() {
     user ? getDefaultRouteForRole(user.role, Boolean(user.is_platform_admin)) : 'overview',
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const navStorageKey = getNavLayoutStorageKey(user?.id ?? 'default');
+  const [navPreferences, setNavPreferences] = useState<NavLayoutPreferences>(() =>
+    loadNavPreferences(navStorageKey),
+  );
+
+  useEffect(() => {
+    setNavPreferences(loadNavPreferences(navStorageKey));
+  }, [navStorageKey]);
 
   const configuredBaseUrl = getConfiguredApiBaseUrl();
   const [probeOrigin, setProbeOrigin] = useState<string>(configuredBaseUrl);
@@ -154,12 +172,24 @@ export default function App() {
   }
 
   const navItems = getNavRoutesForRole(user.role, isPlatformAdmin);
+  const navGroups = buildNavLayout(navItems, navPreferences);
   const currentNav = navItems.find((item) => item.id === resolvedSection) ??
     navItems[0] ?? { id: 'mfa-security' as const, label: 'MFA & Session', allowedRoles: [] };
 
   const handleSelectSection = (id: AppRouteId) => {
     setActiveSection(id);
     setMobileNavOpen(false);
+  };
+
+  const handleUpdateNavPreferences = (next: NavLayoutPreferences) => {
+    setNavPreferences(next);
+    saveNavPreferences(navStorageKey, next);
+  };
+
+  const handleResetNavPreferences = () => {
+    const defaults = createDefaultNavPreferences();
+    setNavPreferences(defaults);
+    clearNavPreferences(navStorageKey);
   };
 
   const handleSignOut = async () => {
@@ -180,9 +210,9 @@ export default function App() {
         {/* Desktop Sidebar */}
         <aside
           aria-label="Primary navigation"
-          className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col border-r border-slate-200 bg-white"
+          className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col border-r border-slate-200 bg-white"
         >
-          <div className="flex h-16 items-center border-b border-slate-200 px-6">
+          <div className="flex h-16 shrink-0 items-center border-b border-slate-200 px-6">
             <a
               href={`#${getDefaultRouteForRole(user.role, isPlatformAdmin)}`}
               onClick={(event) => {
@@ -195,30 +225,16 @@ export default function App() {
             </a>
           </div>
 
-          <nav className="flex-1 space-y-1 p-4" aria-label="Role-based workspace navigation">
-            {navItems.map((item) => {
-              const Icon = ROUTE_ICONS[item.id];
-              const isActive = resolvedSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => {
-                    handleSelectSection(item.id);
-                  }}
-                  className={`flex w-full min-h-10 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-                    isActive
-                      ? 'bg-slate-900 text-white'
-                      : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+          <WorkspaceSidebarNav
+            groups={navGroups}
+            activeRouteId={resolvedSection}
+            routeIcons={ROUTE_ICONS}
+            preferences={navPreferences}
+            ariaLabel="Role-based workspace navigation"
+            onSelectRoute={handleSelectSection}
+            onChangePreferences={handleUpdateNavPreferences}
+            onResetPreferences={handleResetNavPreferences}
+          />
 
           <div className="border-t border-slate-200 px-5 py-4 text-xs text-slate-600">
             <p className="font-medium text-slate-900 truncate">{user.full_name}</p>
@@ -247,8 +263,8 @@ export default function App() {
                 setMobileNavOpen(false);
               }}
             />
-            <div className="relative z-10 flex w-64 max-w-[80vw] flex-col bg-white border-r border-slate-200">
-              <div className="flex h-16 items-center justify-between border-b border-slate-200 px-5">
+            <div className="relative z-10 flex h-full w-64 max-w-[80vw] flex-col bg-white border-r border-slate-200">
+              <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 px-5">
                 <span className="text-lg font-bold tracking-tight text-slate-900">Kavach</span>
                 <button
                   type="button"
@@ -261,30 +277,17 @@ export default function App() {
                   <X className="h-5 w-5" aria-hidden="true" />
                 </button>
               </div>
-              <nav className="flex-1 space-y-1 p-4" aria-label="Mobile workspace navigation">
-                {navItems.map((item) => {
-                  const Icon = ROUTE_ICONS[item.id];
-                  const isActive = resolvedSection === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      aria-current={isActive ? 'page' : undefined}
-                      onClick={() => {
-                        handleSelectSection(item.id);
-                      }}
-                      className={`flex w-full min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-                        isActive
-                          ? 'bg-slate-900 text-white'
-                          : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
+              <WorkspaceSidebarNav
+                groups={navGroups}
+                activeRouteId={resolvedSection}
+                routeIcons={ROUTE_ICONS}
+                preferences={navPreferences}
+                ariaLabel="Mobile workspace navigation"
+                minItemHeightClass="min-h-11"
+                onSelectRoute={handleSelectSection}
+                onChangePreferences={handleUpdateNavPreferences}
+                onResetPreferences={handleResetNavPreferences}
+              />
               <div className="border-t border-slate-200 px-5 py-4 text-xs text-slate-600">
                 <p className="font-medium text-slate-900 truncate">{user.full_name}</p>
                 <p className="mt-0.5 font-mono text-slate-500">

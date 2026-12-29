@@ -140,6 +140,11 @@ class AgentRepository(TenantScopedRepository):
         await self._session.flush()
         return token
 
+    async def save_enrollment_token(self, token: EnrollmentToken) -> EnrollmentToken:
+        self._session.add(token)
+        await self._session.flush()
+        return token
+
     # --- Agents ---
 
     async def get_agent_by_id(self, *, tenant_id: UUID, agent_id: UUID) -> Agent | None:

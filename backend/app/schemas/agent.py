@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import ipaddress
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.agent import AgentReleaseChannel, AgentStatus, PackageEcosystem
 from app.schemas.agent_inventory import (
@@ -280,6 +281,27 @@ class EnrollmentTokenCreateRequest(BaseModel):
     max_uses: int = Field(default=1, ge=1, le=100)
     allowed_cidr: str | None = Field(default=None, max_length=64)
     config: AgentPolicyConfig = Field(default_factory=AgentPolicyConfig)
+
+
+class EnrollmentTokenUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    owner_group_id: UUID | None = None
+    label: str | None = Field(default=None, min_length=2, max_length=120)
+    expires_in_minutes: int | None = Field(default=None, ge=5, le=1440)
+    max_uses: int | None = Field(default=None, ge=1, le=100)
+    allowed_cidr: str | None = Field(default=None, max_length=64)
+
+    @field_validator("allowed_cidr")
+    @classmethod
+    def validate_allowed_cidr(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        ipaddress.ip_network(cleaned, strict=False)
+        return cleaned
 
 
 class EnrollmentTokenResponse(BaseModel):

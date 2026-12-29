@@ -104,6 +104,7 @@ export function buildAgentInstallCommands(
   ].join('\n');
 
   const windows = [
+    `$ErrorActionPreference = 'Stop'`,
     `$msi = Join-Path $env:TEMP 'kavach-agent.msi'`,
     `Invoke-WebRequest -UseBasicParsing -Uri '${msiUrl}' -OutFile $msi`,
     `Start-Process msiexec.exe -Wait -ArgumentList '/i', ('"' + $msi + '"'), '/qn', 'SERVER_URL=${origin}', 'ENROLLMENT_TOKEN=${token}'`,

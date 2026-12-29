@@ -33,6 +33,14 @@ export interface EnrollmentTokenFormValues {
   allowed_cidr: string;
 }
 
+export interface EnrollmentTokenUpdateInput {
+  owner_group_id?: string;
+  label?: string;
+  expires_in_minutes?: number;
+  max_uses?: number;
+  allowed_cidr?: string | null;
+}
+
 export type AgentInstallPlatform = 'linux' | 'windows';
 
 export interface AgentInstallCommands {
