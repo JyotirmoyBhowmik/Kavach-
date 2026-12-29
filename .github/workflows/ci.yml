@@ -541,7 +541,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Create or reset ephemeral Neon branch for PR
         id: neon_branch
-        uses: neondatabase/create-branch-action@v5
+        uses: neondatabase/create-branch-action@v6
         with:
           project_id: ${{ secrets.NEON_PROJECT_ID }}
           parent_branch: ${{ vars.NEON_PREVIEW_PARENT_BRANCH || 'main' }}
@@ -624,7 +624,7 @@ jobs:
           fi
       - name: Create pre-migration Neon recovery branch
         if: steps.neon_check.outputs.has_neon == 'true'
-        uses: neondatabase/create-branch-action@v5
+        uses: neondatabase/create-branch-action@v6
         with:
           project_id: ${{ secrets.NEON_PROJECT_ID }}
           parent_branch: main
