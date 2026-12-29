@@ -611,8 +611,19 @@ jobs:
       url: ${{ vars.PRODUCTION_FRONTEND_URL }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check Neon API branch backup configuration
+        id: neon_check
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+        run: |
+          if [ -n "${NEON_API_KEY:-}" ] && [ -n "${NEON_PROJECT_ID:-}" ]; then
+            echo "has_neon=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_neon=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Create pre-migration Neon recovery branch
-        if: secrets.NEON_API_KEY != '' && secrets.NEON_PROJECT_ID != ''
+        if: steps.neon_check.outputs.has_neon == 'true'
         uses: neondatabase/create-branch-action@v5
         with:
           project_id: ${{ secrets.NEON_PROJECT_ID }}

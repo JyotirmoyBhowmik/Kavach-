@@ -64,12 +64,15 @@ jobs:
             -ReleaseKeyID "${{ vars.KAVACH_RELEASE_KEY_ID }}" `
             -ReleasePublicKeyB64 "${{ vars.KAVACH_RELEASE_PUBLIC_KEY_B64 }}"
       - name: Authenticode Sign Windows Binary & MSI (when PFX secret configured)
-        if: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 != '' }}
         shell: pwsh
         env:
           PFX_B64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
           PFX_PASS: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
         run: |
+          if ([string]::IsNullOrWhiteSpace($env:PFX_B64)) {
+            Write-Host "WINDOWS_CODESIGN_PFX_BASE64 not configured; skipping Authenticode signing."
+            exit 0
+          }
           $pfxPath = Join-Path $env:RUNNER_TEMP "kavach-codesign.pfx"
           [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:PFX_B64))
           $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
@@ -104,33 +107,45 @@ jobs:
       - run: pip install cryptography
       - uses: anchore/sbom-action/download-syft@v0
       - uses: sigstore/cosign-installer@v3
-      - name: Export Reproducible SOURCE_DATE_EPOCH
-        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: Export Reproducible SOURCE_DATE_EPOCH and Release Tag
+        run: |
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          TAG="${{ github.ref_name }}"
+          VER="${TAG#agent-v}"
+          if [ -n "${{ inputs.version }}" ]; then VER="${{ inputs.version#v }}"; fi
+          echo "RELEASE_VERSION=${VER}" >> "$GITHUB_ENV"
+          echo "GORELEASER_CURRENT_TAG=v${VER}" >> "$GITHUB_ENV"
       - name: Run GoReleaser (Linux deb/rpm/tar.gz, Windows zip, SBOM, Checksums, Cosign)
         uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
           version: "~> 2"
           workdir: agent
-          args: release --clean --skip=publish
+          args: release --clean --skip=publish,validate
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GORELEASER_CURRENT_TAG: ${{ env.GORELEASER_CURRENT_TAG }}
           KAVACH_RELEASE_KEY_ID: ${{ vars.KAVACH_RELEASE_KEY_ID }}
           KAVACH_RELEASE_PUBLIC_KEY_B64: ${{ vars.KAVACH_RELEASE_PUBLIC_KEY_B64 }}
+      - name: Download Windows MSI Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-msi
+          path: agent/dist
       - name: Merge Windows MSI, Checksums, Cosign Bundle, and Signed Update Manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           KAVACH_RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.KAVACH_RELEASE_SIGNING_PRIVATE_KEY }}
         run: |
+          set -euo pipefail
           TAG="${{ github.ref_name }}"
-          VER="${TAG#agent-v}"
-          if [ -n "${{ inputs.version }}" ]; then VER="${{ inputs.version#v }}"; fi
+          VER="${RELEASE_VERSION}"
           mkdir -p agent/dist
           find agent/dist -maxdepth 1 -type f
-          # Download MSI artifact and merge into checksums.txt + cosign sign it
-          gh run download "${{ github.run_id }}" -n windows-msi -D agent/dist || true
           (cd agent/dist && for f in *.msi; do [ -f "$f" ] && sha256sum "$f" >> checksums.txt && cosign sign-blob --bundle="${f}.sigstore.json" --yes "$f"; done)
-          cosign sign-blob --bundle="agent/dist/checksums.txt.sigstore.json" --yes "agent/dist/checksums.txt"
+          if [ -f agent/dist/checksums.txt ]; then
+            cosign sign-blob --bundle="agent/dist/checksums.txt.sigstore.json" --yes "agent/dist/checksums.txt"
+          fi
           if [ -n "${KAVACH_RELEASE_SIGNING_PRIVATE_KEY:-}" ]; then
             python3 agent/scripts/sign-release-manifest.py \
               --version "$VER" \
@@ -143,7 +158,28 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${{ github.ref_name }}" agent/dist/*.tar.gz agent/dist/*.zip agent/dist/*.deb agent/dist/*.rpm agent/dist/*.msi agent/dist/*.sbom.spdx.json agent/dist/checksums.txt agent/dist/*.sigstore.json agent/dist/release-manifest-*.json \
-            --title "Kavach Agent ${GITHUB_REF_NAME}" \
-            --generate-notes \
-            --clobber || gh release upload "${{ github.ref_name }}" agent/dist/*.tar.gz agent/dist/*.zip agent/dist/*.deb agent/dist/*.rpm agent/dist/*.msi agent/dist/*.sbom.spdx.json agent/dist/checksums.txt agent/dist/*.sigstore.json agent/dist/release-manifest-*.json --clobber
+          set -euo pipefail
+          shopt -s nullglob
+          TAG="${{ github.ref_name }}"
+          assets=(
+            agent/dist/*.tar.gz
+            agent/dist/*.zip
+            agent/dist/*.deb
+            agent/dist/*.rpm
+            agent/dist/*.msi
+            agent/dist/*.sbom.spdx.json
+            agent/dist/checksums.txt
+            agent/dist/*.sigstore.json
+            agent/dist/release-manifest-*.json
+          )
+          if [ "${#assets[@]}" -eq 0 ]; then
+            echo "No release assets found in agent/dist" >&2
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" \
+              --title "Kavach Agent ${TAG}" \
+              --generate-notes
+          fi
