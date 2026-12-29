@@ -50,8 +50,6 @@ archives:
         dst: packaging
       - src: packaging/kavach-agent.service
         dst: packaging
-    archive_meta:
-      mod_timestamp: "{{ .CommitTimestamp }}"
 
 nfpms:
   - id: kavach-agent-linux-pkgs
@@ -67,7 +65,6 @@ nfpms:
       - deb
       - rpm
     bindir: /usr/local/lib/kavach-agent
-    mtime: "{{ .CommitTimestamp }}"
     file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     contents:
       - src: packaging/kavach-agent.service
