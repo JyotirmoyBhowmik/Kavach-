@@ -20,8 +20,10 @@
   },
   "dependencies": {
     "@tanstack/react-query": "5.66.0",
+    "@types/qrcode": "^1.5.6",
     "lucide-react": "0.475.0",
     "openapi-fetch": "0.17.0",
+    "qrcode": "^1.5.4",
     "react": "19.0.1",
     "react-dom": "19.0.1",
     "recharts": "3.11.3"

@@ -1,5 +1,6 @@
-import { useCallback, useState, type FormEvent } from 'react';
-import { AlertCircle, CheckCircle2, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { AlertCircle, CheckCircle2, Copy, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
+import QRCode from 'qrcode';
 import { useAuth } from '../context/AuthContext';
 import { validateMfaCodeInput } from '../lib/authDomain';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
@@ -11,10 +12,47 @@ export function MfaSetupSection() {
   const { user, accessToken, enrollMfa, confirmMfaEnrollment, refreshAccessToken } = useAuth();
 
   const [enrollment, setEnrollment] = useState<MfaEnrollResponse | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'secret' | 'uri' | 'recovery' | null>(null);
   const [confirmCode, setConfirmCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+
+  useEffect(() => {
+    if (!enrollment?.provisioning_uri) {
+      setQrDataUrl(null);
+      return;
+    }
+    let cancelled = false;
+    QRCode.toDataURL(enrollment.provisioning_uri, {
+      width: 208,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#0f172a', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [enrollment?.provisioning_uri]);
+
+  const handleCopy = async (key: 'secret' | 'uri' | 'recovery', value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+    } catch {
+      setError('Unable to copy to clipboard. Please select and copy manually.');
+    }
+  };
 
   const handleStatus = useCallback((msg: string) => {
     setError(null);
@@ -195,32 +233,86 @@ export function MfaSetupSection() {
         {enrollment && (
           <div className="mt-6 space-y-6 border-t border-slate-200 pt-6">
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              <div>
+              <div className="space-y-4">
                 <h3 className="text-sm font-semibold text-slate-900">
-                  1. Add secret to your authenticator app
+                  1. Scan QR code with your authenticator app
                 </h3>
-                <div className="mt-3 space-y-2">
-                  <div>
-                    <span className="block text-xs font-medium text-slate-500">Base32 Secret</span>
-                    <code className="mt-0.5 block rounded border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-900 select-all">
-                      {enrollment.secret}
-                    </code>
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                  <div className="shrink-0 rounded-lg border border-slate-200 bg-white p-2.5 shadow-sm">
+                    {qrDataUrl ? (
+                      <img
+                        src={qrDataUrl}
+                        alt="Scan this QR code in Google Authenticator, Microsoft Authenticator, or Authy"
+                        width={208}
+                        height={208}
+                        className="block h-[208px] w-[208px]"
+                      />
+                    ) : (
+                      <div className="flex h-[208px] w-[208px] items-center justify-center rounded bg-slate-50 text-xs text-slate-500">
+                        Generating QR code…
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <span className="block text-xs font-medium text-slate-500">
-                      Provisioning URI
-                    </span>
-                    <code className="mt-0.5 block rounded border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-700 break-all select-all">
-                      {enrollment.provisioning_uri}
-                    </code>
+                  <div className="min-w-0 flex-1 space-y-3">
+                    <p className="text-xs leading-relaxed text-slate-600">
+                      Open Google Authenticator, Microsoft Authenticator, Authy, or 1Password and
+                      scan this QR code (generated locally in your browser — never sent to a third
+                      party).
+                    </p>
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-slate-500">
+                          Or enter Base32 secret manually
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy('secret', enrollment.secret)}
+                          className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Copy className="h-3 w-3" aria-hidden="true" />
+                          <span>{copiedKey === 'secret' ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      </div>
+                      <code className="mt-1 block rounded border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 break-all select-all">
+                        {enrollment.secret}
+                      </code>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-slate-500">Provisioning URI</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy('uri', enrollment.provisioning_uri)}
+                          className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Copy className="h-3 w-3" aria-hidden="true" />
+                          <span>{copiedKey === 'uri' ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      </div>
+                      <code className="mt-1 block rounded border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-700 break-all select-all">
+                        {enrollment.provisioning_uri}
+                      </code>
+                    </div>
                   </div>
                 </div>
               </div>
 
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">
-                  2. Save single-use recovery codes
-                </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    2. Save single-use recovery codes
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopy('recovery', enrollment.recovery_codes.join('\n'))
+                    }
+                    className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{copiedKey === 'recovery' ? 'Copied all' : 'Copy all'}</span>
+                  </button>
+                </div>
                 <ul className="mt-3 grid grid-cols-2 gap-2">
                   {enrollment.recovery_codes.map((rc) => (
                     <li
