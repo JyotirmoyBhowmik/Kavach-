@@ -911,6 +911,7 @@ class KbFeedSyncService:
                 url=MSRC_UPDATES_URL,
                 etag=state.etag,
                 last_modified=state.last_modified,
+                accept="application/json",
             )
             if idx_resp.not_modified:
                 return KbSyncStepResult(
@@ -920,17 +921,31 @@ class KbFeedSyncService:
                     status=KbSyncStatus.NOT_MODIFIED,
                     not_modified=True,
                 )
+            raw_idx = idx_resp.content.decode("utf-8").strip()
+            if not raw_idx:
+                raise ValueError("MSRC updates index returned an empty response body.")
             wm = parse_iso_datetime(cursor.get("last_release_date")) if isinstance(cursor.get("last_release_date"), str) else None
             releases, idx_malformed = parse_msrc_updates_index(
-                json.loads(idx_resp.content.decode("utf-8")),
+                json.loads(raw_idx),
                 since_modified=wm,
             )
+            releases.sort(
+                key=lambda r: r["current_release_date"] or datetime.min.replace(tzinfo=UTC)
+            )
             combined = ParseBatchResult(malformed_count=idx_malformed)
-            for rel in releases[-6:]:
+            for rel in releases[-2:]:
                 cvrf_url = str(rel["cvrf_url"])
-                doc_resp = await self._http.fetch_bytes(source=target.source, url=cvrf_url)
+                doc_resp = await self._http.fetch_bytes(
+                    source=target.source,
+                    url=cvrf_url,
+                    accept="application/json",
+                )
+                raw_doc = doc_resp.content.decode("utf-8").strip()
+                if not raw_doc:
+                    combined.malformed_count += 1
+                    continue
                 sub = parse_msrc_cvrf_json(
-                    json.loads(doc_resp.content.decode("utf-8")),
+                    json.loads(raw_doc),
                     allowed_windows_distros=frozenset(target.extra.get("windows_distros") or ("windows",)),
                     feed_key=target.feed_key,
                     source_url=cvrf_url,

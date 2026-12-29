@@ -111,3 +111,18 @@ export async function pruneKbApi(client: KavachApiClient): Promise<KbPruneRespon
   return client.requestJson<KbPruneResponse>('/api/v1/kb/prune', { method: 'POST' });
 }
 
+export interface KbSeedBundleResponse {
+  bundle_version: string;
+  advisories_parsed: number;
+  advisories_upserted: number;
+  epss_scores_applied: number;
+  malformed_count: number;
+  cvss_mismatch_count: number;
+}
+
+export async function importKbSeedBundleApi(
+  client: KavachApiClient,
+): Promise<KbSeedBundleResponse> {
+  return client.requestJson<KbSeedBundleResponse>('/api/v1/kb/seed-bundle', { method: 'POST' });
+}
+

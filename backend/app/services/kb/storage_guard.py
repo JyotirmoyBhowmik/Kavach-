@@ -309,7 +309,11 @@ def select_records_to_prune(
         elif explicit_superseded or row_id in superseded_ids:
             prune_adv_ids.append(row_id)
             superseded_count += 1
-        elif (active_eco_l or active_dist_l) and row_id not in remaining_range_adv_ids:
+        elif (
+            (active_eco_l or active_dist_l)
+            and row_id not in remaining_range_adv_ids
+            and str(adv.get("source") or "").strip().lower() not in ("nvd", "cisa_kev", "epss")
+        ):
             prune_adv_ids.append(row_id)
             orphaned_count += 1
 

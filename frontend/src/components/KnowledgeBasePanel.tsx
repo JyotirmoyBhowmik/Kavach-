@@ -5,6 +5,7 @@ import {
   getKbConfigApi,
   getKbFreshnessApi,
   getKbSyncStatusApi,
+  importKbSeedBundleApi,
   listKbAlertsApi,
   pruneKbApi,
   triggerKbSyncApi,
@@ -54,6 +55,7 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isSeeding, setIsSeeding] = useState(false);
   const [isPruning, setIsPruning] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -123,6 +125,23 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
     }
   };
 
+  const handleLoadSeedBundle = async () => {
+    setErrorMessage(null);
+    setFeedback(null);
+    setIsSeeding(true);
+    try {
+      const res = await importKbSeedBundleApi(apiClient);
+      setFeedback(
+        `Seed bundle ${res.bundle_version} loaded (${String(res.advisories_upserted)} advisories upserted, ${String(res.epss_scores_applied)} EPSS scores applied).`,
+      );
+      await loadKb();
+    } catch (err: unknown) {
+      setErrorMessage(extractApiErrorMessage(err));
+    } finally {
+      setIsSeeding(false);
+    }
+  };
+
   const handleSyncNow = async () => {
     setErrorMessage(null);
     setFeedback(null);
@@ -189,15 +208,26 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
         </div>
         <div className="flex items-center gap-2">
           {isAdmin && (
-            <button
-              type="button"
-              disabled={isSyncing}
-              onClick={() => void handleSyncNow()}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
-              <span>{isSyncing ? 'Syncing KB...' : 'Sync KB Now'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={isSeeding || isSyncing}
+                onClick={() => void handleLoadSeedBundle()}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <Database className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isSeeding ? 'Loading Seed...' : 'Load Seed Bundle'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSyncing || isSeeding}
+                onClick={() => void handleSyncNow()}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <span>{isSyncing ? 'Syncing KB...' : 'Sync KB Now'}</span>
+              </button>
+            </>
           )}
           <button
             type="button"
