@@ -187,7 +187,6 @@ async def revoke_agent_enrollment_token(
 @agents_admin_v1_router.delete(
     "/enrollment-tokens/{token_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    response_class=Response,
     dependencies=[Depends(rate_limit_tenant("agent_tokens_delete"))],
     responses={
         401: {"model": ErrorEnvelope},
@@ -204,13 +203,14 @@ async def delete_agent_enrollment_token(
     session: AsyncSession = Depends(get_tenant_db_session),
     settings: Settings = Depends(get_settings),
     service: AgentAdminService = Depends(get_agent_admin_service),
-) -> None:
+) -> Response:
     await service.delete_enrollment_token(
         token_id=token_id,
         principal=principal,
         ip_address=extract_client_ip(request, settings),
     )
     await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @agents_admin_v1_router.get(
