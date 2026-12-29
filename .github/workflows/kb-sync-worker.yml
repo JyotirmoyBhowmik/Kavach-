@@ -6,7 +6,7 @@ on:
       sources:
         description: "Comma-separated KB sources to sync (e.g. cisa_kev,msrc,nvd,epss,osv)"
         required: false
-        default: "cisa_kev,msrc,nvd,epss,osv"
+        default: "nvd,epss,cisa_kev,osv"
       force:
         description: "Force sync ignoring freshness cadence"
         type: boolean
@@ -51,9 +51,9 @@ jobs:
           SECRET_KEY: kb-sync-worker-unused-placeholder-at-least-32-chars!!
           DATABASE_URL: ${{ secrets.PROD_DATABASE_URL || secrets.PROD_MIGRATION_DATABASE_URL }}
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-          KB_SOURCES: ${{ inputs.sources || 'cisa_kev,msrc,nvd,epss,osv' }}
+          KB_SOURCES: ${{ inputs.sources || 'nvd,epss,cisa_kev,osv' }}
           KB_FORCE: ${{ inputs.force || 'true' }}
         run: |
           FORCE_FLAG=""
           if [ "${KB_FORCE}" = "true" ]; then FORCE_FLAG="--force"; fi
-          python scripts/sync_kb.py --sources "${KB_SOURCES}" ${FORCE_FLAG}
+          python -u scripts/sync_kb.py --sources "${KB_SOURCES}" ${FORCE_FLAG}
