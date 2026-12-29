@@ -47,7 +47,7 @@ jobs:
       - name: Run KB sync worker
         working-directory: backend
         env:
-          APP_ENV: production
+          APP_ENV: development
           DATABASE_URL: ${{ secrets.PROD_DATABASE_URL || secrets.PROD_MIGRATION_DATABASE_URL }}
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
           KB_SOURCES: ${{ inputs.sources || 'cisa_kev,msrc,nvd,epss,osv' }}
