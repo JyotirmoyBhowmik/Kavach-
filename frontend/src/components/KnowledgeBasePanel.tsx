@@ -55,6 +55,7 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [syncProgress, setSyncProgress] = useState<string | null>(null);
   const [isSeeding, setIsSeeding] = useState(false);
   const [isPruning, setIsPruning] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -146,17 +147,40 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
     setErrorMessage(null);
     setFeedback(null);
     setIsSyncing(true);
+    const sourcesToSync: KbSource[] =
+      enabledSources.length > 0 ? enabledSources : (['nvd'] as KbSource[]);
+    let totalTargets = 0;
+    let totalUpserted = 0;
+    const failedSources: string[] = [];
     try {
-      const steps = await triggerKbSyncApi(apiClient, { force: true, prune_unused: pruneUnused });
+      for (const [i, src] of sourcesToSync.entries()) {
+        setSyncProgress(`Syncing ${src} (${String(i + 1)}/${String(sourcesToSync.length)})…`);
+        try {
+          const steps = await triggerKbSyncApi(apiClient, {
+            sources: [src],
+            force: true,
+            prune_unused: pruneUnused,
+          });
+          totalTargets += steps.length;
+          totalUpserted += steps.reduce((acc, s) => acc + s.items_upserted, 0);
+          for (const step of steps) {
+            if (step.status === 'failed') {
+              failedSources.push(`${step.feed_key}: ${step.error_message ?? 'failed'}`);
+            }
+          }
+        } catch (err: unknown) {
+          failedSources.push(`${src}: ${extractApiErrorMessage(err)}`);
+        }
+      }
       setFeedback(
-        `KB sync finished (${String(steps.length)} targets processed, ${String(
-          steps.reduce((acc, s) => acc + s.items_upserted, 0),
-        )} advisories updated).`,
+        `KB sync finished (${String(totalTargets)} targets processed, ${String(totalUpserted)} advisories updated).`,
       );
+      if (failedSources.length > 0) {
+        setErrorMessage(`Some feeds did not complete: ${failedSources.join(' · ')}`);
+      }
       await loadKb();
-    } catch (err: unknown) {
-      setErrorMessage(extractApiErrorMessage(err));
     } finally {
+      setSyncProgress(null);
       setIsSyncing(false);
     }
   };
@@ -225,7 +249,7 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
                 className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span>{isSyncing ? 'Syncing KB...' : 'Sync KB Now'}</span>
+                <span>{isSyncing ? (syncProgress ?? 'Syncing KB...') : 'Sync KB Now'}</span>
               </button>
             </>
           )}
