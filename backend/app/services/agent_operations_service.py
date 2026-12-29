@@ -154,7 +154,7 @@ class AgentOperationsService:
             bulk_offline_min_count=payload.bulk_offline_min_count,
             bulk_offline_percent=payload.bulk_offline_percent,
             enabled=payload.enabled,
-            updated_by_user_id=principal.user_id,
+            updated_by_user_id=principal.audit_actor_user_id,
             now=now,
         )
         await self._ops.bump_group_agents_config_version(
@@ -165,7 +165,7 @@ class AgentOperationsService:
         )
         await self._audit.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="agent.group_schedule_updated",
             target_type="group",
@@ -214,14 +214,11 @@ class AgentOperationsService:
             raise NotFoundError("Agent was not found.")
         await enforce_object_access_with_audit(
             principal=principal,
-            resource_tenant_id=agent.tenant_id,
-            owner_group_id=agent.owner_group_id,
+            resource=agent,
             target_type="agent",
             target_id=str(agent.id),
-            action="agent.scan_now",
-            audit_recorder=self._audit.create_event,
+            record_denial=self._audit.create_event,
             ip_address=ip_address,
-            request_id=request_id_ctx.get(),
         )
         if agent.status not in (AgentStatus.ACTIVE.value, AgentStatus.OFFLINE.value):
             raise ConflictError(f"Cannot queue scan-now for agent in status '{agent.status}'.")
@@ -246,7 +243,7 @@ class AgentOperationsService:
             tenant_id=agent.tenant_id,
             agent_id=agent.id,
             owner_group_id=agent.owner_group_id,
-            requested_by_user_id=principal.user_id,
+            requested_by_user_id=principal.audit_actor_user_id,
             nonce=signed["nonce"],
             collector_profile="readonly_default",
             key_id=signed["key_id"],
@@ -261,7 +258,7 @@ class AgentOperationsService:
         saved = await self._ops.create_scan_request(row)
         await self._audit.create_event(
             tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
+            actor_user_id=principal.audit_actor_user_id,
             actor_email=principal.email,
             action="agent.scan_now_requested",
             target_type="agent",

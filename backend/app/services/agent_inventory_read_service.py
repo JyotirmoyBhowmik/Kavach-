@@ -49,14 +49,11 @@ class AgentInventoryReadService:
             raise NotFoundError("Asset was not found.")
         await enforce_object_access_with_audit(
             principal=principal,
-            resource_tenant_id=asset.tenant_id,
-            owner_group_id=asset.owner_group_id,
+            resource=asset,
             target_type="asset",
             target_id=str(asset.id),
-            action="asset.inventory.read",
-            audit_recorder=self._audit_repo.create_event,
+            record_denial=self._audit_repo.create_event,
             ip_address=ip_address,
-            request_id=request_id_ctx.get(),
         )
 
         data: dict[str, Any] = await self._snapshot_repo.list_asset_inventory(

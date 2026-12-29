@@ -505,14 +505,11 @@ class AgentAdminService:
             raise NotFoundError("Agent was not found.")
         await enforce_object_access_with_audit(
             principal=principal,
-            resource_tenant_id=agent.tenant_id,
-            owner_group_id=agent.owner_group_id,
+            resource=agent,
             target_type="agent",
             target_id=str(agent.id),
-            action="agent.read",
-            audit_recorder=self._audit_repo.create_event,
+            record_denial=self._audit_repo.create_event,
             ip_address=ip_address,
-            request_id=request_id_ctx.get(),
         )
         return agent
 
