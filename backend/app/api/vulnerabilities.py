@@ -55,7 +55,13 @@ async def list_vulnerabilities(
     severity: Severity | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=200),
     principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST, Role.REMEDIATOR)
+        require_role(
+            Role.PLATFORM_ADMIN,
+            Role.TENANT_ADMIN,
+            Role.AUDITOR,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+        )
     ),
     service: VulnerabilityRiskService = Depends(get_vulnerability_risk_service),
 ) -> VulnerabilityCatalogListResponse | Response:
@@ -80,7 +86,13 @@ async def list_vulnerabilities(
 )
 async def get_risk_scoring_config(
     principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST, Role.REMEDIATOR)
+        require_role(
+            Role.PLATFORM_ADMIN,
+            Role.TENANT_ADMIN,
+            Role.AUDITOR,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+        )
     ),
     service: VulnerabilityRiskService = Depends(get_vulnerability_risk_service),
 ) -> TenantRiskScoringConfigResponse:
@@ -101,7 +113,7 @@ async def get_risk_scoring_config(
 async def update_risk_scoring_config(
     payload: TenantRiskScoringConfigUpdateRequest,
     request: Request,
-    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: VulnerabilityRiskService = Depends(get_vulnerability_risk_service),
 ) -> TenantRiskScoringConfigResponse:
@@ -124,7 +136,7 @@ async def update_risk_scoring_config(
 )
 async def get_enrichment_status(
     _principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
+        require_role(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
     ),
     service: VulnerabilityRiskService = Depends(get_vulnerability_risk_service),
 ) -> list[EnrichmentFeedStateResponse]:
@@ -141,7 +153,7 @@ async def get_enrichment_status(
 async def trigger_enrichment_sync(
     payload: EnrichmentSyncTriggerRequest,
     request: Request,
-    principal: Principal = Depends(require_role(Role.TENANT_ADMIN)),
+    principal: Principal = Depends(require_role(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN)),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: VulnerabilityRiskService = Depends(get_vulnerability_risk_service),
 ) -> list[EnrichmentSyncStepResult]:
@@ -170,7 +182,13 @@ async def trigger_enrichment_sync(
 async def get_vulnerability_detail(
     vulnerability_id: UUID,
     principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST, Role.REMEDIATOR)
+        require_role(
+            Role.PLATFORM_ADMIN,
+            Role.TENANT_ADMIN,
+            Role.AUDITOR,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+        )
     ),
     service: VulnerabilityRiskService = Depends(get_vulnerability_risk_service),
 ) -> VulnerabilityDetailResponse:

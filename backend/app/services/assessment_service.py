@@ -80,7 +80,7 @@ class AssessmentService:
         reason: str,
         ip_address: str | None,
     ) -> None:
-        await self._audit.record(
+        await self._audit.create_event(
             tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
@@ -338,7 +338,7 @@ class AssessmentService:
         )
         created = await self._repo.create_assessment(record)
 
-        await self._audit.record(
+        await self._audit.create_event(
             tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
@@ -532,7 +532,7 @@ class AssessmentService:
             expires_at=now + timedelta(days=REPORT_RETENTION_DAYS),
         )
         created = await self._repo.create_report(record)
-        await self._audit.record(
+        await self._audit.create_event(
             tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
@@ -660,7 +660,7 @@ class AssessmentService:
                 status_code=500,
             )
 
-        await self._audit.record(
+        await self._audit.create_event(
             tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
@@ -715,7 +715,7 @@ class AssessmentService:
         assessment_dict = self._assessment_to_dict(assessment)
         filename = f"kavach-assessment-{str(assessment.id)[:8]}-{report_type.value}.csv"
 
-        await self._audit.record(
+        await self._audit.create_event(
             tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
@@ -791,7 +791,7 @@ class AssessmentService:
 
         prefix = self._settings.api_v1_prefix.rstrip("/")
         url = f"{self._settings.frontend_url.rstrip('/')}{prefix}/assessments/reports/download-signed?token={token}"
-        await self._audit.record(
+        await self._audit.create_event(
             tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
@@ -848,7 +848,7 @@ class AssessmentService:
             report_id=UUID(claims.report_id),
             ip_address=ip_address,
         )
-        await self._audit.record(
+        await self._audit.create_event(
             tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,
             actor_email=principal.email,
@@ -929,7 +929,7 @@ class AssessmentService:
                 smtp_password=smtp_pwd,
                 smtp_use_tls=self._settings.smtp_use_tls,
             )
-            await self._audit.record(
+            await self._audit.create_event(
                 tenant_id=principal.tenant_id,
                 actor_user_id=principal.user_id,
                 actor_email=principal.email,
