@@ -1,4 +1,4 @@
-import { KavachProblemError, type KavachApiClient } from './client';
+import { KavachProblemError, type KavachApiClient, type ProblemDetails } from './client';
 import type {
   AssessmentCreatePayload,
   AssessmentDetail,
@@ -127,9 +127,11 @@ export async function downloadAssessmentReportApi(
   );
   if (!response.ok) {
     const reqId = response.headers.get('X-Request-ID');
-    const errBody = await response.json().catch(() => null);
+    const errBody: unknown = await response.json().catch(() => null);
     throw new KavachProblemError(
-      errBody && typeof errBody === 'object' && 'code' in errBody ? errBody : null,
+      errBody && typeof errBody === 'object' && 'code' in errBody
+        ? (errBody as ProblemDetails)
+        : null,
       `Unable to download report (HTTP ${String(response.status)})`,
       response.status,
       reqId,
@@ -161,9 +163,11 @@ export async function streamAssessmentCsvApi(
   );
   if (!response.ok) {
     const reqId = response.headers.get('X-Request-ID');
-    const errBody = await response.json().catch(() => null);
+    const errBody: unknown = await response.json().catch(() => null);
     throw new KavachProblemError(
-      errBody && typeof errBody === 'object' && 'code' in errBody ? errBody : null,
+      errBody && typeof errBody === 'object' && 'code' in errBody
+        ? (errBody as ProblemDetails)
+        : null,
       `Unable to stream CSV report (HTTP ${String(response.status)})`,
       response.status,
       reqId,

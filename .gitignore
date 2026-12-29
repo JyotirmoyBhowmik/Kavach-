@@ -23,4 +23,6 @@ test-results/
 *.db
 agent/dist/
 agent/dist-win/
+.antigravity/
+.vscode/
 

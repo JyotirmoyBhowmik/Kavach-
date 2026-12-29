@@ -328,7 +328,7 @@ jobs:
           docker run --rm -v "${{ github.workspace }}:/repo" ghcr.io/gitleaks/gitleaks:v8.24.0 \
             detect --source=/repo --verbose --redact
       - name: Run Trivy filesystem vulnerability & misconfiguration scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -348,7 +348,7 @@ jobs:
         run: docker build -t kavach-backend:${{ github.sha }} -f ./backend/Dockerfile ./backend
       - name: Scan Backend Docker image with Trivy
         if: hashFiles('backend/Dockerfile') != ''
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: kavach-backend:${{ github.sha }}
           format: sarif

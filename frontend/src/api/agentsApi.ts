@@ -53,7 +53,7 @@ export async function listAgentsApi(
       },
     },
   });
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to load endpoint agents');
   }
   return data;
@@ -63,7 +63,7 @@ export async function listAgentOfflineAlertsApi(
   client: KavachApiClient,
 ): Promise<AgentOfflineAlertListResponse> {
   const { data, error, response } = await client.GET('/api/v1/agents/alerts');
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to load offline agent alerts');
   }
   return data;
@@ -73,7 +73,7 @@ export async function listEnrollmentTokensApi(
   client: KavachApiClient,
 ): Promise<EnrollmentTokenListResponse> {
   const { data, error, response } = await client.GET('/api/v1/agents/enrollment-tokens');
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to load enrollment tokens');
   }
   return data;
@@ -86,7 +86,7 @@ export async function createEnrollmentTokenApi(
   const { data, error, response } = await client.POST('/api/v1/agents/enrollment-tokens', {
     body: payload,
   });
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to create enrollment token');
   }
   return data;
@@ -102,7 +102,7 @@ export async function revokeEnrollmentTokenApi(
       params: { path: { token_id: tokenId } },
     },
   );
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to revoke enrollment token');
   }
   return data;
@@ -131,7 +131,7 @@ export async function revokeAgentApi(
     params: { path: { agent_id: agentId } },
     body: reason ? { reason } : {},
   });
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to revoke agent');
   }
   return data;
@@ -152,7 +152,7 @@ export async function getAssetAgentInventoryApi(
       },
     },
   });
-  if (error || !data) {
+  if (!data) {
     throwIfError(error, response, 'Unable to load endpoint inventory for asset');
   }
   return data;
