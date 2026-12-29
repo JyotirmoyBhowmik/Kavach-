@@ -112,7 +112,8 @@ jobs:
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
           TAG="${{ github.ref_name }}"
           VER="${TAG#agent-v}"
-          if [ -n "${{ inputs.version }}" ]; then VER="${{ inputs.version#v }}"; fi
+          INPUT_VER="${{ inputs.version }}"
+          if [ -n "$INPUT_VER" ]; then VER="${INPUT_VER#v}"; fi
           echo "RELEASE_VERSION=${VER}" >> "$GITHUB_ENV"
           echo "GORELEASER_CURRENT_TAG=v${VER}" >> "$GITHUB_ENV"
       - name: Run GoReleaser (Linux deb/rpm/tar.gz, Windows zip, SBOM, Checksums, Cosign)
@@ -124,7 +125,6 @@ jobs:
           args: release --clean --skip=publish,validate
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GORELEASER_CURRENT_TAG: ${{ env.GORELEASER_CURRENT_TAG }}
           KAVACH_RELEASE_KEY_ID: ${{ vars.KAVACH_RELEASE_KEY_ID }}
           KAVACH_RELEASE_PUBLIC_KEY_B64: ${{ vars.KAVACH_RELEASE_PUBLIC_KEY_B64 }}
       - name: Download Windows MSI Artifact
