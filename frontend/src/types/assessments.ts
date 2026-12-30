@@ -39,7 +39,7 @@ export interface AssessmentFindingItem {
   finding_id: string;
   asset_id: string;
   asset_name: string;
-  asset_environment: AssetEnvironment | string;
+  asset_environment: AssetEnvironment | (string & {});
   owner_group_id: string;
   owner_group_name: string;
   os_family: string | null;
@@ -50,7 +50,7 @@ export interface AssessmentFindingItem {
   cve_id: string | null;
   canonical_vuln_key: string;
   title: string;
-  severity: Severity | string;
+  severity: Severity | (string & {});
   status: string;
   is_open: boolean;
   risk_score: number;
@@ -58,9 +58,9 @@ export interface AssessmentFindingItem {
   epss_score: number | null;
   is_kev: boolean;
   sla_due: string | null;
-  sla_status: 'overdue' | 'approaching' | 'compliant' | 'closed' | 'unscheduled' | string;
+  sla_status: 'overdue' | 'approaching' | 'compliant' | 'closed' | 'unscheduled' | (string & {});
   scanner: string;
-  match_confidence: 'high' | 'medium' | 'low' | string | null;
+  match_confidence: 'high' | 'medium' | 'low' | (string & {}) | null;
   match_explanation: string | null;
   evidence: AssessmentFindingEvidence;
   remediation: RemediationGuidance;
@@ -75,7 +75,7 @@ export interface AssessmentConfigCheckItem {
   check_id: string;
   benchmark: string;
   title: string;
-  status: 'pass' | 'fail' | 'warn' | 'not_applicable' | 'error' | string;
+  status: 'pass' | 'fail' | 'warn' | 'not_applicable' | 'error' | (string & {});
   expected: string | null;
   observed_summary: string | null;
   checked_at: string | null;

@@ -37,7 +37,7 @@ export function formatConfidenceLabel(confidence: MatchConfidence | null): strin
 }
 
 export function formatVexStateLabel(state: VexState): string {
-  return VEX_STATE_LABELS[state] ?? state;
+  return VEX_STATE_LABELS[state];
 }
 
 export function formatVexJustificationLabel(justification: string | null): string {

@@ -116,11 +116,11 @@ export function filterDiffItems(
   });
 }
 
-export function canCreateAssessmentForRole(role: Role | string): boolean {
+export function canCreateAssessmentForRole(role: Role | (string & {})): boolean {
   return role === 'admin' || role === 'tenant_admin' || role === 'platform_admin' || role === 'analyst';
 }
 
-export function getAllowedReportTypesForRole(role: Role | string): AssessmentReportType[] {
+export function getAllowedReportTypesForRole(role: Role | (string & {})): AssessmentReportType[] {
   if (role === 'executive') {
     return ['executive_summary'];
   }

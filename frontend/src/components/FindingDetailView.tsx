@@ -460,7 +460,7 @@ export function FindingDetailView({
                       <span className="ml-2 font-mono text-slate-600">{ver.target_summary}</span>
                     )}
                   </p>
-                  {Object.keys(ver.evidence ?? {}).length > 0 && (
+                  {Object.keys(ver.evidence).length > 0 && (
                     <p className="font-mono text-[11px] text-slate-500">
                       {Object.entries(ver.evidence)
                         .map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`)

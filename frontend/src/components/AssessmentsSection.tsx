@@ -135,7 +135,7 @@ export function AssessmentsSection() {
     enabled: Boolean(user),
   });
 
-  const assessments = listQuery.data?.items ?? [];
+  const assessments = useMemo(() => listQuery.data?.items ?? [], [listQuery.data?.items]);
 
   useEffect(() => {
     if (assessments.length === 0) {
@@ -155,24 +155,32 @@ export function AssessmentsSection() {
 
   const detailQuery = useQuery({
     queryKey: ['assessment-detail', selectedAssessmentId],
-    queryFn: () => getAssessmentDetailApi(apiClient, selectedAssessmentId!),
+    queryFn: () => {
+      if (!selectedAssessmentId) throw new Error('No assessment selected');
+      return getAssessmentDetailApi(apiClient, selectedAssessmentId);
+    },
     enabled: Boolean(selectedAssessmentId),
   });
 
   const diffQuery = useQuery({
     queryKey: ['assessment-diff', selectedAssessmentId, againstIdOverride],
-    queryFn: () =>
-      getAssessmentDiffApi(
+    queryFn: () => {
+      if (!selectedAssessmentId) throw new Error('No assessment selected');
+      return getAssessmentDiffApi(
         apiClient,
-        selectedAssessmentId!,
+        selectedAssessmentId,
         againstIdOverride ? againstIdOverride : undefined,
-      ),
+      );
+    },
     enabled: Boolean(selectedAssessmentId) && activeTab === 'diff',
   });
 
   const reportsQuery = useQuery({
     queryKey: ['assessment-reports', selectedAssessmentId],
-    queryFn: () => listAssessmentReportsApi(apiClient, selectedAssessmentId!),
+    queryFn: () => {
+      if (!selectedAssessmentId) throw new Error('No assessment selected');
+      return listAssessmentReportsApi(apiClient, selectedAssessmentId);
+    },
     enabled: Boolean(selectedAssessmentId) && activeTab === 'reports',
   });
 
@@ -718,7 +726,7 @@ export function AssessmentsSection() {
                     { id: 'overview', label: 'Overview & Inputs' },
                     {
                       id: 'findings',
-                      label: `Findings & Remediation (${detail.findings_snapshot.length})`,
+                      label: `Findings & Remediation (${String(detail.findings_snapshot.length)})`,
                     },
                     { id: 'diff', label: 'Baseline Diff' },
                     { id: 'reports', label: 'Config & Reports' },
@@ -1054,7 +1062,8 @@ export function AssessmentsSection() {
                               <span
                                 className={`rounded border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase ${
                                   SEVERITY_BADGE_CLASSES[f.severity.toLowerCase()] ??
-                                  SEVERITY_BADGE_CLASSES.info
+                                  SEVERITY_BADGE_CLASSES.info ??
+                                  ''
                                 }`}
                               >
                                 {f.severity}
@@ -1137,9 +1146,11 @@ export function AssessmentsSection() {
                             {f.remediation.command && (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  void handleCopyText(f.finding_id, f.remediation.command!)
-                                }
+                                onClick={() => {
+                                  if (f.remediation.command) {
+                                    void handleCopyText(f.finding_id, f.remediation.command);
+                                  }
+                                }}
                                 className="inline-flex min-h-7 items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
                               >
                                 {copiedId === f.finding_id ? (
@@ -1305,7 +1316,7 @@ export function AssessmentsSection() {
                                 <td className="px-4 py-2.5 whitespace-nowrap">
                                   <span
                                     className={`inline-block rounded border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase ${
-                                      DIFF_BADGE_CLASSES[row.change_type]
+                                      DIFF_BADGE_CLASSES[row.change_type] ?? ''
                                     }`}
                                   >
                                     {row.change_type}
@@ -1326,7 +1337,8 @@ export function AssessmentsSection() {
                                   <span
                                     className={`inline-block rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
                                       SEVERITY_BADGE_CLASSES[row.severity.toLowerCase()] ??
-                                      SEVERITY_BADGE_CLASSES.info
+                                      SEVERITY_BADGE_CLASSES.info ??
+                                      ''
                                     }`}
                                   >
                                     {row.severity}
@@ -1624,7 +1636,8 @@ export function AssessmentsSection() {
                                   <span
                                     className={`inline-block rounded border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${
                                       CONFIG_STATUS_CLASSES[chk.status.toLowerCase()] ??
-                                      CONFIG_STATUS_CLASSES.not_applicable
+                                      CONFIG_STATUS_CLASSES.not_applicable ??
+                                      ''
                                     }`}
                                   >
                                     {chk.status}

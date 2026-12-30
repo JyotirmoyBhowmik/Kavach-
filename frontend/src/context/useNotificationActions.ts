@@ -325,6 +325,7 @@ export function useNotificationActions(args: NotificationHookArgs) {
     setDemoFindingActivities,
     setDemoFindingExceptions,
     setDemoWorkflowOverrides,
+    setInAppNotifications,
     user,
   ]);
 

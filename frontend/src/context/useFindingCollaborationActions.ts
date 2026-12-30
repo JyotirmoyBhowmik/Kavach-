@@ -336,6 +336,7 @@ export function useFindingCollaborationActions(args: FindingCollaborationHookArg
       demoFindingsItems,
       isDemoMode,
       refreshFindings,
+      setDemoFindingActivities,
       setDemoFindingExceptions,
       setDemoWorkflowOverrides,
       user,

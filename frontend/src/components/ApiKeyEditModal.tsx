@@ -124,23 +124,27 @@ export function ApiKeyEditModal({
               Scoped Permissions ({scopes.length} selected)
             </legend>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {ALLOWED_API_KEY_SCOPES.map((scope) => (
-                <label
-                  key={scope}
-                  className="flex items-start gap-2 rounded border border-slate-200 px-3 py-2 text-xs text-slate-700"
-                >
-                  <input
-                    type="checkbox"
-                    checked={scopes.includes(scope)}
-                    onChange={() => { toggleScope(scope); }}
-                    className="mt-0.5 h-4 w-4 rounded border-slate-300"
-                  />
-                  <span>
-                    <span className="block font-mono font-semibold text-slate-900">{scope}</span>
-                    <span className="block text-slate-500">{API_KEY_SCOPE_LABELS[scope]}</span>
-                  </span>
-                </label>
-              ))}
+              {ALLOWED_API_KEY_SCOPES.map((scope) => {
+                const scopeId = `edit-apikey-scope-${scope}`;
+                return (
+                  <div
+                    key={scope}
+                    className="flex items-start gap-2 rounded border border-slate-200 px-3 py-2 text-xs text-slate-700"
+                  >
+                    <input
+                      id={scopeId}
+                      type="checkbox"
+                      checked={scopes.includes(scope)}
+                      onChange={() => { toggleScope(scope); }}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                    />
+                    <label htmlFor={scopeId} className="cursor-pointer">
+                      <span className="block font-mono font-semibold text-slate-900">{scope}</span>
+                      <span className="block text-slate-500">{API_KEY_SCOPE_LABELS[scope]}</span>
+                    </label>
+                  </div>
+                );
+              })}
             </div>
           </fieldset>
           <div className="flex justify-end gap-2 pt-2">

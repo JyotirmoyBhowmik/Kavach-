@@ -252,10 +252,10 @@ export function FindingExceptionsAndTimeline({
           <div className="divide-y divide-slate-200">
             {detail.activities.map((act) => {
               const rawEvidence =
-                act.details && typeof act.details.evidence === 'object' && act.details.evidence !== null
+                typeof act.details.evidence === 'object' && act.details.evidence !== null
                   ? (act.details.evidence as Record<string, unknown>)
                   : act.details;
-              const evidenceEntries = Object.entries(rawEvidence ?? {}).filter(
+              const evidenceEntries = Object.entries(rawEvidence).filter(
                 ([, val]) => val !== null && val !== undefined && val !== '',
               );
               return (

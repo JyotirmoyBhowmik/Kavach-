@@ -428,16 +428,14 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
         status,
         approaching_threshold_hours: slaPolicy.approaching_threshold_hours,
       });
-      const nextVerifications = createdVerRecord
+      const nextVerifications: FindingVerification[] = createdVerRecord
         ? [createdVerRecord, ...(detail.verifications ?? [])]
         : status === 'verified' || isReopening
-          ? (detail.verifications ?? []).map((v) =>
+          ? (detail.verifications ?? []).map((v): FindingVerification =>
               v.status === 'scheduled' || v.status === 'verifying'
                 ? {
                     ...v,
-                    status: (status === 'verified' ? 'verified' : 'regressed') as
-                      | 'verified'
-                      | 'regressed',
+                    status: status === 'verified' ? 'verified' : 'regressed',
                     completed_at: now,
                     updated_at: now,
                     evidence: nextVerificationEvidence ?? v.evidence,
@@ -602,7 +600,8 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
   );
 
   const simulateFindingVerificationOutcome = useCallback(
-    async (findingId: string, outcome: 'verified' | 'regressed'): Promise<FindingDetail> => {
+    (findingId: string, outcome: 'verified' | 'regressed'): Promise<FindingDetail> =>
+      Promise.resolve().then(() => {
       if (!user) throw new Error('Authentication required.');
       if (!isDemoMode) {
         throw new Error('Verification simulation is only available in interactive demo mode.');
@@ -780,7 +779,7 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
         activities: [act, ...detail.activities],
         updated_at: now,
       };
-    },
+    }),
     [
       appendAudit,
       buildDemoFindingDetail,

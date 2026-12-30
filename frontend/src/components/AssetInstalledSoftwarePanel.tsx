@@ -95,14 +95,20 @@ export function AssetInstalledSoftwarePanel({ assetId }: AssetInstalledSoftwareP
           <div>
             <span className="font-medium text-slate-500">Operating System</span>
             <p className="text-slate-900">
-              {String(inventory.latest_snapshot.os_info['name'] ?? 'Unknown')}{' '}
-              {String(inventory.latest_snapshot.os_info['version'] ?? '')}
+              {typeof inventory.latest_snapshot.os_info['name'] === 'string'
+                ? inventory.latest_snapshot.os_info['name']
+                : 'Unknown'}{' '}
+              {typeof inventory.latest_snapshot.os_info['version'] === 'string'
+                ? inventory.latest_snapshot.os_info['version']
+                : ''}
             </p>
           </div>
           <div>
             <span className="font-medium text-slate-500">Kernel Release</span>
             <p className="font-mono text-slate-900">
-              {String(inventory.latest_snapshot.kernel_info['release'] ?? '—')}
+              {typeof inventory.latest_snapshot.kernel_info['release'] === 'string'
+                ? inventory.latest_snapshot.kernel_info['release']
+                : '—'}
             </p>
           </div>
           <div>

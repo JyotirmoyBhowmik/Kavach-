@@ -397,7 +397,7 @@ export function computeReopenMetricsClient(
   let reopenedFindingsCount = 0;
   let totalReopenedEvents = 0;
   for (const f of findings) {
-    const reopenedCount = f.reopened_count ?? 0;
+    const reopenedCount = f.reopened_count;
     const isResolvedNow = f.status === 'fixed' || f.status === 'verified';
     if (isResolvedNow || reopenedCount > 0) {
       everResolvedCount += 1;

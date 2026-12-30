@@ -300,7 +300,7 @@ export function summarizeScopeCounts(scopes: readonly ScanScopeRecord[]) {
   for (const s of scopes) {
     if (s.status === 'approved') approved += 1;
     else if (s.status === 'pending_approval') pending += 1;
-    else if (s.status === 'revoked' || s.status === 'rejected') revoked += 1;
+    else revoked += 1;
   }
   return { total: scopes.length, approved, pending, revoked };
 }

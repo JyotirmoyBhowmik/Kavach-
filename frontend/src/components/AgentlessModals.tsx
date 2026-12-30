@@ -325,16 +325,18 @@ export function CreateScopeModal({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {ALL_ENGINES.map((engine) => {
                 const checked = allowedEngines.includes(engine.id);
+                const checkboxId = `agentless-engine-${engine.id}`;
                 return (
-                  <label
+                  <div
                     key={engine.id}
-                    className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-2.5 text-xs ${
+                    className={`flex items-start gap-2.5 rounded-md border p-2.5 text-xs ${
                       checked
                         ? 'border-slate-900 bg-slate-50 text-slate-900'
                         : 'border-slate-200 bg-white text-slate-600'
                     }`}
                   >
                     <input
+                      id={checkboxId}
                       type="checkbox"
                       checked={checked}
                       onChange={() => {
@@ -342,11 +344,11 @@ export function CreateScopeModal({
                       }}
                       className="mt-0.5"
                     />
-                    <span>
+                    <label htmlFor={checkboxId} className="cursor-pointer">
                       <span className="block font-semibold text-slate-900">{engine.label}</span>
                       <span className="block text-slate-600">{engine.note}</span>
-                    </span>
-                  </label>
+                    </label>
+                  </div>
                 );
               })}
             </div>

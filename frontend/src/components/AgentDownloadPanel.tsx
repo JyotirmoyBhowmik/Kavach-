@@ -72,7 +72,7 @@ export function AgentDownloadPanel({
   }, [isDemoMode, origin]);
 
   const handleCopy = (text: string, id: string) => {
-    if (!navigator.clipboard) return;
+    if (typeof navigator.clipboard.writeText !== 'function') return;
     void navigator.clipboard
       .writeText(text)
       .then(() => {
