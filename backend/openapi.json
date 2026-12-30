@@ -60540,6 +60540,38 @@
         "tags": ["exposure-graph"]
       }
     },
+    "/api/v1/enterprise/governance/deletion-plan": {
+      "post": {
+        "operationId": "planTenantDeletion",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "Generate DPDP/GDPR verified tenant deletion order & completeness receipt",
+        "tags": ["enterprise"]
+      }
+    },
+    "/api/v1/enterprise/plans/check": {
+      "post": {
+        "operationId": "checkTenantPlanQuota",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "Check tenant usage metering against configured plan limits",
+        "tags": ["enterprise"]
+      }
+    },
+    "/api/v1/enterprise/siem/preview": {
+      "post": {
+        "operationId": "previewSiemAuditEvent",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "Preview HMAC-signed SIEM audit log envelope (syslog, webhook, S3)",
+        "tags": ["enterprise"]
+      }
+    },
+    "/api/v1/enterprise/sso/validate": {
+      "post": {
+        "operationId": "validateTenantSsoConfig",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "Validate SAML 2.0 / OIDC SSO config, JIT role mapping, and IP allow-list CIDRs",
+        "tags": ["enterprise"]
+      }
+    },
     "/api/v1/vex-suppressions": {
       "get": {
         "operationId": "listVexSuppressions",
