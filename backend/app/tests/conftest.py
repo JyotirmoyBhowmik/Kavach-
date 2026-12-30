@@ -2061,7 +2061,11 @@ class FakeSchedulerRepository:
             for user in self._store.users.values()
             if user.tenant_id == tenant_id
             and user.is_active
-            and user.role in (Role.TENANT_ADMIN.value, Role.PLATFORM_ADMIN.value, "admin")
+            and (
+                getattr(user, "role", None)
+                or (user.role_record.name if getattr(user, "role_record", None) else "")
+            )
+            in (Role.TENANT_ADMIN.value, Role.PLATFORM_ADMIN.value, "admin")
         ]
         return sorted(set(emails))
 

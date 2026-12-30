@@ -85,6 +85,7 @@ class FakeSeedRepository:
     async def create_organization(self, *, name: str, slug: str) -> FakeOrganization:
         org = FakeOrganization(id=uuid4(), name=name.strip(), slug=slug.strip().lower())
         self.organizations[org.id] = org
+        self._store.tenants[org.id] = org  # type: ignore[assignment]
         return org
 
     async def get_role_by_name(self, name: str) -> FakeRoleRecord | None:

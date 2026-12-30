@@ -135,8 +135,10 @@ class _StubResumableConnector:
                 asset=NormalizedAsset(
                     name="srv-sched-01",
                     hostname="srv-sched-01.prod.internal",
-                    ip="10.42.0.10",
-                    identifiers=[NormalizedAssetIdentifier(kind="hostname", value="srv-sched-01")],
+                    ip_address="10.42.0.10",
+                    identifiers=(
+                        NormalizedAssetIdentifier(kind="hostname", value="srv-sched-01"),
+                    ),
                 ),
             )
             return ConnectorBatch(
@@ -154,8 +156,8 @@ class _StubResumableConnector:
             asset=NormalizedAsset(
                 name="srv-sched-02",
                 hostname="srv-sched-02.prod.internal",
-                ip="10.42.0.11",
-                identifiers=[NormalizedAssetIdentifier(kind="hostname", value="srv-sched-02")],
+                ip_address="10.42.0.11",
+                identifiers=(NormalizedAssetIdentifier(kind="hostname", value="srv-sched-02"),),
             ),
         )
         return ConnectorBatch(

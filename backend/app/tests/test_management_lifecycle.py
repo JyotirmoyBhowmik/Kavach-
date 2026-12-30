@@ -450,14 +450,14 @@ async def test_user_agent_asset_apikey_and_connector_lifecycle_and_cross_tenant_
         await client.post(
             f"/api/v1/connectors/{conn_id}/rotate-credentials",
             headers=hdr_b,
-            json={"credentials": {"api_token": "secret"}},
+            json={"credentials": {"bearer_token": "secret"}},
         )
     ).status_code == 404
     rot = await client.post(
         f"/api/v1/connectors/{conn_id}/rotate-credentials",
         headers=hdr_a,
         json={
-            "credentials": {"api_token": "new-secret-token-value"},
+            "credentials": {"bearer_token": "new-secret-token-value"},
             "clear_last_error": True,
         },
     )

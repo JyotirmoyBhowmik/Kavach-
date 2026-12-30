@@ -651,7 +651,7 @@ async def test_platform_admin_tenant_onboarding_invite_link_and_redemption(
     assert onboard_resp.status_code == 201
     onboarded = onboard_resp.json()
     new_tenant_id = UUID(onboarded["tenant"]["id"])
-    invite_url = onboarded["initial_invite"]["invite_url"]
+    invite_url = onboarded["invite"]["invite_url"]
     assert invite_url.startswith(f"{test_settings.frontend_url.rstrip('/')}/accept-invite?token=")
     token = parse_qs(urlparse(invite_url).query)["token"][0]
     assert len(token) >= 24

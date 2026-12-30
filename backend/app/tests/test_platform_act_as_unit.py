@@ -511,7 +511,7 @@ async def test_tampered_expired_acting_token_and_rate_limit_rejected(
     ).status_code == 401
 
     # Rate limit after 20 starts
-    await rate_limiter.clear()
+    rate_limiter._memory_buckets.clear()
     for idx in range(20):
         res = await client.post(
             "/api/v1/platform/act-as",
@@ -597,8 +597,12 @@ async def test_suspension_blocks_user_login_refresh_and_agent_checkins_while_ret
                 + ("A" * 100)
                 + "\n-----END CERTIFICATE REQUEST-----",
                 agent_version="1.0.0",
-                os={"family": "linux", "name": "Ubuntu", "version": "24.04", "arch": "x86_64"},
-                identity_signals={"hostname": "web-1"},
+                os={"family": "linux", "name": "Ubuntu", "version": "24.04", "arch": "amd64"},
+                identity_signals={
+                    "hostname": "web-1",
+                    "machine_id_sha256": "a" * 64,
+                    "boot_id": "11111111-1111-1111-1111-111111111111",
+                },
             )
         )
     with pytest.raises(AuthorizationError, match="suspended"):

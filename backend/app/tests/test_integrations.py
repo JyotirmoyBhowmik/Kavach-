@@ -454,7 +454,7 @@ async def test_user_slack_and_email_preferences_enforced_on_assignment(
     assert a1.status_code == 200
     assert not any(e["to_email"] == "alice@alpha.example.com" for e in store.sent_emails)
     assert len(store.sent_slack_webhooks) == 1
-    assert "@alice-sec" in store.sent_slack_webhooks[0]["payload"]["text"]
+    assert "@alice-sec" in store.sent_slack_webhooks[0]["json"]["text"]
 
     # Re-assign finding to Bob -> email sent to Bob, Slack skipped due to Bob's opt-out
     store.sent_emails.clear()
@@ -504,7 +504,7 @@ async def test_api_key_lifecycle_hashed_storage_scopes_and_revocation(
         json={
             "name": "CI Compliance Reader",
             "description": "Reads findings only",
-            "role": "analyst",
+            "role": "tenant_admin",
             "scopes": ["findings:read"],
             "expires_in_days": 30,
         },
