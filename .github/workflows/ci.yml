@@ -572,7 +572,7 @@ jobs:
           python -m pip install --quiet -r requirements.txt
           alembic upgrade head
       - name: Install Vercel CLI
-        run: npm install --global vercel@39.3.0
+        run: npm install --global vercel@latest
       - name: Deploy Backend Preview to Vercel (bound to Neon PR branch)
         id: vercel_backend
         working-directory: backend
@@ -650,7 +650,7 @@ jobs:
           python -m pip install --quiet -r requirements.txt
           alembic upgrade head
       - name: Install Vercel CLI
-        run: npm install --global vercel@39.3.0
+        run: npm install --global vercel@latest
       - name: Deploy Backend Production to Vercel
         id: vercel_prod_backend
         working-directory: backend
