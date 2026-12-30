@@ -696,7 +696,7 @@ async def test_microsoft_defender_api_lifecycle_independent_runs_and_tenant_isol
         headers=headers_a,
         json={"sources": [DEFENDER_SOURCE_CLOUD]},
     )
-    assert cloud_run_resp.status_code == 200, cloud_run_resp.text
+    assert cloud_run_resp.status_code == 202, cloud_run_resp.text
     cloud_run = cloud_run_resp.json()
     assert cloud_run["status"] == "completed"
     assert cloud_run["new_count"] >= 1
@@ -707,7 +707,7 @@ async def test_microsoft_defender_api_lifecycle_independent_runs_and_tenant_isol
         headers=headers_a,
         json={"sources": [DEFENDER_SOURCE_ENDPOINT]},
     )
-    assert ep_run_resp.status_code == 200, ep_run_resp.text
+    assert ep_run_resp.status_code == 202, ep_run_resp.text
     ep_run = ep_run_resp.json()
     assert ep_run["status"] == "completed"
     assert ep_run["new_count"] == 1

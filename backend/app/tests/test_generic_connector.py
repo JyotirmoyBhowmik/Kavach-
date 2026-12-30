@@ -19,6 +19,7 @@ from app.connectors.generic import (
     validate_generic_connector_config,
 )
 from app.connectors.safe_jsonpath import SafeJsonPathError, compile_safe_jsonpath
+from app.core.config import Settings
 from app.core.errors import ConnectorError, ConnectorHostNotAllowedError, ErrorCode
 from app.core.security import Role
 from app.models.connector import FindingSourceState
@@ -130,7 +131,9 @@ async def test_generic_rest_pull_auth_api_key_header() -> None:
     assert val.ok is True
     assert val.checked_host == "api.vendor.example.com"
 
-    batch = await connector.start_or_resume(creds, config, cursor=None, time_budget_seconds=30)
+    batch = await connector.start_or_resume(
+        None, creds, config, deadline_monotonic=time.monotonic() + 30.0
+    )
     assert batch.has_more is False
     assert len(batch.findings) == 1
     assert batch.findings[0].source_finding_id == "generic:FIND-0001"
@@ -160,10 +163,10 @@ async def test_generic_rest_pull_auth_bearer_and_basic() -> None:
         "mapping": BASE_MAPPING,
     }
     batch = await bearer_conn.start_or_resume(
+        None,
         {"bearer_token": "ro_bearer_abc"},
         bearer_cfg,
-        cursor=None,
-        time_budget_seconds=30,
+        deadline_monotonic=time.monotonic() + 30.0,
     )
     assert len(batch.findings) == 1
     assert batch.findings[0].state == FindingSourceState.FIXED
@@ -190,10 +193,10 @@ async def test_generic_rest_pull_auth_bearer_and_basic() -> None:
         "mapping": BASE_MAPPING,
     }
     basic_batch = await basic_conn.start_or_resume(
+        None,
         {"basic_username": "ro-user", "basic_password": "ro-pass"},
         basic_cfg,
-        cursor=None,
-        time_budget_seconds=30,
+        deadline_monotonic=time.monotonic() + 30.0,
     )
     assert len(basic_batch.findings) == 1
     assert basic_batch.findings[0].source_finding_id == "generic:FIND-0003"
@@ -245,7 +248,9 @@ async def test_generic_rest_pull_auth_oauth_client_credentials_with_401_refresh(
     }
     creds = {"oauth_client_id": "ro-client", "oauth_client_secret": "ro-secret"}
 
-    batch = await connector.start_or_resume(creds, config, cursor=None, time_budget_seconds=30)
+    batch = await connector.start_or_resume(
+        None, creds, config, deadline_monotonic=time.monotonic() + 30.0
+    )
     assert token_calls == 2
     assert api_calls == 2
     assert len(batch.findings) == 1
@@ -260,7 +265,7 @@ async def test_generic_rest_pull_auth_oauth_client_credentials_with_401_refresh(
 @pytest.mark.asyncio
 async def test_generic_pagination_cursor_resumable() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        qs = parse_qs(str(request.url.query))
+        qs = parse_qs(request.url.query.decode("utf-8"))
         cur = qs.get("cursor", [None])[0]
         if cur is None:
             return httpx.Response(
@@ -295,14 +300,16 @@ async def test_generic_pagination_cursor_resumable() -> None:
     }
     creds = {"bearer_token": "ro_tok"}
 
-    b1 = await connector.start_or_resume(creds, config, cursor=None, time_budget_seconds=30)
+    b1 = await connector.start_or_resume(
+        None, creds, config, deadline_monotonic=time.monotonic() + 30.0
+    )
     assert b1.has_more is True
     assert b1.next_cursor is not None
     assert b1.next_cursor["cursor"] == "c-page-2"
     assert [f.source_finding_id for f in b1.findings] == ["generic:FIND-0001"]
 
     b2 = await connector.start_or_resume(
-        creds, config, cursor=b1.next_cursor, time_budget_seconds=30
+        b1.next_cursor, creds, config, deadline_monotonic=time.monotonic() + 30.0
     )
     assert b2.has_more is False
     assert [f.source_finding_id for f in b2.findings] == ["generic:FIND-0002"]
@@ -312,7 +319,7 @@ async def test_generic_pagination_cursor_resumable() -> None:
 async def test_generic_pagination_page_number_and_offset() -> None:
     # Page number pagination
     def page_handler(request: httpx.Request) -> httpx.Response:
-        qs = parse_qs(str(request.url.query))
+        qs = parse_qs(request.url.query.decode("utf-8"))
         page = int(qs.get("page", ["1"])[0])
         if page == 1:
             return httpx.Response(
@@ -341,19 +348,22 @@ async def test_generic_pagination_page_number_and_offset() -> None:
         "mapping": BASE_MAPPING,
     }
     p1 = await page_conn.start_or_resume(
-        {"bearer_token": "tok"}, page_cfg, cursor=None, time_budget_seconds=30
+        None, {"bearer_token": "tok"}, page_cfg, deadline_monotonic=time.monotonic() + 30.0
     )
     assert p1.has_more is True
     assert p1.next_cursor is not None and p1.next_cursor["page"] == 2
     p2 = await page_conn.start_or_resume(
-        {"bearer_token": "tok"}, page_cfg, cursor=p1.next_cursor, time_budget_seconds=30
+        p1.next_cursor,
+        {"bearer_token": "tok"},
+        page_cfg,
+        deadline_monotonic=time.monotonic() + 30.0,
     )
     assert p2.has_more is False
     assert len(p1.findings) + len(p2.findings) == 3
 
     # Offset / Limit pagination
     def offset_handler(request: httpx.Request) -> httpx.Response:
-        qs = parse_qs(str(request.url.query))
+        qs = parse_qs(request.url.query.decode("utf-8"))
         offset = int(qs.get("offset", ["0"])[0])
         if offset == 0:
             return httpx.Response(
@@ -382,12 +392,15 @@ async def test_generic_pagination_page_number_and_offset() -> None:
         "mapping": BASE_MAPPING,
     }
     o1 = await off_conn.start_or_resume(
-        {"bearer_token": "tok"}, off_cfg, cursor=None, time_budget_seconds=30
+        None, {"bearer_token": "tok"}, off_cfg, deadline_monotonic=time.monotonic() + 30.0
     )
     assert o1.has_more is True
     assert o1.next_cursor is not None and o1.next_cursor["offset"] == 2
     o2 = await off_conn.start_or_resume(
-        {"bearer_token": "tok"}, off_cfg, cursor=o1.next_cursor, time_budget_seconds=30
+        o1.next_cursor,
+        {"bearer_token": "tok"},
+        off_cfg,
+        deadline_monotonic=time.monotonic() + 30.0,
     )
     assert o2.has_more is False
     assert len(o1.findings) + len(o2.findings) == 3
@@ -422,11 +435,14 @@ async def test_generic_pagination_next_url_and_link_header() -> None:
         "mapping": BASE_MAPPING,
     }
     n1 = await next_conn.start_or_resume(
-        {"bearer_token": "tok"}, next_cfg, cursor=None, time_budget_seconds=30
+        None, {"bearer_token": "tok"}, next_cfg, deadline_monotonic=time.monotonic() + 30.0
     )
     assert n1.has_more is True
     n2 = await next_conn.start_or_resume(
-        {"bearer_token": "tok"}, next_cfg, cursor=n1.next_cursor, time_budget_seconds=30
+        n1.next_cursor,
+        {"bearer_token": "tok"},
+        next_cfg,
+        deadline_monotonic=time.monotonic() + 30.0,
     )
     assert n2.has_more is False
     assert [f.source_finding_id for f in n2.findings] == ["generic:FIND-0031"]
@@ -456,11 +472,14 @@ async def test_generic_pagination_next_url_and_link_header() -> None:
         "mapping": BASE_MAPPING,
     }
     l1 = await link_conn.start_or_resume(
-        {"bearer_token": "tok"}, link_cfg, cursor=None, time_budget_seconds=30
+        None, {"bearer_token": "tok"}, link_cfg, deadline_monotonic=time.monotonic() + 30.0
     )
     assert l1.has_more is True
     l2 = await link_conn.start_or_resume(
-        {"bearer_token": "tok"}, link_cfg, cursor=l1.next_cursor, time_budget_seconds=30
+        l1.next_cursor,
+        {"bearer_token": "tok"},
+        link_cfg,
+        deadline_monotonic=time.monotonic() + 30.0,
     )
     assert l2.has_more is False
     assert [f.source_finding_id for f in l2.findings] == ["generic:FIND-0041"]
@@ -514,7 +533,7 @@ async def test_generic_file_fetch_csv_resumable_and_json() -> None:
     }
 
     b1 = await csv_conn.start_or_resume(
-        {"auth_mode": "none"}, csv_cfg, cursor=None, time_budget_seconds=30
+        None, {"auth_mode": "none"}, csv_cfg, deadline_monotonic=time.monotonic() + 30.0
     )
     assert b1.has_more is True
     assert b1.next_cursor is not None and b1.next_cursor["row_offset"] == 2
@@ -522,10 +541,10 @@ async def test_generic_file_fetch_csv_resumable_and_json() -> None:
     assert b1.findings[1].state == FindingSourceState.FIXED
 
     b2 = await csv_conn.start_or_resume(
+        b1.next_cursor,
         {"auth_mode": "none"},
         csv_cfg,
-        cursor=b1.next_cursor,
-        time_budget_seconds=30,
+        deadline_monotonic=time.monotonic() + 30.0,
     )
     assert b2.has_more is False
     assert len(b2.findings) == 1
@@ -542,14 +561,21 @@ async def test_generic_file_fetch_csv_resumable_and_json() -> None:
 async def test_generic_signed_webhook_end_to_end_and_signature_enforcement(
     client: AsyncClient,
     store: InMemoryStore,
+    test_settings: Settings,
 ) -> None:
     tenant = seed_tenant(store, name="Generic Webhook Corp", slug="gen-wh-corp")
-    domain = seed_domain(store, tenant, name="Core")
-    group = seed_group(store, tenant, domain, name="SecOps")
-    admin = seed_user(
-        store, tenant, email="admin@genwh.local", role=Role.ADMIN, group_ids=[group.id]
+    domain = seed_domain(store, tenant_id=tenant.id, name="Core", slug="core")
+    group = seed_group(
+        store, tenant_id=tenant.id, domain_id=domain.id, name="SecOps", slug="secops"
     )
-    headers = auth_headers_for(admin)
+    admin = seed_user(
+        store,
+        tenant_id=tenant.id,
+        email="admin@genwh.example.com",
+        role=Role.TENANT_ADMIN,
+        group_ids=[group.id],
+    )
+    headers = auth_headers_for(admin, test_settings)
 
     webhook_secret = "whsec_generic_super_secret_0123456789abcdef"
     create_resp = await client.post(
@@ -621,25 +647,38 @@ async def test_generic_signed_webhook_end_to_end_and_signature_enforcement(
 async def test_generic_preview_and_tenant_mapping_templates_crud_export_import_isolation(
     client: AsyncClient,
     store: InMemoryStore,
+    test_settings: Settings,
 ) -> None:
     tenant_a = seed_tenant(store, name="Tenant Alpha", slug="tpl-alpha")
-    dom_a = seed_domain(store, tenant_a, name="Core")
-    grp_a = seed_group(store, tenant_a, dom_a, name="AppSec")
+    dom_a = seed_domain(store, tenant_id=tenant_a.id, name="Core", slug="core")
+    grp_a = seed_group(
+        store, tenant_id=tenant_a.id, domain_id=dom_a.id, name="AppSec", slug="appsec"
+    )
     admin_a = seed_user(
-        store, tenant_a, email="admin@alpha.local", role=Role.ADMIN, group_ids=[grp_a.id]
+        store,
+        tenant_id=tenant_a.id,
+        email="admin@alpha.example.com",
+        role=Role.TENANT_ADMIN,
+        group_ids=[grp_a.id],
     )
 
     tenant_b = seed_tenant(store, name="Tenant Beta", slug="tpl-beta")
-    dom_b = seed_domain(store, tenant_b, name="Core")
-    grp_b = seed_group(store, tenant_b, dom_b, name="AppSec")
+    dom_b = seed_domain(store, tenant_id=tenant_b.id, name="Core", slug="core")
+    grp_b = seed_group(
+        store, tenant_id=tenant_b.id, domain_id=dom_b.id, name="AppSec", slug="appsec"
+    )
     admin_b = seed_user(
-        store, tenant_b, email="admin@beta.local", role=Role.ADMIN, group_ids=[grp_b.id]
+        store,
+        tenant_id=tenant_b.id,
+        email="admin@beta.example.com",
+        role=Role.TENANT_ADMIN,
+        group_ids=[grp_b.id],
     )
 
     # 1. Dry-run preview with JSON sample payload
     prev_resp = await client.post(
         "/api/v1/connectors/generic/preview",
-        headers=auth_headers_for(admin_a),
+        headers=auth_headers_for(admin_a, test_settings),
         json={
             "mapping": BASE_MAPPING,
             "payload_format": "json",
@@ -664,7 +703,7 @@ async def test_generic_preview_and_tenant_mapping_templates_crud_export_import_i
     }
     create_tpl = await client.post(
         "/api/v1/connectors/mapping-templates",
-        headers=auth_headers_for(admin_a),
+        headers=auth_headers_for(admin_a, test_settings),
         json={
             "name": "Scanner X REST Template",
             "description": "Production Scanner X mapping",
@@ -679,7 +718,7 @@ async def test_generic_preview_and_tenant_mapping_templates_crud_export_import_i
     # 3. Export from Tenant A (strictly credential-free)
     export_resp = await client.get(
         f"/api/v1/connectors/mapping-templates/{tpl_id}/export",
-        headers=auth_headers_for(admin_a),
+        headers=auth_headers_for(admin_a, test_settings),
     )
     assert export_resp.status_code == 200
     exported_payload = export_resp.json()
@@ -689,20 +728,20 @@ async def test_generic_preview_and_tenant_mapping_templates_crud_export_import_i
     # 4. Cross-tenant export/delete from Tenant B is blocked with 404
     cross_export = await client.get(
         f"/api/v1/connectors/mapping-templates/{tpl_id}/export",
-        headers=auth_headers_for(admin_b),
+        headers=auth_headers_for(admin_b, test_settings),
     )
     assert cross_export.status_code == 404
 
     cross_delete = await client.delete(
         f"/api/v1/connectors/mapping-templates/{tpl_id}",
-        headers=auth_headers_for(admin_b),
+        headers=auth_headers_for(admin_b, test_settings),
     )
     assert cross_delete.status_code == 404
 
     # 5. Import exported JSON into Tenant B succeeds
     import_resp = await client.post(
         "/api/v1/connectors/mapping-templates/import",
-        headers=auth_headers_for(admin_b),
+        headers=auth_headers_for(admin_b, test_settings),
         json=exported_payload,
     )
     assert import_resp.status_code == 201, import_resp.text
@@ -711,7 +750,7 @@ async def test_generic_preview_and_tenant_mapping_templates_crud_export_import_i
     # 6. Importing a template containing embedded credentials is rejected
     bad_import = await client.post(
         "/api/v1/connectors/mapping-templates/import",
-        headers=auth_headers_for(admin_b),
+        headers=auth_headers_for(admin_b, test_settings),
         json={
             **exported_payload,
             "name": "Leaky Template",
@@ -872,7 +911,7 @@ async def test_ssrf_blocked_on_base_url_token_url_next_url_link_header_and_priva
     }
     with pytest.raises(ConnectorHostNotAllowedError):
         await next_conn.start_or_resume(
-            {"bearer_token": "tok"}, next_cfg, cursor=None, time_budget_seconds=30
+            None, {"bearer_token": "tok"}, next_cfg, deadline_monotonic=time.monotonic() + 30.0
         )
 
     # 5. Malicious Link header pointing to localhost is blocked
@@ -894,7 +933,7 @@ async def test_ssrf_blocked_on_base_url_token_url_next_url_link_header_and_priva
     }
     with pytest.raises(ConnectorHostNotAllowedError):
         await link_conn.start_or_resume(
-            {"bearer_token": "tok"}, link_cfg, cursor=None, time_budget_seconds=30
+            None, {"bearer_token": "tok"}, link_cfg, deadline_monotonic=time.monotonic() + 30.0
         )
 
     # 6. DNS rebinding / hostname resolving to private RFC1918 IP is blocked before request leaves
@@ -908,5 +947,5 @@ async def test_ssrf_blocked_on_base_url_token_url_next_url_link_header_and_priva
     rebind_cfg = {**next_cfg, "pagination": {"style": "none"}}
     with pytest.raises(ConnectorHostNotAllowedError):
         await rebind_conn.start_or_resume(
-            {"bearer_token": "tok"}, rebind_cfg, cursor=None, time_budget_seconds=30
+            None, {"bearer_token": "tok"}, rebind_cfg, deadline_monotonic=time.monotonic() + 30.0
         )

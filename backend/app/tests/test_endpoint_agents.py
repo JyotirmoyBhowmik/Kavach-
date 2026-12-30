@@ -287,9 +287,12 @@ async def test_user_jwt_rejected_revoked_agent_and_cross_tenant_isolation(
     # Heartbeat works up to per-agent rate limit (4/60s), then 429 RATE_LIMIT_EXCEEDED
     hb_body = {
         "schema_version": "1.0",
+        "sent_at": datetime.now(UTC).isoformat(),
         "agent_version": "1.0.0",
         "uptime_seconds": 120,
-        "health_status": "healthy",
+        "config_version": 1,
+        "last_inventory_sequence": 0,
+        "health": {"status": "healthy"},
         "resource_use": {"cpu_pct": 1.2, "memory_rss_bytes": 12_000_000, "spool_bytes": 0},
     }
     for _ in range(4):

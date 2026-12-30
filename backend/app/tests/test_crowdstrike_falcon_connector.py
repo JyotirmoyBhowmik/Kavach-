@@ -559,7 +559,7 @@ async def test_crowdstrike_falcon_api_e2e_resumable_sync_and_tenant_isolation(
         headers=headers_a,
         json={"max_batches": 1},
     )
-    assert run1_resp.status_code == 200, run1_resp.text
+    assert run1_resp.status_code == 202, run1_resp.text
     run1 = run1_resp.json()
     assert run1["status"] == "partial"
     assert run1["new_count"] == 2
@@ -572,7 +572,7 @@ async def test_crowdstrike_falcon_api_e2e_resumable_sync_and_tenant_isolation(
         headers=headers_a,
         json={"resume_run_id": run1["id"]},
     )
-    assert resume_resp.status_code == 200, resume_resp.text
+    assert resume_resp.status_code == 202, resume_resp.text
     run1_done = resume_resp.json()
     assert run1_done["status"] == "completed"
     assert run1_done["closed_count"] == 1  # ONLY `closed`, NOT `expired`!

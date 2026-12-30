@@ -825,12 +825,9 @@ async def test_cross_source_dedup_and_tenant_source_priority_re_reconciliation(
         finding=finding,
         source="trivy",
         source_finding_id=f"trivy:{asset_3.id}:{vuln.external_id}",
-        source_severity="medium",
-        source_score=6.5,
+        severity="medium",
         state=FindingSourceState.STALE.value,
         seen_at=tied_ts - timedelta(hours=1),
-        source_asset_id=asset_3.id,
-        payload_hash="trivy-sha-1",
     )
 
     # Strictly ONE finding on this asset, with 3 finding_sources; default priority puts CrowdStrike > Tenable

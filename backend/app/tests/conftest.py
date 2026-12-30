@@ -2688,6 +2688,33 @@ class FakeAuthRepository:
         self._store.users[user.id] = user
         return user
 
+    async def replace_user_groups(
+        self,
+        *,
+        tenant_id: UUID,
+        user_id: UUID,
+        group_ids: list[UUID],
+        role: str,
+    ) -> list[FakeGroupMembership]:
+        user = self._store.users[user_id]
+        # Remove old memberships from both group and user
+        for g in self._store.groups.values():
+            if g.tenant_id == tenant_id:
+                g.memberships = [m for m in g.memberships if m.user_id != user_id]
+        created: list[FakeGroupMembership] = []
+        for gid in dict.fromkeys(group_ids):
+            row = FakeGroupMembership(
+                tenant_id=tenant_id,
+                group_id=gid,
+                user_id=user_id,
+                role=role,
+            )
+            created.append(row)
+            if gid in self._store.groups:
+                self._store.groups[gid].memberships.append(row)
+        user.group_memberships = list(created)
+        return created
+
     async def create_refresh_token(
         self,
         *,
@@ -2891,6 +2918,33 @@ class FakeIamRepository:
     async def save_user(self, user: FakeUser) -> FakeUser:
         self._store.users[user.id] = user
         return user
+
+    async def replace_user_groups(
+        self,
+        *,
+        tenant_id: UUID,
+        user_id: UUID,
+        group_ids: list[UUID],
+        role: str,
+    ) -> list[FakeGroupMembership]:
+        user = self._store.users[user_id]
+        # Remove old memberships from both group and user
+        for g in self._store.groups.values():
+            if g.tenant_id == tenant_id:
+                g.memberships = [m for m in g.memberships if m.user_id != user_id]
+        created: list[FakeGroupMembership] = []
+        for gid in dict.fromkeys(group_ids):
+            row = FakeGroupMembership(
+                tenant_id=tenant_id,
+                group_id=gid,
+                user_id=user_id,
+                role=role,
+            )
+            created.append(row)
+            if gid in self._store.groups:
+                self._store.groups[gid].memberships.append(row)
+        user.group_memberships = list(created)
+        return created
 
     async def get_default_domain_for_tenant(self, *, tenant_id: UUID) -> FakeDomain:
         return self._store.ensure_default_domain(tenant_id)

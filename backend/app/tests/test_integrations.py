@@ -106,15 +106,15 @@ async def test_ticketing_config_secret_encryption_and_rbac(
     admin = seed_user(
         store,
         tenant_id=org_id,
-        email="admin@alpha.test",
+        email="admin@alpha.example.com",
         role=Role.TENANT_ADMIN,
         group_ids=[grp.id],
     )
     analyst = seed_user(
-        store, tenant_id=org_id, email="analyst@alpha.test", role=Role.ANALYST, group_ids=[grp.id]
+        store, tenant_id=org_id, email="analyst@alpha.example.com", role=Role.ANALYST, group_ids=[grp.id]
     )
     auditor = seed_user(
-        store, tenant_id=org_id, email="auditor@alpha.test", role=Role.AUDITOR, group_ids=[grp.id]
+        store, tenant_id=org_id, email="auditor@alpha.example.com", role=Role.AUDITOR, group_ids=[grp.id]
     )
 
     payload = {
@@ -124,7 +124,7 @@ async def test_ticketing_config_secret_encryption_and_rbac(
         "default_issue_type": "Security Bug",
         "is_enabled": True,
         "two_way_sync_enabled": True,
-        "auth_email_or_username": "jira-bot@alpha.test",
+        "auth_email_or_username": "jira-bot@alpha.example.com",
         "api_token_or_password": "ATATT3xFfGF0-super-secret-jira-token",
         "inbound_status_map": {"done": "fixed", "in progress": "in_progress"},
         "outbound_status_map": {"in_progress": "In Progress", "fixed": "Done"},
@@ -183,12 +183,12 @@ async def test_jira_servicenow_ticket_creation_and_signed_two_way_sync(
     admin = seed_user(
         store,
         tenant_id=org_id,
-        email="admin@alpha.test",
+        email="admin@alpha.example.com",
         role=Role.TENANT_ADMIN,
         group_ids=[grp.id],
     )
     analyst = seed_user(
-        store, tenant_id=org_id, email="analyst@alpha.test", role=Role.ANALYST, group_ids=[grp.id]
+        store, tenant_id=org_id, email="analyst@alpha.example.com", role=Role.ANALYST, group_ids=[grp.id]
     )
     asset = seed_asset(
         store, tenant_id=org_id, owner_group_id=grp.id, name="payments-api-01", environment="prod"
@@ -207,7 +207,7 @@ async def test_jira_servicenow_ticket_creation_and_signed_two_way_sync(
             "default_issue_type": "Bug",
             "is_enabled": True,
             "two_way_sync_enabled": True,
-            "auth_email_or_username": "svc@alpha.test",
+            "auth_email_or_username": "svc@alpha.example.com",
             "api_token_or_password": "jira-token-123",
             "webhook_secret": jira_secret,
             "inbound_status_map": {"done": "fixed", "in progress": "in_progress"},
@@ -366,15 +366,15 @@ async def test_user_slack_and_email_preferences_enforced_on_assignment(
     admin = seed_user(
         store,
         tenant_id=org_id,
-        email="admin@alpha.test",
+        email="admin@alpha.example.com",
         role=Role.TENANT_ADMIN,
         group_ids=[grp.id],
     )
     alice = seed_user(
-        store, tenant_id=org_id, email="alice@alpha.test", role=Role.REMEDIATOR, group_ids=[grp.id]
+        store, tenant_id=org_id, email="alice@alpha.example.com", role=Role.REMEDIATOR, group_ids=[grp.id]
     )
     bob = seed_user(
-        store, tenant_id=org_id, email="bob@alpha.test", role=Role.REMEDIATOR, group_ids=[grp.id]
+        store, tenant_id=org_id, email="bob@alpha.example.com", role=Role.REMEDIATOR, group_ids=[grp.id]
     )
     asset = seed_asset(
         store, tenant_id=org_id, owner_group_id=grp.id, name="db-01", environment="prod"
@@ -432,7 +432,7 @@ async def test_user_slack_and_email_preferences_enforced_on_assignment(
         headers=auth_headers_for(admin, test_settings),
     )
     assert a1.status_code == 200
-    assert not any(e["to_email"] == "alice@alpha.test" for e in store.sent_emails)
+    assert not any(e["to_email"] == "alice@alpha.example.com" for e in store.sent_emails)
     assert len(store.sent_slack_webhooks) == 1
     assert "@alice-sec" in store.sent_slack_webhooks[0]["payload"]["text"]
 
@@ -445,7 +445,7 @@ async def test_user_slack_and_email_preferences_enforced_on_assignment(
         headers=auth_headers_for(admin, test_settings),
     )
     assert a2.status_code == 200
-    assert any(e["to_email"] == "bob@alpha.test" for e in store.sent_emails)
+    assert any(e["to_email"] == "bob@alpha.example.com" for e in store.sent_emails)
     assert len(store.sent_slack_webhooks) == 0
 
 
@@ -465,7 +465,7 @@ async def test_api_key_lifecycle_hashed_storage_scopes_and_revocation(
     admin = seed_user(
         store,
         tenant_id=org_id,
-        email="admin@alpha.test",
+        email="admin@alpha.example.com",
         role=Role.TENANT_ADMIN,
         group_ids=[grp.id],
     )
@@ -583,7 +583,7 @@ async def test_outbound_webhooks_ssrf_hmac_and_scheduler_retry(
     admin = seed_user(
         store,
         tenant_id=org_id,
-        email="admin@alpha.test",
+        email="admin@alpha.example.com",
         role=Role.TENANT_ADMIN,
         group_ids=[grp.id],
     )

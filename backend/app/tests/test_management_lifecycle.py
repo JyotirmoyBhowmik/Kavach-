@@ -209,7 +209,7 @@ async def test_tenant_lifecycle_first_admin_and_health_endpoints(
             f"/api/v1/tenants/{cust_t.id}/first-admin",
             headers=a_hdrs,
             json={
-                "email": "boss@cust.test",
+                "email": "boss@cust.example.com",
                 "full_name": "Boss",
                 "password": "VeryStrongPassword!99",
             },
@@ -249,17 +249,17 @@ async def test_tenant_lifecycle_first_admin_and_health_endpoints(
         f"/api/v1/tenants/{cust_t.id}/first-admin",
         headers=p_hdrs,
         json={
-            "email": "first@cust-renamed.test",
+            "email": "first@cust-renamed.example.com",
             "full_name": "First Admin",
             "password": "VeryStrongPassword!99",
         },
     )
-    assert fa.status_code == 201 and fa.json()["email"] == "first@cust-renamed.test"
+    assert fa.status_code == 201 and fa.json()["email"] == "first@cust-renamed.example.com"
     fa2 = await client.post(
         f"/api/v1/tenants/{cust_t.id}/first-admin",
         headers=p_hdrs,
         json={
-            "email": "second@cust-renamed.test",
+            "email": "second@cust-renamed.example.com",
             "full_name": "Second Admin",
             "password": "VeryStrongPassword!99",
         },

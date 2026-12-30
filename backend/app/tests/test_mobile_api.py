@@ -92,7 +92,7 @@ async def test_web_vs_mobile_login_refresh_and_reuse_detection(
         store,
         tenant_id=org_id,
         role=Role.ANALYST,
-        email="mobile.analyst@alpha.local",
+        email="mobile.analyst@alpha.example.com",
         password="KavachStrong!2026",
     )
 
@@ -198,7 +198,7 @@ async def test_mobile_logout_revokes_session_without_cookies(
     store: InMemoryStore,
     org_id: UUID,
 ) -> None:
-    user = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="mob.logout@alpha.local")
+    user = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="mob.logout@alpha.example.com")
     login_resp = await client.post(
         "/api/v1/auth/login",
         headers={"X-Client-Type": "mobile", "X-Device-Name": "Pixel 9"},
@@ -257,7 +257,7 @@ async def test_oidc_pkce_s256_happy_path_and_validation_failures(
         store,
         tenant_id=org_id,
         role=Role.ANALYST,
-        email="sso.mobile@alpha.local",
+        email="sso.mobile@alpha.example.com",
     )
     exchanger, _ = _configure_oidc_pkce_override(
         app,
@@ -386,10 +386,10 @@ async def test_device_sessions_list_revoke_and_isolation(
     other_org_id: UUID,
     test_settings: Settings,
 ) -> None:
-    alice = seed_user(store, tenant_id=org_id, role=Role.ANALYST, email="alice@alpha.local")
-    bob = seed_user(store, tenant_id=org_id, role=Role.ANALYST, email="bob@alpha.local")
+    alice = seed_user(store, tenant_id=org_id, role=Role.ANALYST, email="alice@alpha.example.com")
+    bob = seed_user(store, tenant_id=org_id, role=Role.ANALYST, email="bob@alpha.example.com")
     tenant_b_admin = seed_user(
-        store, tenant_id=other_org_id, role=Role.TENANT_ADMIN, email="admin@beta.local"
+        store, tenant_id=other_org_id, role=Role.TENANT_ADMIN, email="admin@beta.example.com"
     )
 
     # Create 3 mobile sessions for Alice with staggered timestamps
@@ -484,10 +484,10 @@ async def test_push_tokens_and_notification_preferences_lifecycle(
     other_org_id: UUID,
     test_settings: Settings,
 ) -> None:
-    user_a = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem@alpha.local")
-    peer_a = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="peer@alpha.local")
+    user_a = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem@alpha.example.com")
+    peer_a = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="peer@alpha.example.com")
     admin_b = seed_user(
-        store, tenant_id=other_org_id, role=Role.TENANT_ADMIN, email="adm@beta.local"
+        store, tenant_id=other_org_id, role=Role.TENANT_ADMIN, email="adm@beta.example.com"
     )
 
     headers_a = auth_headers_for(user_a, test_settings, store=store)
@@ -623,7 +623,7 @@ async def test_assets_cursor_pagination_etag_and_invalid_cursor(
         store,
         tenant_id=org_id,
         role=Role.TENANT_ADMIN,
-        email="admin@alpha.local",
+        email="admin@alpha.example.com",
         group_ids=(grp.id,),
     )
     headers = auth_headers_for(admin, test_settings, store=store)

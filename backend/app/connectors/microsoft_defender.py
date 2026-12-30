@@ -940,6 +940,7 @@ class MicrosoftDefenderConnector(BaseConnector):
         self._transport = transport
         self._transport_factory = transport_factory
         self._dns_resolver = dns_resolver
+        self._token_cache: dict[tuple[str, str], dict[str, _CachedBearerToken]] = {}
 
     def _get_http_client(self, *, timeout_seconds: float = 15.0) -> SafeVendorHttpClient:
         if self._injected_http_client is not None:
@@ -1168,6 +1169,11 @@ class MicrosoftDefenderConnector(BaseConnector):
             client_secret=str(credentials["client_secret"]),
             http_client=http_client,
         )
+        cache_key = (
+            str(credentials["tenant_id"]).strip().lower(),
+            str(credentials["client_id"]).strip().lower(),
+        )
+        token_provider._cache = self._token_cache.setdefault(cache_key, {})
 
         verified_parts: list[str] = []
         last_host = ENTRA_LOGIN_HOST
@@ -1306,6 +1312,11 @@ class MicrosoftDefenderConnector(BaseConnector):
             client_secret=str(credentials["client_secret"]),
             http_client=http_client,
         )
+        cache_key = (
+            str(credentials["tenant_id"]).strip().lower(),
+            str(credentials["client_id"]).strip().lower(),
+        )
+        token_provider._cache = self._token_cache.setdefault(cache_key, {})
 
         active_source = ordered_sources[active_idx]
         if active_source == DEFENDER_SOURCE_CLOUD:
