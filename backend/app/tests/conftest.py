@@ -2686,7 +2686,27 @@ class FakeAuthRepository:
                     resolved.add(group.id)
         return tuple(resolved)
 
-    async def save_user(self, user: FakeUser) -> FakeUser:
+    async def save_user(self, user: Any) -> FakeUser:
+        if hasattr(user, "_sa_instance_state"):
+            role_rec = next(
+                (r for r in self._store.roles.values() if r.id == user.role_id),
+                self._store.roles[Role.TENANT_ADMIN.value],
+            )
+            uid = user.id or uuid4()
+            fake_user = FakeUser(
+                id=uid,
+                tenant_id=user.tenant_id,
+                role_record=role_rec,
+                email=user.email,
+                full_name=user.full_name,
+                password_hash=user.password_hash,
+                auth_provider=getattr(user, "auth_provider", "local") or "local",
+                is_active=bool(getattr(user, "is_active", True)),
+                mfa_enrollment_required=bool(getattr(user, "mfa_enrollment_required", False)),
+                must_change_password=bool(getattr(user, "must_change_password", False)),
+            )
+            self._store.users[uid] = fake_user
+            return fake_user
         self._store.users[user.id] = user
         return user
 
@@ -2917,7 +2937,27 @@ class FakeIamRepository:
         user.is_active = is_active
         return user
 
-    async def save_user(self, user: FakeUser) -> FakeUser:
+    async def save_user(self, user: Any) -> FakeUser:
+        if hasattr(user, "_sa_instance_state"):
+            role_rec = next(
+                (r for r in self._store.roles.values() if r.id == user.role_id),
+                self._store.roles[Role.TENANT_ADMIN.value],
+            )
+            uid = user.id or uuid4()
+            fake_user = FakeUser(
+                id=uid,
+                tenant_id=user.tenant_id,
+                role_record=role_rec,
+                email=user.email,
+                full_name=user.full_name,
+                password_hash=user.password_hash,
+                auth_provider=getattr(user, "auth_provider", "local") or "local",
+                is_active=bool(getattr(user, "is_active", True)),
+                mfa_enrollment_required=bool(getattr(user, "mfa_enrollment_required", False)),
+                must_change_password=bool(getattr(user, "must_change_password", False)),
+            )
+            self._store.users[uid] = fake_user
+            return fake_user
         self._store.users[user.id] = user
         return user
 

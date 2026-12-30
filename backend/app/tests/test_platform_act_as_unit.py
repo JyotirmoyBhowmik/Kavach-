@@ -262,6 +262,8 @@ def _wire_platform(
             acting_session_id=principal.acting_session_id,
             reason=principal.acting_reason,
             outcome=outcome,
+            http_method=method,
+            http_path=path,
             request_id=req_id,
             ip_address=ip_address,
             details={

@@ -604,7 +604,9 @@ async def agent_get_config(
             "config": envelope.config.model_dump(mode="json"),
         },
     )
-    return maybe_304 if (maybe_304 is not None and maybe_304.status_code == 304) else envelope
+    if isinstance(maybe_304, Response) and maybe_304.status_code == 304:
+        return maybe_304
+    return envelope
 
 
 @agent_machine_v1_router.get(

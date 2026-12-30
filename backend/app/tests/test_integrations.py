@@ -700,7 +700,9 @@ async def test_outbound_webhooks_ssrf_hmac_and_scheduler_retry(
     sched_res = await client.post(
         "/internal/jobs/run",
         content=sched_body,
-        headers=_signed_internal_headers(sched_body, secret=test_settings.internal_job_secret),
+        headers=_signed_internal_headers(
+            sched_body, secret=test_settings.internal_job_secret.get_secret_value()
+        ),
     )
     assert sched_res.status_code == 200, sched_res.text
     assert sched_res.json()["webhook_retries"]["delivered"] == 1
