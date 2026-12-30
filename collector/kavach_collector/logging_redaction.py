@@ -52,10 +52,15 @@ class SecretRedactingFilter(logging.Filter):
         return value
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.msg, str):
-            record.msg = self.redact_text(record.msg)
         if record.args:
-            record.args = self._redact_value(record.args)
+            try:
+                formatted = record.getMessage()
+            except Exception:
+                formatted = str(record.msg)
+            record.msg = self.redact_text(formatted)
+            record.args = None
+        elif isinstance(record.msg, str):
+            record.msg = self.redact_text(record.msg)
         if record.exc_text:
             record.exc_text = self.redact_text(record.exc_text)
         return True

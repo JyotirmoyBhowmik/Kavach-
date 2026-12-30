@@ -7350,15 +7350,16 @@ def seed_domain(
     *,
     tenant_id: UUID,
     name: str,
-    slug: str,
+    slug: str | None = None,
     description: str | None = None,
 ) -> FakeDomain:
     store.ensure_tenant(tenant_id)
+    resolved_slug = slug or name.strip().lower().replace(" ", "-")
     domain = FakeDomain(
         id=uuid4(),
         tenant_id=tenant_id,
         name=name,
-        slug=slug,
+        slug=resolved_slug,
         description=description,
     )
     store.domains[domain.id] = domain
@@ -7370,17 +7371,18 @@ def seed_group(
     *,
     tenant_id: UUID,
     name: str,
-    slug: str,
+    slug: str | None = None,
     domain_id: UUID | None = None,
     description: str | None = None,
 ) -> FakeGroup:
     resolved_domain_id = domain_id or store.ensure_default_domain(tenant_id).id
+    resolved_slug = slug or name.strip().lower().replace(" ", "-")
     group = FakeGroup(
         id=uuid4(),
         tenant_id=tenant_id,
         domain_id=resolved_domain_id,
         name=name,
-        slug=slug,
+        slug=resolved_slug,
         description=description,
     )
     store.groups[group.id] = group
@@ -7420,6 +7422,8 @@ def seed_user(
     domain_ids: tuple[UUID, ...] = (),
     group_roles: dict[UUID, Role] | None = None,
     domain_roles: dict[UUID, Role] | None = None,
+    mfa_enabled: bool = False,
+    password_hash: str | None = None,
 ) -> FakeUser:
     tid = tenant_id or organization_id
     assert tid is not None
@@ -7453,7 +7457,8 @@ def seed_user(
         role_record=store.roles[role.value],
         email=email.lower(),
         full_name=full_name,
-        password_hash=hash_password(password),
+        password_hash=password_hash if password_hash is not None else hash_password(password),
+        mfa_enabled=mfa_enabled,
         domain_memberships=d_memberships,
         group_memberships=g_memberships,
     )
@@ -7472,6 +7477,7 @@ def auth_headers_for(
     settings: Settings,
     *,
     store: InMemoryStore | None = None,
+    mfa_verified: bool | None = None,
 ) -> dict[str, str]:
     effective_group_ids = set(user.group_ids)
     if store is not None and user.domain_ids:
@@ -7489,7 +7495,7 @@ def auth_headers_for(
         group_ids=tuple(effective_group_ids),
         domain_roles=user.domain_roles,
         group_roles=user.group_roles,
-        mfa_verified=user.mfa_enabled,
+        mfa_verified=user.mfa_enabled if mfa_verified is None else mfa_verified,
         settings=settings,
     )
     return {"Authorization": f"Bearer {token}"}

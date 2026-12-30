@@ -16,7 +16,7 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from cryptography.fernet import Fernet, InvalidToken
 
 from app.core.config import Settings
-from app.core.errors import AuthenticationError
+from app.core.errors import AuthenticationError, ErrorCode, OidcPkceError
 
 _PASSWORD_HASHER = PasswordHasher(
     time_cost=3,
@@ -314,8 +314,6 @@ def validate_external_https_url(url: str, *, field_name: str = "OIDC endpoint") 
     """Enforce HTTPS and reject loopback/private/link-local hosts to prevent SSRF."""
     import ipaddress
     from urllib.parse import urlsplit
-
-    from app.core.errors import ErrorCode, OidcPkceError
 
     parsed = urlsplit(url.strip())
     if parsed.scheme.lower() != "https" or not parsed.hostname:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.core.agent_release_signing import (
     compare_semver,
@@ -156,6 +156,7 @@ class AgentReleaseService:
             )
 
         row = AgentRelease(
+            id=uuid4(),
             tenant_id=principal.tenant_id,
             version=version,
             channel=payload.channel.value,
@@ -170,8 +171,12 @@ class AgentReleaseService:
             expires_at=expires_at,
             is_active=True,
             created_by_user_id=principal.user_id,
+            created_at=issued_at,
+            updated_at=issued_at,
         )
-        await self._repo.create_release(row)
+        created = await self._repo.create_release(row)
+        if created is not None:
+            row = created
         await self._audit(
             tenant_id=principal.tenant_id,
             actor_user_id=principal.user_id,

@@ -221,9 +221,8 @@ class AgentDownloadsServiceTests(unittest.TestCase):
 
     def test_repo_defaults_in_scripts_config_and_router_wiring(self) -> None:
         config_src = (BACKEND_DIR / "app" / "core" / "config.py").read_text(encoding="utf-8")
-        self.assertIn(
-            'agent_release_repo: str = Field(default="JyotirmoyBhowmik/Kavach-"', config_src
-        )
+        self.assertIn("agent_release_repo: str = Field(", config_src)
+        self.assertIn('default="JyotirmoyBhowmik/Kavach-"', config_src)
 
         install_sh = (REPO_ROOT / "agent" / "scripts" / "install.sh").read_text(encoding="utf-8")
         self.assertIn("JyotirmoyBhowmik/Kavach-", install_sh)
