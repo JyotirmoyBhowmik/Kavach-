@@ -371,7 +371,9 @@ class FindingService:
                 or None
             ),
             match_evidence=(
-                dict(finding.match_evidence) if getattr(finding, "match_evidence", None) else None
+                dict(finding.match_evidence or {})
+                if getattr(finding, "match_evidence", None)
+                else None
             ),
             vex_suppression_id=getattr(finding, "vex_suppression_id", None),
             verification_status=str(getattr(finding, "verification_status", "none") or "none"),
@@ -380,7 +382,7 @@ class FindingService:
             verification_completed_at=getattr(finding, "verification_completed_at", None),
             verification_scan_job_id=getattr(finding, "verification_scan_job_id", None),
             verification_evidence=(
-                dict(finding.verification_evidence)
+                dict(finding.verification_evidence or {})
                 if getattr(finding, "verification_evidence", None)
                 else None
             ),
@@ -442,7 +444,9 @@ class FindingService:
             evidence=finding.evidence,
             match_explanation=getattr(finding, "match_explanation", None),
             match_evidence=(
-                dict(finding.match_evidence) if getattr(finding, "match_evidence", None) else None
+                dict(finding.match_evidence or {})
+                if getattr(finding, "match_evidence", None)
+                else None
             ),
             risk_breakdown=_breakdown_dict_to_schema(finding.risk_breakdown),
             sources=[
@@ -899,7 +903,7 @@ class FindingService:
         ):
             if hasattr(self._repo, "schedule_targeted_scan_job"):
                 try:
-                    raw_key = (
+                    raw_key: Any = (
                         self._settings.collector_config_signing_key
                         if getattr(self._settings, "collector_config_signing_key", None) is not None
                         else self._settings.secret_key

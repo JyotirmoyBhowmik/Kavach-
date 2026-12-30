@@ -119,7 +119,7 @@ def init_sentry(settings: Settings) -> bool:
         send_default_pii=False,
         traces_sample_rate=settings.sentry_traces_sample_rate,
         profiles_sample_rate=settings.sentry_profiles_sample_rate,
-        before_send=sanitize_sentry_event,
+        before_send=sanitize_sentry_event,  # type: ignore[arg-type]
         integrations=[
             FastApiIntegration(transaction_style="endpoint"),
             SqlalchemyIntegration(),

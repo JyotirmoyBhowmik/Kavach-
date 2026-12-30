@@ -47,7 +47,7 @@ def if_none_match_matches(if_none_match: str | None, current_etag: str) -> bool:
 def apply_etag_or_304(
     request: Request,
     response: Response,
-    payload: BaseModel,
+    payload: BaseModel | dict[str, Any] | list[Any],
 ) -> Any:
     """Attach ETag + private cache headers, or return 304 Not Modified when If-None-Match hits."""
     etag = compute_etag(payload, weak=True)

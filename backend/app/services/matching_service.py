@@ -601,10 +601,16 @@ class MatchingService:
                     source=s.source,
                     source_finding_id=s.source_finding_id,
                     state=s.state,
-                    severity=getattr(s, "source_severity", None)
-                    or getattr(s, "severity", finding.severity),
-                    first_seen=getattr(s, "first_seen", None) or getattr(s, "first_seen_at", now),
-                    last_seen=getattr(s, "last_seen", None) or getattr(s, "last_seen_at", now),
+                    severity=str(
+                        getattr(s, "source_severity", None)
+                        or getattr(s, "severity", finding.severity)
+                    ),
+                    first_seen=(
+                        getattr(s, "first_seen", None) or getattr(s, "first_seen_at", now) or now
+                    ),
+                    last_seen=(
+                        getattr(s, "last_seen", None) or getattr(s, "last_seen_at", now) or now
+                    ),
                     verified_fix_at=s.verified_fix_at,
                     source_score=s.source_score,
                 )
@@ -683,7 +689,7 @@ class MatchingService:
                     FindingStatus.FALSE_POSITIVE.value,
                 )
             ):
-                vuln = await self._repo.get_vulnerability_by_id(
+                found_vuln = await self._repo.get_vulnerability_by_id(
                     tenant_id=tenant_id,
                     vulnerability_id=finding.vulnerability_id,
                 )
@@ -693,7 +699,9 @@ class MatchingService:
                     other_active_sources=other_active,
                     method=finding.verification_method or VerificationMethod.AGENT_INVENTORY.value,
                     cve_or_id=(
-                        (vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id)
+                        (found_vuln.cve_id or found_vuln.external_id)
+                        if found_vuln
+                        else str(finding.vulnerability_id)
                     ),
                     asset_name=asset.name,
                     before_version=ev_installed_before,
@@ -916,10 +924,13 @@ class MatchingService:
                 source=s.source,
                 source_finding_id=s.source_finding_id,
                 state=s.state,
-                severity=getattr(s, "source_severity", None)
-                or getattr(s, "severity", existing.severity),
-                first_seen=getattr(s, "first_seen", None) or getattr(s, "first_seen_at", now),
-                last_seen=getattr(s, "last_seen", None) or getattr(s, "last_seen_at", now),
+                severity=str(
+                    getattr(s, "source_severity", None) or getattr(s, "severity", existing.severity)
+                ),
+                first_seen=(
+                    getattr(s, "first_seen", None) or getattr(s, "first_seen_at", now) or now
+                ),
+                last_seen=getattr(s, "last_seen", None) or getattr(s, "last_seen_at", now) or now,
                 verified_fix_at=s.verified_fix_at,
                 source_score=s.source_score,
             )

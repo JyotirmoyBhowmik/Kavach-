@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import Any
 from xml.etree.ElementTree import ParseError
 
 from defusedxml import ElementTree as DefusedET
@@ -23,7 +24,7 @@ from app.services.parsers.base import (
 )
 
 
-def _child_text(element: object, tag: str) -> str | None:
+def _child_text(element: Any, tag: str) -> str | None:
     child = element.find(tag)
     if child is None or child.text is None:
         return None

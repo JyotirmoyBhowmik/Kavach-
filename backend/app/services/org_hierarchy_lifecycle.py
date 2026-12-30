@@ -15,12 +15,21 @@ from app.schemas.tenant import (
     DomainResponse,
     DomainUpdateRequest,
 )
-from app.services.org_group_lifecycle import (  # noqa: F401
+from app.services.org_group_lifecycle import (
     execute_remove_group_member,
     execute_soft_delete_group,
     execute_update_group,
     execute_update_group_member_role,
 )
+
+__all__ = [
+    "execute_remove_group_member",
+    "execute_soft_delete_group",
+    "execute_update_domain",
+    "execute_update_domain_member_role",
+    "execute_update_group",
+    "execute_update_group_member_role",
+]
 
 
 async def execute_update_domain(

@@ -289,6 +289,11 @@ def verify_agent_pop_jwt_claims(
             return None
         safe_jwk = validate_agent_pop_jwk(pop_public_key_jwk)
         pub_key = jwt.algorithms.OKPAlgorithm.from_jwk(json.dumps(safe_jwk))
+        if not isinstance(pub_key, ed25519.Ed25519PublicKey):
+            raise AuthenticationError(
+                "Agent PoP-JWT public key must be an Ed25519 public key.",
+                code=ErrorCode.AGENT_CERT_INVALID,
+            )
         claims = jwt.decode(
             token,
             pub_key,

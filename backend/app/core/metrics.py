@@ -349,7 +349,7 @@ class MetricsRegistry:
 
     def reset(self) -> None:
         """Clear all recorded metrics (used by unit tests)."""
-        self.__init__()
+        self.__init__()  # type: ignore[misc]
 
 
 metrics_registry = MetricsRegistry()

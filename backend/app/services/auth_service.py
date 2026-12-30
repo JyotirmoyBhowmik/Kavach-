@@ -81,7 +81,7 @@ def user_to_summary(user: User) -> UserSummary:
         getattr(user, "mfa_enrollment_required", False) and not user.mfa_enabled
     )
     tenant_id = getattr(user, "tenant_id", None) or user.organization_id
-    domain_ids = list(getattr(user, "domain_ids", ()))
+    domain_ids = list(getattr(user, "domain_ids", None) or ())
     group_ids = list(getattr(user, "group_ids", None) or getattr(user, "team_ids", ()))
     domain_roles_raw = getattr(user, "domain_roles", {}) or {}
     group_roles_raw = getattr(user, "group_roles", {}) or {}
@@ -553,10 +553,11 @@ class AuthService:
 
         device_session = None
         if self._session_repo is not None:
-            if getattr(stored, "device_session_id", None) is not None:
+            device_session_id = getattr(stored, "device_session_id", None)
+            if device_session_id is not None:
                 device_session = await self._session_repo.get_by_id(
                     tenant_id=stored.tenant_id,
-                    session_id=stored.device_session_id,
+                    session_id=device_session_id,
                 )
             if device_session is None:
                 device_session = await self._session_repo.get_by_family_id(
@@ -769,7 +770,7 @@ class AuthService:
             raise AuthenticationError("Authenticated user is inactive or missing.")
 
         tenant = await self._auth_repo.get_tenant_by_id(user.tenant_id)
-        if _is_tenant_suspended(tenant):
+        if tenant is None or _is_tenant_suspended(tenant):
             raise AuthorizationError("Authenticated tenant is suspended or inactive.")
 
         summary = user_to_summary(user)

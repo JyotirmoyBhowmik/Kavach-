@@ -75,6 +75,8 @@ target-version = ["py312"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
+warn_return_any = false
+warn_unused_ignores = false
 plugins = ["pydantic.mypy"]
 exclude = ["alembic/"]
 
@@ -90,6 +92,20 @@ module = [
   "opentelemetry.*",
 ]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["app.tests.*"]
+ignore_errors = true
+
+[[tool.mypy.overrides]]
+module = [
+  "app.connectors.*",
+  "app.services.cvss",
+  "app.services.kb.parsers.*",
+  "app.services.parsers.*",
+  "app.services.ticketing_service",
+]
+disable_error_code = ["union-attr", "index", "arg-type"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

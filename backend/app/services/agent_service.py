@@ -68,7 +68,7 @@ class AgentService:
         self._settings = settings
         self._ops = ops_repo
 
-    async def _load_group_schedule(self, *, tenant_id: UUID, owner_group_id: UUID):
+    async def _load_group_schedule(self, *, tenant_id: UUID, owner_group_id: UUID) -> Any:
         if self._ops is None:
             return None
         row = await self._ops.get_group_schedule(tenant_id=tenant_id, owner_group_id=owner_group_id)

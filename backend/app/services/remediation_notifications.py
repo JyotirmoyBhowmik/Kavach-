@@ -315,10 +315,10 @@ class NotificationDispatcher:
         # 1. In-app notification inbox persistence
         if in_app_enabled:
             recipient_uids: list[UUID | None] = list(dedup_user_ids) if dedup_user_ids else [None]
-            for uid in recipient_uids:
+            for notif_uid in recipient_uids:
                 notif = InAppNotification(
                     tenant_id=tenant_id,
-                    user_id=uid,
+                    user_id=notif_uid,
                     finding_id=finding_id,
                     event_type=event_type.value,
                     title=title[:200],

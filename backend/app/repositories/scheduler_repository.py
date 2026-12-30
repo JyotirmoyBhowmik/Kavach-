@@ -148,7 +148,9 @@ class SchedulerRepository:
         # Order partials oldest-first so unfinished work completes promptly
         prioritized_partials.sort(
             key=lambda pair: (
-                pair[1].started_at if pair[1] is not None else datetime.max.replace(tzinfo=UTC)
+                pair[1].started_at
+                if (pair[1] is not None and pair[1].started_at is not None)
+                else datetime.max.replace(tzinfo=UTC)
             )
         )
         combined = prioritized_partials + scheduled_candidates

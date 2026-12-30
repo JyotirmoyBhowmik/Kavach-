@@ -15,8 +15,10 @@ from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+_DefusedET: Any
+_StdET: Any
 try:
-    from defusedxml import ElementTree as _DefusedET  # type: ignore[import-untyped]
+    from defusedxml import ElementTree as _DefusedET
 except (
     ModuleNotFoundError
 ):  # pragma: no cover - fallback when defusedxml isn't installed in offline test env

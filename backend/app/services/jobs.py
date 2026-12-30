@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from app.schemas.scan import ScanResponse
@@ -58,7 +58,8 @@ class CeleryScanTaskDispatcher:
     ) -> JobDispatchResult:
         from app.workers.tasks import ingest_scan_task
 
-        async_result = ingest_scan_task.delay(str(scan_id))
+        task: Any = ingest_scan_task
+        async_result = task.delay(str(scan_id))
         return JobDispatchResult(job_id=str(async_result.id), mode="celery", result=None)
 
 

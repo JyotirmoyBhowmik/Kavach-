@@ -16,9 +16,11 @@ from app.schemas.tenant import (
     TenantResponse,
     TenantUpdateRequest,
 )
-from app.services.platform_admin_bootstrap import (  # noqa: F401
-    execute_create_first_tenant_admin,
-)
+from app.services.platform_admin_bootstrap import execute_create_first_tenant_admin
+
+__all__ = [
+    "execute_create_first_tenant_admin",
+]
 
 
 def _tenant_to_response(tenant: Tenant) -> TenantResponse:

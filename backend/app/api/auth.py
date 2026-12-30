@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hmac
 import secrets
+from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Body, Depends, Request, Response, status
@@ -176,7 +177,7 @@ def _set_refresh_cookie(response: Response, raw_token: str, settings: Settings) 
     )
 
 
-def _cookie_delete_specs(settings: Settings) -> list[dict[str, object]]:
+def _cookie_delete_specs(settings: Settings) -> list[dict[str, Any]]:
     return [
         {
             "key": settings.refresh_cookie_name,

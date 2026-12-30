@@ -1006,9 +1006,9 @@ def normalize_generic_record(
     raw_cvss = extract_first(record, fm.get("cvss_score"))
     if raw_cvss is not None:
         try:
-            val = round(float(str(raw_cvss)), 1)
-            if 0.0 <= val <= 10.0:
-                cvss_score = val
+            cvss_val = round(float(str(raw_cvss)), 1)
+            if 0.0 <= cvss_val <= 10.0:
+                cvss_score = cvss_val
         except (TypeError, ValueError):
             pass
 

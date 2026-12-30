@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import Any
 from uuid import UUID
 
 from app.core.errors import NotFoundError
@@ -39,7 +40,7 @@ class PatchPlanService:
         self._finding_repo = finding_repo
         self._asset_repo = asset_repo
 
-    def _entry_to_input(self, entry: dict) -> PatchFindingInput:
+    def _entry_to_input(self, entry: dict[str, Any]) -> PatchFindingInput:
         finding = entry["finding"]
         asset = entry["asset"]
         vuln = entry["vulnerability"]

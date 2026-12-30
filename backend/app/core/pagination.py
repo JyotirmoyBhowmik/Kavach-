@@ -90,8 +90,8 @@ def decode_cursor(
                 raise ValueError("datetime cursor value must be an ISO-8601 string")
             typed_value = datetime.fromisoformat(raw_val)
         elif value_type is int:
-            if isinstance(raw_val, bool):
-                raise ValueError("bool is not an int")
+            if isinstance(raw_val, bool) or raw_val is None:
+                raise ValueError("bool or null is not an int")
             typed_value = int(raw_val)
         elif value_type is bool:
             if not isinstance(raw_val, bool):
