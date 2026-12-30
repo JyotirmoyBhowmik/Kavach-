@@ -111,10 +111,18 @@ async def test_ticketing_config_secret_encryption_and_rbac(
         group_ids=[grp.id],
     )
     analyst = seed_user(
-        store, tenant_id=org_id, email="analyst@alpha.example.com", role=Role.ANALYST, group_ids=[grp.id]
+        store,
+        tenant_id=org_id,
+        email="analyst@alpha.example.com",
+        role=Role.ANALYST,
+        group_ids=[grp.id],
     )
     auditor = seed_user(
-        store, tenant_id=org_id, email="auditor@alpha.example.com", role=Role.AUDITOR, group_ids=[grp.id]
+        store,
+        tenant_id=org_id,
+        email="auditor@alpha.example.com",
+        role=Role.AUDITOR,
+        group_ids=[grp.id],
     )
 
     payload = {
@@ -188,7 +196,11 @@ async def test_jira_servicenow_ticket_creation_and_signed_two_way_sync(
         group_ids=[grp.id],
     )
     analyst = seed_user(
-        store, tenant_id=org_id, email="analyst@alpha.example.com", role=Role.ANALYST, group_ids=[grp.id]
+        store,
+        tenant_id=org_id,
+        email="analyst@alpha.example.com",
+        role=Role.ANALYST,
+        group_ids=[grp.id],
     )
     asset = seed_asset(
         store, tenant_id=org_id, owner_group_id=grp.id, name="payments-api-01", environment="prod"
@@ -371,10 +383,18 @@ async def test_user_slack_and_email_preferences_enforced_on_assignment(
         group_ids=[grp.id],
     )
     alice = seed_user(
-        store, tenant_id=org_id, email="alice@alpha.example.com", role=Role.REMEDIATOR, group_ids=[grp.id]
+        store,
+        tenant_id=org_id,
+        email="alice@alpha.example.com",
+        role=Role.REMEDIATOR,
+        group_ids=[grp.id],
     )
     bob = seed_user(
-        store, tenant_id=org_id, email="bob@alpha.example.com", role=Role.REMEDIATOR, group_ids=[grp.id]
+        store,
+        tenant_id=org_id,
+        email="bob@alpha.example.com",
+        role=Role.REMEDIATOR,
+        group_ids=[grp.id],
     )
     asset = seed_asset(
         store, tenant_id=org_id, owner_group_id=grp.id, name="db-01", environment="prod"

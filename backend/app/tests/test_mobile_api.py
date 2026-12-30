@@ -198,7 +198,9 @@ async def test_mobile_logout_revokes_session_without_cookies(
     store: InMemoryStore,
     org_id: UUID,
 ) -> None:
-    user = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="mob.logout@alpha.example.com")
+    user = seed_user(
+        store, tenant_id=org_id, role=Role.REMEDIATOR, email="mob.logout@alpha.example.com"
+    )
     login_resp = await client.post(
         "/api/v1/auth/login",
         headers={"X-Client-Type": "mobile", "X-Device-Name": "Pixel 9"},
@@ -485,7 +487,9 @@ async def test_push_tokens_and_notification_preferences_lifecycle(
     test_settings: Settings,
 ) -> None:
     user_a = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem@alpha.example.com")
-    peer_a = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="peer@alpha.example.com")
+    peer_a = seed_user(
+        store, tenant_id=org_id, role=Role.REMEDIATOR, email="peer@alpha.example.com"
+    )
     admin_b = seed_user(
         store, tenant_id=other_org_id, role=Role.TENANT_ADMIN, email="adm@beta.example.com"
     )
