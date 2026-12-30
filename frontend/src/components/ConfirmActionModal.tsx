@@ -77,7 +77,10 @@ export function ConfirmActionModal({
           )}
           {requireReason && (
             <div>
-              <label htmlFor="confirm-action-reason" className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="confirm-action-reason"
+                className="block text-xs font-medium text-slate-700"
+              >
                 {reasonLabel}
               </label>
               <textarea
@@ -95,8 +98,12 @@ export function ConfirmActionModal({
           )}
           {confirmPhrase && (
             <div>
-              <label htmlFor="confirm-action-phrase" className="block text-xs font-medium text-slate-700">
-                Type <span className="font-mono font-semibold text-slate-900">{confirmPhrase}</span> to confirm
+              <label
+                htmlFor="confirm-action-phrase"
+                className="block text-xs font-medium text-slate-700"
+              >
+                Type <span className="font-mono font-semibold text-slate-900">{confirmPhrase}</span>{' '}
+                to confirm
               </label>
               <input
                 id="confirm-action-phrase"

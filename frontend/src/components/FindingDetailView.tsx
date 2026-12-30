@@ -173,7 +173,8 @@ export function FindingDetailView({
               </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono">
-                CVSS {detail.cvss_display ?? formatCvssDisplay(detail.cvss_score, detail.cvss_status)}
+                CVSS{' '}
+                {detail.cvss_display ?? formatCvssDisplay(detail.cvss_score, detail.cvss_status)}
               </span>
               {detail.is_kev && (
                 <>
@@ -349,7 +350,10 @@ export function FindingDetailView({
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-slate-700" aria-hidden="true" />
-              <h3 id="finding-verification-heading" className="text-sm font-semibold text-slate-900">
+              <h3
+                id="finding-verification-heading"
+                className="text-sm font-semibold text-slate-900"
+              >
                 Targeted Verification &amp; Regression Loop
               </h3>
             </div>

@@ -88,7 +88,8 @@ export function filterAssessmentConfigChecks(
       return false;
     }
     if (q) {
-      const hay = `${item.check_id} ${item.benchmark} ${item.title} ${item.asset_name} ${item.observed_summary ?? ''}`.toLowerCase();
+      const hay =
+        `${item.check_id} ${item.benchmark} ${item.title} ${item.asset_name} ${item.observed_summary ?? ''}`.toLowerCase();
       if (!hay.includes(q)) {
         return false;
       }
@@ -107,7 +108,8 @@ export function filterDiffItems(
       return false;
     }
     if (q) {
-      const hay = `${item.cve_id ?? ''} ${item.canonical_vuln_key} ${item.title} ${item.asset_name}`.toLowerCase();
+      const hay =
+        `${item.cve_id ?? ''} ${item.canonical_vuln_key} ${item.title} ${item.asset_name}`.toLowerCase();
       if (!hay.includes(q)) {
         return false;
       }
@@ -117,7 +119,9 @@ export function filterDiffItems(
 }
 
 export function canCreateAssessmentForRole(role: Role | (string & {})): boolean {
-  return role === 'admin' || role === 'tenant_admin' || role === 'platform_admin' || role === 'analyst';
+  return (
+    role === 'admin' || role === 'tenant_admin' || role === 'platform_admin' || role === 'analyst'
+  );
 }
 
 export function getAllowedReportTypesForRole(role: Role | (string & {})): AssessmentReportType[] {

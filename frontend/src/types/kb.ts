@@ -164,4 +164,3 @@ export interface KbPruneResponse {
   orphaned_pruned: number;
   db_guard: KbDbSizeGuard;
 }
-

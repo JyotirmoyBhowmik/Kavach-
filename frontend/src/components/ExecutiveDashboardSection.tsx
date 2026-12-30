@@ -283,8 +283,9 @@ export function ExecutiveDashboardSection() {
           </p>
           <p className="mt-1 text-xs text-slate-600 tabular-nums">
             {agentCoverage?.assets_with_agent ?? 0} with agent ·{' '}
-            {agentCoverage?.assets_without_agent ?? 0} without agent ({agentCoverage?.active_agents ?? 0}{' '}
-            active, {agentCoverage?.offline_agents ?? 0} offline)
+            {agentCoverage?.assets_without_agent ?? 0} without agent (
+            {agentCoverage?.active_agents ?? 0} active, {agentCoverage?.offline_agents ?? 0}{' '}
+            offline)
           </p>
         </div>
       </section>

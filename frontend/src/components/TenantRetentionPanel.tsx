@@ -165,7 +165,11 @@ export function TenantRetentionPanel() {
         {isAdmin && policy && (
           <button
             type="button"
-            onClick={() => void handlePurge(true).catch((err: unknown) => { setError(extractApiErrorMessage(err)); })}
+            onClick={() =>
+              void handlePurge(true).catch((err: unknown) => {
+                setError(extractApiErrorMessage(err));
+              })
+            }
             className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
           >
             Preview Purge (Dry Run)
@@ -174,12 +178,18 @@ export function TenantRetentionPanel() {
       </div>
 
       {error && (
-        <div role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+        <div
+          role="alert"
+          className="rounded border border-red-200 bg-red-50 p-3 text-xs text-red-800"
+        >
           {error}
         </div>
       )}
       {notice && (
-        <div role="status" className="rounded border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+        <div
+          role="status"
+          className="rounded border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900"
+        >
           {notice}
         </div>
       )}
@@ -204,9 +214,9 @@ export function TenantRetentionPanel() {
                   max={field.max}
                   disabled={!isAdmin}
                   value={policy[field.key]}
-                  onChange={(e) =>
-                    { setPolicy({ ...policy, [field.key]: Number(e.target.value) || field.min }); }
-                  }
+                  onChange={(e) => {
+                    setPolicy({ ...policy, [field.key]: Number(e.target.value) || field.min });
+                  }}
                   className="mt-1 block w-full rounded border border-slate-300 px-3 py-1.5 font-mono text-sm disabled:bg-slate-100"
                 />
               </div>
@@ -219,7 +229,9 @@ export function TenantRetentionPanel() {
                 type="checkbox"
                 disabled={!isAdmin}
                 checked={policy.legal_hold_enabled}
-                onChange={(e) => { setPolicy({ ...policy, legal_hold_enabled: e.target.checked }); }}
+                onChange={(e) => {
+                  setPolicy({ ...policy, legal_hold_enabled: e.target.checked });
+                }}
                 className="h-4 w-4 rounded border-slate-300"
               />
               <span>Legal hold enabled (blocks all purges)</span>
@@ -229,7 +241,9 @@ export function TenantRetentionPanel() {
                 type="checkbox"
                 disabled={!isAdmin}
                 checked={policy.auto_purge_enabled}
-                onChange={(e) => { setPolicy({ ...policy, auto_purge_enabled: e.target.checked }); }}
+                onChange={(e) => {
+                  setPolicy({ ...policy, auto_purge_enabled: e.target.checked });
+                }}
                 className="h-4 w-4 rounded border-slate-300"
               />
               <span>Scheduled auto-purge</span>
@@ -239,9 +253,9 @@ export function TenantRetentionPanel() {
                 type="checkbox"
                 disabled={!isAdmin}
                 checked={policy.pseudonymize_erased_users}
-                onChange={(e) =>
-                  { setPolicy({ ...policy, pseudonymize_erased_users: e.target.checked }); }
-                }
+                onChange={(e) => {
+                  setPolicy({ ...policy, pseudonymize_erased_users: e.target.checked });
+                }}
                 className="h-4 w-4 rounded border-slate-300"
               />
               <span>Pseudonymize erased users in audit history</span>
@@ -252,7 +266,9 @@ export function TenantRetentionPanel() {
             <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => { setConfirmPurgeOpen(true); }}
+                onClick={() => {
+                  setConfirmPurgeOpen(true);
+                }}
                 className="rounded border border-red-300 bg-white px-3.5 py-2 text-xs font-medium text-red-700 hover:bg-red-50"
               >
                 Execute Retention Purge
@@ -300,7 +316,9 @@ export function TenantRetentionPanel() {
           description="Records older than your configured retention windows will be permanently purged unless legal hold is enabled."
           confirmLabel="Execute Purge"
           variant="danger"
-          onCancel={() => { setConfirmPurgeOpen(false); }}
+          onCancel={() => {
+            setConfirmPurgeOpen(false);
+          }}
           onConfirm={async () => {
             await handlePurge(false);
             setConfirmPurgeOpen(false);

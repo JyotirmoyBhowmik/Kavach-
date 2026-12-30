@@ -62,7 +62,9 @@ export function RatingTrendPanel({
                 }}
                 aria-pressed={trendWindow === w}
                 className={`rounded px-2 py-1 text-xs font-medium ${
-                  trendWindow === w ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+                  trendWindow === w
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
                 {w}d

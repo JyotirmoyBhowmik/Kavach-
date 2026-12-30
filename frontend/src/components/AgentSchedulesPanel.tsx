@@ -5,10 +5,7 @@ import {
   formatIntervalLabel,
   validateGroupScheduleUpdate,
 } from '../lib/agentOperations';
-import type {
-  AgentGroupSchedule,
-  AgentGroupScheduleUpdate,
-} from '../types/agentOperations';
+import type { AgentGroupSchedule, AgentGroupScheduleUpdate } from '../types/agentOperations';
 
 interface AgentSchedulesPanelProps {
   schedules: AgentGroupSchedule[];

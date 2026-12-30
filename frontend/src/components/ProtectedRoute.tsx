@@ -93,8 +93,8 @@ export function ProtectedRoute({ routeId, onNavigateFallback, children }: Protec
             </h1>
             <p className="mt-1.5 text-sm text-slate-600">
               Platform administrators operate with zero implicit tenant data access. Choose{' '}
-              <span className="font-medium text-slate-900">Open as tenant</span> in Platform
-              Console to enter a 30-minute scoped acting session for{' '}
+              <span className="font-medium text-slate-900">Open as tenant</span> in Platform Console
+              to enter a 30-minute scoped acting session for{' '}
               <span className="font-medium text-slate-900">{policy?.label ?? routeId}</span>.
             </p>
             <div className="mt-5">

@@ -115,14 +115,8 @@ test('reserved/IMDS and unattested public IP checks reject unsafe ranges', () =>
 });
 
 test('validateJobTriggerDraft enforces kill switch, approval, non-intrusive default, and denylist', () => {
-  assert.match(
-    validateApproveStatement('ok') ?? '',
-    /Statement of Authorization/i,
-  );
-  assert.equal(
-    validateApproveStatement('Authorized by tenant_admin for Q4 scan'),
-    null,
-  );
+  assert.match(validateApproveStatement('ok') ?? '', /Statement of Authorization/i);
+  assert.equal(validateApproveStatement('Authorized by tenant_admin for Q4 scan'), null);
 
   // Kill switch blocks dispatch
   assert.match(
@@ -199,7 +193,8 @@ test('validateJobTriggerDraft enforces kill switch, approval, non-intrusive defa
 });
 
 test('parseNmapXmlScan rejects XXE/DTD and extracts open services and CVE findings', () => {
-  const xxe = '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><nmaprun><host/></nmaprun>';
+  const xxe =
+    '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><nmaprun><host/></nmaprun>';
   assert.match(parseNmapXmlScan(xxe).fatalError ?? '', /DTD/i);
 
   const validXml = `<?xml version="1.0"?>

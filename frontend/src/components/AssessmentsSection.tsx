@@ -219,8 +219,7 @@ export function AssessmentsSection() {
       const created = await createAssessmentApi(apiClient, {
         title: newTitle.trim(),
         scope_type: newScopeType,
-        scope_id:
-          newScopeType === 'domain' || newScopeType === 'group' ? newScopeId : null,
+        scope_id: newScopeType === 'domain' || newScopeType === 'group' ? newScopeId : null,
         asset_ids: newScopeType === 'assets' ? newAssetIds : [],
         previous_assessment_id: newPrevId ? newPrevId : null,
       });
@@ -357,8 +356,8 @@ export function AssessmentsSection() {
             Vulnerability Assessments & Reports
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Point-in-time scoped posture snapshots, baseline diffs, OS-specific remediation commands,
-            and audit-logged exports (PDF, CSV, JSON, SARIF).
+            Point-in-time scoped posture snapshots, baseline diffs, OS-specific remediation
+            commands, and audit-logged exports (PDF, CSV, JSON, SARIF).
           </p>
         </div>
 
@@ -420,7 +419,9 @@ export function AssessmentsSection() {
                   id="assessment-title"
                   type="text"
                   value={newTitle}
-                  onChange={(e) => { setNewTitle(e.target.value); }}
+                  onChange={(e) => {
+                    setNewTitle(e.target.value);
+                  }}
                   placeholder="e.g. Q4 Production Cloud Posture Snapshot"
                   className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-500 focus:outline-none"
                 />
@@ -460,7 +461,9 @@ export function AssessmentsSection() {
                 <select
                   id="assessment-baseline"
                   value={newPrevId}
-                  onChange={(e) => { setNewPrevId(e.target.value); }}
+                  onChange={(e) => {
+                    setNewPrevId(e.target.value);
+                  }}
                   className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-500 focus:outline-none"
                 >
                   <option value="">Auto-match latest comparable scope</option>
@@ -484,7 +487,9 @@ export function AssessmentsSection() {
                 <select
                   id="assessment-domain-id"
                   value={newScopeId}
-                  onChange={(e) => { setNewScopeId(e.target.value); }}
+                  onChange={(e) => {
+                    setNewScopeId(e.target.value);
+                  }}
                   className="mt-1 block w-full max-w-md rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-500 focus:outline-none"
                 >
                   <option value="">Select domain...</option>
@@ -508,7 +513,9 @@ export function AssessmentsSection() {
                 <select
                   id="assessment-group-id"
                   value={newScopeId}
-                  onChange={(e) => { setNewScopeId(e.target.value); }}
+                  onChange={(e) => {
+                    setNewScopeId(e.target.value);
+                  }}
                   className="mt-1 block w-full max-w-md rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-500 focus:outline-none"
                 >
                   <option value="">Select group...</option>
@@ -636,7 +643,9 @@ export function AssessmentsSection() {
                   return (
                     <tr
                       key={item.id}
-                      onClick={() => { setSelectedAssessmentId(item.id); }}
+                      onClick={() => {
+                        setSelectedAssessmentId(item.id);
+                      }}
                       className={`cursor-pointer transition-colors ${
                         isSelected ? 'bg-slate-100/80' : 'hover:bg-slate-50'
                       }`}
@@ -672,8 +681,7 @@ export function AssessmentsSection() {
                       <td className="px-4 py-3.5 text-right font-mono tabular-nums text-xs whitespace-nowrap">
                         {item.diff_summary.has_baseline ? (
                           <span>
-                            <span className="text-rose-700">+{item.diff_summary.new_count}</span>{' '}
-                            /{' '}
+                            <span className="text-rose-700">+{item.diff_summary.new_count}</span> /{' '}
                             <span className="text-emerald-700">
                               -{item.diff_summary.fixed_count}
                             </span>
@@ -716,11 +724,7 @@ export function AssessmentsSection() {
                 </p>
               </div>
 
-              <div
-                role="tablist"
-                aria-label="Assessment views"
-                className="flex flex-wrap gap-1.5"
-              >
+              <div role="tablist" aria-label="Assessment views" className="flex flex-wrap gap-1.5">
                 {(
                   [
                     { id: 'overview', label: 'Overview & Inputs' },
@@ -741,7 +745,9 @@ export function AssessmentsSection() {
                         type="button"
                         role="tab"
                         aria-selected={active}
-                        onClick={() => { setActiveTab(tab.id); }}
+                        onClick={() => {
+                          setActiveTab(tab.id);
+                        }}
                         className={`min-h-9 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                           active
                             ? 'bg-slate-900 text-white'
@@ -826,7 +832,8 @@ export function AssessmentsSection() {
                       {detail.inputs_snapshot.inventory_snapshot_count})
                     </h3>
                     <p className="mt-0.5 font-mono text-xs text-slate-500">
-                      Inventory Digest: {truncateDigest(detail.inputs_snapshot.inventory_digest_sha256, 24)}
+                      Inventory Digest:{' '}
+                      {truncateDigest(detail.inputs_snapshot.inventory_digest_sha256, 24)}
                     </p>
                     <div className="mt-3 max-h-56 overflow-y-auto border-t border-slate-200 pt-2">
                       {detail.inputs_snapshot.inventory_snapshots.length === 0 ? (
@@ -946,7 +953,8 @@ export function AssessmentsSection() {
                                 <span className="text-rose-700">({row.kev_count} KEV)</span>
                               </td>
                               <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-900">
-                                {row.max_risk_score.toFixed(1)} / {row.aggregate_risk_score.toFixed(1)}
+                                {row.max_risk_score.toFixed(1)} /{' '}
+                                {row.aggregate_risk_score.toFixed(1)}
                               </td>
                             </tr>
                           ))}
@@ -962,10 +970,14 @@ export function AssessmentsSection() {
             {activeTab === 'findings' && !isExecutive && (
               <div className="space-y-4">
                 <div className="flex items-start gap-2.5 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                  <AlertTriangle
+                    className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+                    aria-hidden="true"
+                  />
                   <div>
-                    <span className="font-semibold">Remediation Testing Requirement:</span> OS-specific
-                    package upgrade and KB commands are synthesized from advisory data and{' '}
+                    <span className="font-semibold">Remediation Testing Requirement:</span>{' '}
+                    OS-specific package upgrade and KB commands are synthesized from advisory data
+                    and{' '}
                     <span className="font-semibold">
                       must be tested in staging before production rollout
                     </span>
@@ -979,14 +991,18 @@ export function AssessmentsSection() {
                     type="search"
                     aria-label="Filter assessment findings"
                     value={findingSearch}
-                    onChange={(e) => { setFindingSearch(e.target.value); }}
+                    onChange={(e) => {
+                      setFindingSearch(e.target.value);
+                    }}
                     placeholder="Search CVE, package, command..."
                     className="min-h-8 min-w-[220px] flex-1 rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
                   />
                   <select
                     aria-label="Filter by severity"
                     value={findingSeverity}
-                    onChange={(e) => { setFindingSeverity(e.target.value); }}
+                    onChange={(e) => {
+                      setFindingSeverity(e.target.value);
+                    }}
                     className="min-h-8 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 shrink-0"
                   >
                     <option value="all">All Severities</option>
@@ -999,7 +1015,9 @@ export function AssessmentsSection() {
                   <select
                     aria-label="Filter by status"
                     value={findingStatus}
-                    onChange={(e) => { setFindingStatus(e.target.value); }}
+                    onChange={(e) => {
+                      setFindingStatus(e.target.value);
+                    }}
                     className="min-h-8 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 shrink-0"
                   >
                     <option value="all">All Statuses</option>
@@ -1012,7 +1030,9 @@ export function AssessmentsSection() {
                   <select
                     aria-label="Filter by asset"
                     value={findingAssetId}
-                    onChange={(e) => { setFindingAssetId(e.target.value); }}
+                    onChange={(e) => {
+                      setFindingAssetId(e.target.value);
+                    }}
                     className="min-h-8 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 shrink-0"
                   >
                     <option value="all">All Assets</option>
@@ -1025,7 +1045,9 @@ export function AssessmentsSection() {
                   <select
                     aria-label="Filter by confidence"
                     value={findingConfidence}
-                    onChange={(e) => { setFindingConfidence(e.target.value); }}
+                    onChange={(e) => {
+                      setFindingConfidence(e.target.value);
+                    }}
                     className="min-h-8 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 shrink-0"
                   >
                     <option value="all">Any Confidence</option>
@@ -1037,7 +1059,9 @@ export function AssessmentsSection() {
                     <input
                       type="checkbox"
                       checked={findingKevOnly}
-                      onChange={(e) => { setFindingKevOnly(e.target.checked); }}
+                      onChange={(e) => {
+                        setFindingKevOnly(e.target.checked);
+                      }}
                       className="h-3.5 w-3.5 rounded border-slate-300"
                     />
                     <span>KEV Only</span>
@@ -1082,8 +1106,9 @@ export function AssessmentsSection() {
                             </div>
                             <h3 className="text-sm font-semibold text-slate-900">{f.title}</h3>
                             <p className="text-xs text-slate-600">
-                              Asset: <span className="font-medium text-slate-900">{f.asset_name}</span>{' '}
-                              ({f.os_name || f.os_family || 'OS unknown'}) · Confidence:{' '}
+                              Asset:{' '}
+                              <span className="font-medium text-slate-900">{f.asset_name}</span> (
+                              {f.os_name || f.os_family || 'OS unknown'}) · Confidence:{' '}
                               <span className="font-mono">{f.match_confidence ?? 'n/a'}</span> ·
                               Source:{' '}
                               <span className="font-mono">
@@ -1096,9 +1121,7 @@ export function AssessmentsSection() {
                             <div className="font-bold text-slate-900">
                               Risk {f.risk_score.toFixed(1)}
                             </div>
-                            <div className="text-[11px] text-slate-500">
-                              SLA: {f.sla_status}
-                            </div>
+                            <div className="text-[11px] text-slate-500">SLA: {f.sla_status}</div>
                           </div>
                         </div>
 
@@ -1155,7 +1178,10 @@ export function AssessmentsSection() {
                               >
                                 {copiedId === f.finding_id ? (
                                   <>
-                                    <Check className="h-3 w-3 text-emerald-700" aria-hidden="true" />
+                                    <Check
+                                      className="h-3 w-3 text-emerald-700"
+                                      aria-hidden="true"
+                                    />
                                     <span>Copied</span>
                                   </>
                                 ) : (
@@ -1197,7 +1223,9 @@ export function AssessmentsSection() {
                     <select
                       id="diff-baseline-select"
                       value={againstIdOverride}
-                      onChange={(e) => { setAgainstIdOverride(e.target.value); }}
+                      onChange={(e) => {
+                        setAgainstIdOverride(e.target.value);
+                      }}
                       className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
                     >
                       <option value="">
@@ -1218,16 +1246,18 @@ export function AssessmentsSection() {
                       type="search"
                       aria-label="Search diff findings"
                       value={diffSearch}
-                      onChange={(e) => { setDiffSearch(e.target.value); }}
+                      onChange={(e) => {
+                        setDiffSearch(e.target.value);
+                      }}
                       placeholder="Filter CVE or asset..."
                       className="rounded-md border border-slate-300 px-3 py-1.5 text-xs"
                     />
                     <select
                       aria-label="Filter diff change type"
                       value={diffChangeType}
-                      onChange={(e) =>
-                        { setDiffChangeType(e.target.value as DiffFilterChangeType); }
-                      }
+                      onChange={(e) => {
+                        setDiffChangeType(e.target.value as DiffFilterChangeType);
+                      }}
                       className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                     >
                       <option value="all">All Changes</option>
@@ -1345,8 +1375,7 @@ export function AssessmentsSection() {
                                   </span>
                                 </td>
                                 <td className="px-4 py-2.5 font-mono text-slate-700 whitespace-nowrap">
-                                  {row.previous_status || 'none'} →{' '}
-                                  {row.current_status || 'absent'}
+                                  {row.previous_status || 'none'} → {row.current_status || 'absent'}
                                 </td>
                                 <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
                                   {row.risk_score.toFixed(1)}
@@ -1386,9 +1415,9 @@ export function AssessmentsSection() {
                       <select
                         id="report-type-select"
                         value={reportType}
-                        onChange={(e) =>
-                          { setReportType(e.target.value as AssessmentReportType); }
-                        }
+                        onChange={(e) => {
+                          setReportType(e.target.value as AssessmentReportType);
+                        }}
                         className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900"
                       >
                         {allowedReportTypes.map((rt) => (
@@ -1409,9 +1438,9 @@ export function AssessmentsSection() {
                       <select
                         id="report-format-select"
                         value={reportFormat}
-                        onChange={(e) =>
-                          { setReportFormat(e.target.value as AssessmentReportFormat); }
-                        }
+                        onChange={(e) => {
+                          setReportFormat(e.target.value as AssessmentReportFormat);
+                        }}
                         className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900"
                       >
                         <option value="pdf">PDF (Bounded Print-Ready)</option>
@@ -1432,7 +1461,9 @@ export function AssessmentsSection() {
                         id="report-custom-title"
                         type="text"
                         value={reportTitleInput}
-                        onChange={(e) => { setReportTitleInput(e.target.value); }}
+                        onChange={(e) => {
+                          setReportTitleInput(e.target.value);
+                        }}
                         placeholder="Defaults to assessment title and report type"
                         className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-xs text-slate-900"
                       />
@@ -1572,14 +1603,18 @@ export function AssessmentsSection() {
                           type="search"
                           aria-label="Filter config checks"
                           value={configSearch}
-                          onChange={(e) => { setConfigSearch(e.target.value); }}
+                          onChange={(e) => {
+                            setConfigSearch(e.target.value);
+                          }}
                           placeholder="Search check ID or host..."
                           className="rounded-md border border-slate-300 px-2.5 py-1 text-xs"
                         />
                         <select
                           aria-label="Filter config check status"
                           value={configStatus}
-                          onChange={(e) => { setConfigStatus(e.target.value); }}
+                          onChange={(e) => {
+                            setConfigStatus(e.target.value);
+                          }}
                           className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs"
                         >
                           <option value="all">All Statuses</option>
@@ -1591,7 +1626,9 @@ export function AssessmentsSection() {
                         <select
                           aria-label="Filter config check asset"
                           value={configAssetId}
-                          onChange={(e) => { setConfigAssetId(e.target.value); }}
+                          onChange={(e) => {
+                            setConfigAssetId(e.target.value);
+                          }}
                           className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs"
                         >
                           <option value="all">All Assets</option>

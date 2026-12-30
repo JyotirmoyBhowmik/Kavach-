@@ -15,10 +15,7 @@ import { PlatformConsoleAuditTable } from './PlatformConsoleAuditTable';
 import { ActAsTenantModal, TenantLifecycleModal } from './PlatformConsoleModals';
 import { PlatformConsoleTenantsTable } from './PlatformConsoleTenantsTable';
 import { CreateFirstAdminModal } from './PlatformFirstAdminModal';
-import {
-  EditTenantModal,
-  TenantHealthModal,
-} from './PlatformTenantManageModals';
+import { EditTenantModal, TenantHealthModal } from './PlatformTenantManageModals';
 
 interface PlatformConsoleSectionProps {
   onEnteredActingTenant?: () => void;
@@ -358,7 +355,9 @@ export function PlatformConsoleSection({ onEnteredActingTenant }: PlatformConsol
       {healthTarget && (
         <TenantHealthModal
           tenant={healthTarget}
-          onClose={() => { setHealthTarget(null); }}
+          onClose={() => {
+            setHealthTarget(null);
+          }}
           onLoadHealth={fetchTenantHealth}
         />
       )}
@@ -366,7 +365,9 @@ export function PlatformConsoleSection({ onEnteredActingTenant }: PlatformConsol
       {editTarget && (
         <EditTenantModal
           tenant={editTarget}
-          onClose={() => { setEditTarget(null); }}
+          onClose={() => {
+            setEditTarget(null);
+          }}
           onSave={async (tenantId, payload) => {
             const updated = await updateTenant(tenantId, payload);
             setNotice(`Updated tenant "${updated.name}".`);
@@ -378,7 +379,9 @@ export function PlatformConsoleSection({ onEnteredActingTenant }: PlatformConsol
       {firstAdminTarget && (
         <CreateFirstAdminModal
           tenant={firstAdminTarget}
-          onClose={() => { setFirstAdminTarget(null); }}
+          onClose={() => {
+            setFirstAdminTarget(null);
+          }}
           onCreate={async (tenantId, payload) => {
             const created = await createFirstTenantAdmin(tenantId, payload);
             await Promise.all([
@@ -401,7 +404,9 @@ export function PlatformConsoleSection({ onEnteredActingTenant }: PlatformConsol
           variant="danger"
           requireReason
           confirmPhrase={deleteTarget.slug}
-          onCancel={() => { setDeleteTarget(null); }}
+          onCancel={() => {
+            setDeleteTarget(null);
+          }}
           onConfirm={async (reason) => {
             const res = await softDeleteTenant(
               deleteTarget.id,
@@ -422,7 +427,9 @@ export function PlatformConsoleSection({ onEnteredActingTenant }: PlatformConsol
           description="Cancels the pending 30-day deletion grace period and restores active tenant access."
           confirmLabel="Restore Tenant"
           variant="primary"
-          onCancel={() => { setRestoreTarget(null); }}
+          onCancel={() => {
+            setRestoreTarget(null);
+          }}
           onConfirm={async (reason) => {
             const restored = await restoreTenant(restoreTarget.id, reason);
             setNotice(`Tenant "${restored.name}" restored to active status.`);

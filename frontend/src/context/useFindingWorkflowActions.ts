@@ -270,7 +270,7 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
             ? 'verified'
             : isReopening
               ? 'regressed'
-              : item.verification_status ?? 'none';
+              : (item.verification_status ?? 'none');
 
       const nextVerificationEvidence: Record<string, unknown> | null =
         status === 'fixed' && plan
@@ -292,7 +292,7 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
                   previous_status: prevStatus,
                   note: note ?? null,
                 }
-              : item.verification_evidence ?? null;
+              : (item.verification_evidence ?? null);
 
       const nextFixedAt = status === 'fixed' ? now : isReopening ? null : item.fixed_at;
       const nextVerifiedAt = status === 'verified' ? now : isReopening ? null : item.verified_at;
@@ -431,16 +431,17 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
       const nextVerifications: FindingVerification[] = createdVerRecord
         ? [createdVerRecord, ...(detail.verifications ?? [])]
         : status === 'verified' || isReopening
-          ? (detail.verifications ?? []).map((v): FindingVerification =>
-              v.status === 'scheduled' || v.status === 'verifying'
-                ? {
-                    ...v,
-                    status: status === 'verified' ? 'verified' : 'regressed',
-                    completed_at: now,
-                    updated_at: now,
-                    evidence: nextVerificationEvidence ?? v.evidence,
-                  }
-                : v,
+          ? (detail.verifications ?? []).map(
+              (v): FindingVerification =>
+                v.status === 'scheduled' || v.status === 'verifying'
+                  ? {
+                      ...v,
+                      status: status === 'verified' ? 'verified' : 'regressed',
+                      completed_at: now,
+                      updated_at: now,
+                      evidence: nextVerificationEvidence ?? v.evidence,
+                    }
+                  : v,
             )
           : (detail.verifications ?? []);
       return {
@@ -602,184 +603,184 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
   const simulateFindingVerificationOutcome = useCallback(
     (findingId: string, outcome: 'verified' | 'regressed'): Promise<FindingDetail> =>
       Promise.resolve().then(() => {
-      if (!user) throw new Error('Authentication required.');
-      if (!isDemoMode) {
-        throw new Error('Verification simulation is only available in interactive demo mode.');
-      }
-      const item = demoFindingsComputed.items.find((f) => f.id === findingId);
-      if (!item) throw new Error('Finding not found.');
-      if (outcome === 'verified' && item.status !== 'fixed') {
-        throw new Error('Clean verification requires the finding to be in Fixed status.');
-      }
-      if (outcome === 'regressed' && item.status !== 'fixed' && item.status !== 'verified') {
-        throw new Error('Regression simulation applies to Fixed or Verified findings.');
-      }
-      const now = new Date().toISOString();
-      const method = item.verification_method ?? 'agent_inventory';
-      const nextStatus: FindingStatus = outcome === 'verified' ? 'verified' : 'reopened';
-      const nextEvidence: Record<string, unknown> =
-        outcome === 'verified'
-          ? {
-              evidence_cleared: true,
-              verification_method: method,
-              asset_name: item.asset_name,
-              verified_automatically: true,
-            }
-          : {
-              regression_detected: true,
-              previous_status: item.status,
-              verification_method: method,
-              asset_name: item.asset_name,
-              sla_clock_recomputed: true,
-            };
+        if (!user) throw new Error('Authentication required.');
+        if (!isDemoMode) {
+          throw new Error('Verification simulation is only available in interactive demo mode.');
+        }
+        const item = demoFindingsComputed.items.find((f) => f.id === findingId);
+        if (!item) throw new Error('Finding not found.');
+        if (outcome === 'verified' && item.status !== 'fixed') {
+          throw new Error('Clean verification requires the finding to be in Fixed status.');
+        }
+        if (outcome === 'regressed' && item.status !== 'fixed' && item.status !== 'verified') {
+          throw new Error('Regression simulation applies to Fixed or Verified findings.');
+        }
+        const now = new Date().toISOString();
+        const method = item.verification_method ?? 'agent_inventory';
+        const nextStatus: FindingStatus = outcome === 'verified' ? 'verified' : 'reopened';
+        const nextEvidence: Record<string, unknown> =
+          outcome === 'verified'
+            ? {
+                evidence_cleared: true,
+                verification_method: method,
+                asset_name: item.asset_name,
+                verified_automatically: true,
+              }
+            : {
+                regression_detected: true,
+                previous_status: item.status,
+                verification_method: method,
+                asset_name: item.asset_name,
+                sla_clock_recomputed: true,
+              };
 
-      const nextReopenedCount =
-        outcome === 'regressed' ? item.reopened_count + 1 : item.reopened_count;
-      const nextVerifiedAt = outcome === 'verified' ? now : null;
-      const nextScheduledAt = item.verification_scheduled_at ?? now;
+        const nextReopenedCount =
+          outcome === 'regressed' ? item.reopened_count + 1 : item.reopened_count;
+        const nextVerifiedAt = outcome === 'verified' ? now : null;
+        const nextScheduledAt = item.verification_scheduled_at ?? now;
 
-      setDemoWorkflowOverrides((prev) => ({
-        ...prev,
-        [findingId]: {
+        setDemoWorkflowOverrides((prev) => ({
+          ...prev,
+          [findingId]: {
+            finding_id: findingId,
+            status: nextStatus,
+            assigned_to_user_id: item.assigned_to_user_id,
+            assigned_to_group_id: item.assigned_to_group_id,
+            assigned_at: item.assigned_at,
+            fixed_at: outcome === 'regressed' ? null : item.fixed_at,
+            verified_at: nextVerifiedAt,
+            reopened_count: nextReopenedCount,
+            reopened_at: outcome === 'regressed' ? now : null,
+            verification_status: outcome === 'verified' ? 'verified' : 'regressed',
+            verification_method: method,
+            verification_scheduled_at: nextScheduledAt,
+            verification_completed_at: now,
+            verification_scan_job_id: item.verification_scan_job_id ?? null,
+            verification_evidence: nextEvidence,
+          },
+        }));
+
+        const fallbackVer: FindingVerification = {
+          id: `fv-${Date.now().toString(36)}`,
+          tenant_id: user.organization_id,
           finding_id: findingId,
+          asset_id: item.asset_id,
+          method,
+          status: outcome,
+          target_summary: item.asset_name,
+          scan_job_id: null,
+          agent_id: null,
+          triggered_by_user_id: user.id,
+          triggered_by_email: 'system@kavach.local',
+          scheduled_at: nextScheduledAt,
+          completed_at: now,
+          evidence: nextEvidence,
+          created_at: now,
+          updated_at: now,
+        };
+
+        setDemoFindingVerifications((prev) => {
+          const hasOpen = prev.some(
+            (v) =>
+              v.finding_id === findingId && (v.status === 'scheduled' || v.status === 'verifying'),
+          );
+          if (hasOpen) {
+            return prev.map((v) =>
+              v.finding_id === findingId && (v.status === 'scheduled' || v.status === 'verifying')
+                ? {
+                    ...v,
+                    status: outcome,
+                    completed_at: now,
+                    updated_at: now,
+                    evidence: nextEvidence,
+                  }
+                : v,
+            );
+          }
+          return [fallbackVer, ...prev];
+        });
+
+        const act: FindingActivity = {
+          id: `act-${Date.now().toString(36)}`,
+          tenant_id: user.organization_id,
+          finding_id: findingId,
+          actor_user_id: null,
+          actor_email: 'system@kavach.local',
+          event_type: outcome === 'verified' ? 'verification_passed' : 'regression_reopened',
+          from_status: item.status,
+          to_status: nextStatus,
+          summary:
+            outcome === 'verified'
+              ? `Auto-verified (${method}): vulnerability evidence disappeared on ${item.asset_name}`
+              : `Regression detected (${method}): automatically reopened from ${item.status} on ${item.asset_name}`,
+          details: { evidence: nextEvidence },
+          created_at: now,
+        };
+        setDemoFindingActivities((prev) => [act, ...prev]);
+        appendAudit({
+          organization_id: user.organization_id,
+          actor_user_id: user.id,
+          actor_email: user.email,
+          action: outcome === 'verified' ? 'finding.auto_verified' : 'finding.regression_reopened',
+          target_type: 'finding',
+          target_id: findingId,
+          ip_address: '127.0.0.1',
+          outcome: 'success',
+          details: nextEvidence,
+        });
+
+        const detail = buildDemoFindingDetail(findingId);
+        const nextSlaDue = computeSeveritySlaDueClient({
+          severity: detail.severity,
+          first_seen_at: outcome === 'regressed' ? now : detail.first_seen_at,
           status: nextStatus,
-          assigned_to_user_id: item.assigned_to_user_id,
-          assigned_to_group_id: item.assigned_to_group_id,
-          assigned_at: item.assigned_at,
-          fixed_at: outcome === 'regressed' ? null : item.fixed_at,
+          policy: slaPolicy,
+          is_kev: detail.is_kev,
+          kev_due_date: detail.kev_due_date,
+        });
+        const nextSlaEval = evaluateSlaStateClient({
+          sla_due: nextSlaDue,
+          status: nextStatus,
+          approaching_threshold_hours: slaPolicy.approaching_threshold_hours,
+        });
+        const existingVerifications = detail.verifications ?? [];
+        const hadOpenVer = existingVerifications.some(
+          (v) => v.status === 'scheduled' || v.status === 'verifying',
+        );
+        const nextVerifications = hadOpenVer
+          ? existingVerifications.map((v) =>
+              v.status === 'scheduled' || v.status === 'verifying'
+                ? {
+                    ...v,
+                    status: outcome,
+                    completed_at: now,
+                    updated_at: now,
+                    evidence: nextEvidence,
+                  }
+                : v,
+            )
+          : [fallbackVer, ...existingVerifications];
+        return {
+          ...detail,
+          status: nextStatus,
+          fixed_at: outcome === 'regressed' ? null : detail.fixed_at,
           verified_at: nextVerifiedAt,
           reopened_count: nextReopenedCount,
-          reopened_at: outcome === 'regressed' ? now : null,
+          sla_due: nextSlaDue,
+          sla_status: nextSlaEval.sla_status,
+          is_overdue: nextSlaEval.is_overdue,
+          hours_remaining: nextSlaEval.hours_remaining,
           verification_status: outcome === 'verified' ? 'verified' : 'regressed',
           verification_method: method,
           verification_scheduled_at: nextScheduledAt,
           verification_completed_at: now,
-          verification_scan_job_id: item.verification_scan_job_id ?? null,
           verification_evidence: nextEvidence,
-        },
-      }));
-
-      const fallbackVer: FindingVerification = {
-        id: `fv-${Date.now().toString(36)}`,
-        tenant_id: user.organization_id,
-        finding_id: findingId,
-        asset_id: item.asset_id,
-        method,
-        status: outcome,
-        target_summary: item.asset_name,
-        scan_job_id: null,
-        agent_id: null,
-        triggered_by_user_id: user.id,
-        triggered_by_email: 'system@kavach.local',
-        scheduled_at: nextScheduledAt,
-        completed_at: now,
-        evidence: nextEvidence,
-        created_at: now,
-        updated_at: now,
-      };
-
-      setDemoFindingVerifications((prev) => {
-        const hasOpen = prev.some(
-          (v) => v.finding_id === findingId && (v.status === 'scheduled' || v.status === 'verifying'),
-        );
-        if (hasOpen) {
-          return prev.map((v) =>
-            v.finding_id === findingId && (v.status === 'scheduled' || v.status === 'verifying')
-              ? {
-                  ...v,
-                  status: outcome,
-                  completed_at: now,
-                  updated_at: now,
-                  evidence: nextEvidence,
-                }
-              : v,
-          );
-        }
-        return [fallbackVer, ...prev];
-      });
-
-      const act: FindingActivity = {
-        id: `act-${Date.now().toString(36)}`,
-        tenant_id: user.organization_id,
-        finding_id: findingId,
-        actor_user_id: null,
-        actor_email: 'system@kavach.local',
-        event_type: outcome === 'verified' ? 'verification_passed' : 'regression_reopened',
-        from_status: item.status,
-        to_status: nextStatus,
-        summary:
-          outcome === 'verified'
-            ? `Auto-verified (${method}): vulnerability evidence disappeared on ${item.asset_name}`
-            : `Regression detected (${method}): automatically reopened from ${item.status} on ${item.asset_name}`,
-        details: { evidence: nextEvidence },
-        created_at: now,
-      };
-      setDemoFindingActivities((prev) => [act, ...prev]);
-      appendAudit({
-        organization_id: user.organization_id,
-        actor_user_id: user.id,
-        actor_email: user.email,
-        action:
-          outcome === 'verified' ? 'finding.auto_verified' : 'finding.regression_reopened',
-        target_type: 'finding',
-        target_id: findingId,
-        ip_address: '127.0.0.1',
-        outcome: 'success',
-        details: nextEvidence,
-      });
-
-      const detail = buildDemoFindingDetail(findingId);
-      const nextSlaDue = computeSeveritySlaDueClient({
-        severity: detail.severity,
-        first_seen_at: outcome === 'regressed' ? now : detail.first_seen_at,
-        status: nextStatus,
-        policy: slaPolicy,
-        is_kev: detail.is_kev,
-        kev_due_date: detail.kev_due_date,
-      });
-      const nextSlaEval = evaluateSlaStateClient({
-        sla_due: nextSlaDue,
-        status: nextStatus,
-        approaching_threshold_hours: slaPolicy.approaching_threshold_hours,
-      });
-      const existingVerifications = detail.verifications ?? [];
-      const hadOpenVer = existingVerifications.some(
-        (v) => v.status === 'scheduled' || v.status === 'verifying',
-      );
-      const nextVerifications = hadOpenVer
-        ? existingVerifications.map((v) =>
-            v.status === 'scheduled' || v.status === 'verifying'
-              ? {
-                  ...v,
-                  status: outcome,
-                  completed_at: now,
-                  updated_at: now,
-                  evidence: nextEvidence,
-                }
-              : v,
-          )
-        : [fallbackVer, ...existingVerifications];
-      return {
-        ...detail,
-        status: nextStatus,
-        fixed_at: outcome === 'regressed' ? null : detail.fixed_at,
-        verified_at: nextVerifiedAt,
-        reopened_count: nextReopenedCount,
-        sla_due: nextSlaDue,
-        sla_status: nextSlaEval.sla_status,
-        is_overdue: nextSlaEval.is_overdue,
-        hours_remaining: nextSlaEval.hours_remaining,
-        verification_status: outcome === 'verified' ? 'verified' : 'regressed',
-        verification_method: method,
-        verification_scheduled_at: nextScheduledAt,
-        verification_completed_at: now,
-        verification_evidence: nextEvidence,
-        verifications: nextVerifications,
-        allowed_transitions: allowedTransitionsForRole(user.role, nextStatus),
-        activities: [act, ...detail.activities],
-        updated_at: now,
-      };
-    }),
+          verifications: nextVerifications,
+          allowed_transitions: allowedTransitionsForRole(user.role, nextStatus),
+          activities: [act, ...detail.activities],
+          updated_at: now,
+        };
+      }),
     [
       appendAudit,
       buildDemoFindingDetail,

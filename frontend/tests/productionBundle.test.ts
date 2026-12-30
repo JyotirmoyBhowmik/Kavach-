@@ -44,9 +44,9 @@ test('production Vite build excludes acme.sec, demoFixtures, and any fixtures mo
     const buildEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production' };
     delete buildEnv.VITE_DEMO_MODE;
 
-    const viteBin = path.join(frontendRoot, 'node_modules', '.bin', 'vite');
+    const viteEntry = path.join(frontendRoot, 'node_modules', 'vite', 'bin', 'vite.js');
 
-    execFileSync(viteBin, ['build', '--outDir', tempOutDir, '--emptyOutDir'], {
+    execFileSync(process.execPath, [viteEntry, 'build', '--outDir', tempOutDir, '--emptyOutDir'], {
       cwd: frontendRoot,
       env: buildEnv,
       stdio: 'pipe',

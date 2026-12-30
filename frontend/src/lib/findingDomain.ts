@@ -458,7 +458,6 @@ export function computeAgentCoverageClient(input: {
   };
 }
 
-
 export function validateSlaPolicyUpdateClient(policy: TenantSlaPolicyUpdate): string | null {
   const fields: Array<[string, number]> = [
     ['Critical SLA days', policy.critical_days],

@@ -100,7 +100,10 @@ export function parseCvssVectorBreakdown(
     const idx = token.indexOf(':');
     if (idx <= 0) return null;
     const key = token.slice(0, idx).trim().toUpperCase();
-    const code = token.slice(idx + 1).trim().toUpperCase();
+    const code = token
+      .slice(idx + 1)
+      .trim()
+      .toUpperCase();
     if (!key || !code) return null;
     map.set(key, code);
   }

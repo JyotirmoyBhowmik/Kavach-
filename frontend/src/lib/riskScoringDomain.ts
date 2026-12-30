@@ -262,7 +262,8 @@ export function computeRiskScoreClient(
     },
   ];
 
-  const activeWeightSum = specs.reduce((acc, spec) => acc + (spec.excluded ? 0 : spec.weight), 0) || denom;
+  const activeWeightSum =
+    specs.reduce((acc, spec) => acc + (spec.excluded ? 0 : spec.weight), 0) || denom;
   let totalScore = 0;
   const factors: RiskFactorBreakdown[] = specs.map((spec) => {
     const ratio = spec.excluded ? 0 : spec.weight / activeWeightSum;

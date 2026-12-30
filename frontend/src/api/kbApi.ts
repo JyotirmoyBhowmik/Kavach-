@@ -11,11 +11,7 @@ import type {
   KbSyncStepResult,
 } from '../types/kb';
 
-function throwIfError(
-  error: unknown,
-  response: Response,
-  fallbackMessage: string,
-): never {
+function throwIfError(error: unknown, response: Response, fallbackMessage: string): never {
   const reqId = response.headers.get('X-Request-ID');
   if (
     typeof error === 'object' &&
@@ -24,12 +20,7 @@ function throwIfError(
     'detail' in error &&
     'status' in error
   ) {
-    throw new KavachProblemError(
-      error as ProblemDetails,
-      fallbackMessage,
-      response.status,
-      reqId,
-    );
+    throw new KavachProblemError(error as ProblemDetails, fallbackMessage, response.status, reqId);
   }
   throw new Error(`${fallbackMessage} (HTTP ${String(response.status)})`);
 }
@@ -101,9 +92,7 @@ export async function acknowledgeKbAlertApi(
   return data as unknown as KbSyncAlert;
 }
 
-export async function getKbFreshnessApi(
-  client: KavachApiClient,
-): Promise<KbFreshnessResponse> {
+export async function getKbFreshnessApi(client: KavachApiClient): Promise<KbFreshnessResponse> {
   return client.requestJson<KbFreshnessResponse>('/api/v1/kb/freshness');
 }
 
@@ -125,4 +114,3 @@ export async function importKbSeedBundleApi(
 ): Promise<KbSeedBundleResponse> {
   return client.requestJson<KbSeedBundleResponse>('/api/v1/kb/seed-bundle', { method: 'POST' });
 }
-

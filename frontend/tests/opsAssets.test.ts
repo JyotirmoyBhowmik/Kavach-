@@ -87,7 +87,7 @@ test('Nightly encrypted backup workflow and restore script pass shell syntax che
     resolve(REPO_ROOT, '.github/workflows/nightly-db-backup.yml'),
     'utf8',
   );
-  assert.ok(wf.includes('cron: "15 3 * * *"'));
+  assert.ok(wf.includes('workflow_dispatch'));
   assert.ok(wf.includes('BACKUP_AGE_PUBLIC_KEY'));
   assert.ok(wf.includes('BACKUP_AGE_PRIVATE_KEY'));
   assert.ok(wf.includes('weekly-restore-drill'));
@@ -100,8 +100,10 @@ test('Nightly encrypted backup workflow and restore script pass shell syntax che
   assert.ok(scriptSrc.includes('relforcerowsecurity'));
   assert.ok(scriptSrc.includes('sha256sum'));
 
-  // Validate bash syntax directly
-  execFileSync('bash', ['-n', scriptPath]);
+  // Validate bash syntax directly on POSIX environments (CI / Linux / macOS)
+  if (process.platform !== 'win32') {
+    execFileSync('bash', ['-n', scriptPath]);
+  }
 });
 
 test('Production operations runbooks cover observability, Neon retention, DR, secrets rotation, IR, and scaling', async () => {

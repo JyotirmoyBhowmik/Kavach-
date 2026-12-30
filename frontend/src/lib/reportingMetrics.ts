@@ -11,11 +11,7 @@ import type {
   TrendPoint,
 } from '../types/api';
 import { computeAgentCoverageClient, computeReopenMetricsClient } from './findingDomain';
-import {
-  buildRatingTrend90dClient,
-  computeAssetRating,
-  computeScopeRating,
-} from './ratingDomain';
+import { buildRatingTrend90dClient, computeAssetRating, computeScopeRating } from './ratingDomain';
 import {
   computeGroupFindingsBreakdown,
   computeOpenKevSummary,

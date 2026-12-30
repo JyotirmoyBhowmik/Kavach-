@@ -28,7 +28,13 @@ export const NAV_GROUP_DEFINITIONS: readonly NavGroupDefinition[] = [
   {
     id: 'governance',
     label: 'Identity & Governance',
-    defaultRouteIds: ['users-teams', 'access-control', 'audit-logs', 'mfa-security', 'architecture'],
+    defaultRouteIds: [
+      'users-teams',
+      'access-control',
+      'audit-logs',
+      'mfa-security',
+      'architecture',
+    ],
   },
 ];
 
@@ -92,11 +98,7 @@ export function moveItemInArray<T>(
   return next;
 }
 
-export function reorderById<T extends string>(
-  list: readonly T[],
-  sourceId: T,
-  targetId: T,
-): T[] {
+export function reorderById<T extends string>(list: readonly T[], sourceId: T, targetId: T): T[] {
   if (sourceId === targetId) return [...list];
   const from = list.indexOf(sourceId);
   const to = list.indexOf(targetId);

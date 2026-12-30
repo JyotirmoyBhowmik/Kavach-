@@ -178,9 +178,8 @@ export function AnalystDashboardSection() {
           <div className="flex items-center gap-2.5">
             <AlertTriangle className="h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
             <p className="font-semibold">
-              SLA Breach Alert:{' '}
-              <span className="font-mono tabular-nums">{sla.overdue_count}</span> overdue{' '}
-              {sla.overdue_count === 1 ? 'finding' : 'findings'} require triage
+              SLA Breach Alert: <span className="font-mono tabular-nums">{sla.overdue_count}</span>{' '}
+              overdue {sla.overdue_count === 1 ? 'finding' : 'findings'} require triage
               {sla.approaching_count > 0 && (
                 <>
                   {' '}
@@ -236,8 +235,8 @@ export function AnalystDashboardSection() {
           </p>
           <p className="mt-1 text-xs text-slate-600 tabular-nums">
             {agentCoverage?.assets_with_agent ?? 0} with agent ·{' '}
-            {agentCoverage?.assets_without_agent ?? 0} uncovered ({agentCoverage?.active_agents ?? 0}{' '}
-            active)
+            {agentCoverage?.assets_without_agent ?? 0} uncovered (
+            {agentCoverage?.active_agents ?? 0} active)
           </p>
         </div>
         <div className="rounded-lg border border-slate-200 bg-white p-5">

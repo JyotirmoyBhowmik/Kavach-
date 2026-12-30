@@ -86,14 +86,28 @@ export function AgentFleetTable({
                   />
                 </th>
               )}
-              <th scope="col" className="px-4 py-3">Host / Group</th>
-              <th scope="col" className="px-4 py-3">OS &amp; Arch</th>
-              <th scope="col" className="px-4 py-3">Version</th>
-              <th scope="col" className="px-4 py-3">Last Seen</th>
-              <th scope="col" className="px-4 py-3">Last Inventory</th>
-              <th scope="col" className="px-4 py-3">Status</th>
+              <th scope="col" className="px-4 py-3">
+                Host / Group
+              </th>
+              <th scope="col" className="px-4 py-3">
+                OS &amp; Arch
+              </th>
+              <th scope="col" className="px-4 py-3">
+                Version
+              </th>
+              <th scope="col" className="px-4 py-3">
+                Last Seen
+              </th>
+              <th scope="col" className="px-4 py-3">
+                Last Inventory
+              </th>
+              <th scope="col" className="px-4 py-3">
+                Status
+              </th>
               {(isAdmin || canScanNow) && (
-                <th scope="col" className="px-4 py-3 text-right">Actions</th>
+                <th scope="col" className="px-4 py-3 text-right">
+                  Actions
+                </th>
               )}
             </tr>
           </thead>
@@ -119,7 +133,9 @@ export function AgentFleetTable({
                         aria-label={`Select agent ${agent.hostname}`}
                         disabled={agent.status === 'revoked'}
                         checked={isSelected}
-                        onChange={() => { onToggleSelect(agent.id); }}
+                        onChange={() => {
+                          onToggleSelect(agent.id);
+                        }}
                         className="h-4 w-4 rounded border-slate-300 disabled:opacity-40"
                       />
                     </td>
@@ -200,9 +216,7 @@ export function AgentFleetTable({
                             }`}
                             title={`Signed nonce ${scanState.nonce.slice(0, 8)}... (${scanState.collector_profile})`}
                           >
-                            {scanExpired
-                              ? 'Scan expired'
-                              : `Queued (${scanState.status})`}
+                            {scanExpired ? 'Scan expired' : `Queued (${scanState.status})`}
                           </span>
                         )}
                         {canTrigger && (
@@ -222,7 +236,9 @@ export function AgentFleetTable({
                         {isAdmin && onManageAgent && agent.status !== 'revoked' && (
                           <button
                             type="button"
-                            onClick={() => { onManageAgent(agent); }}
+                            onClick={() => {
+                              onManageAgent(agent);
+                            }}
                             aria-label={`Manage agent ${agent.hostname}`}
                             className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                           >
@@ -236,7 +252,9 @@ export function AgentFleetTable({
                           agent.status !== 'decommissioned' && (
                             <button
                               type="button"
-                              onClick={() => { onDecommissionTarget(agent); }}
+                              onClick={() => {
+                                onDecommissionTarget(agent);
+                              }}
                               aria-label={`Decommission agent ${agent.hostname}`}
                               className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2 py-1 text-xs font-medium text-amber-900 hover:bg-amber-50"
                             >

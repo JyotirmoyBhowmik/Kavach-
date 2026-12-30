@@ -64,11 +64,7 @@ export function formatInventoryFreshness(
 
   const ageHours = diffSec / 3600;
   const level: InventoryFreshnessLevel =
-    ageHours <= staleAfterHours / 2
-      ? 'fresh'
-      : ageHours <= staleAfterHours
-        ? 'aging'
-        : 'stale';
+    ageHours <= staleAfterHours / 2 ? 'fresh' : ageHours <= staleAfterHours ? 'aging' : 'stale';
   return { label, level, title };
 }
 
@@ -236,9 +232,12 @@ export function computeAgentOperationsCoverageClient(input: {
     groupList.push(ag);
     byGroup.set(ag.owner_group_id, groupList);
 
-    const thresh = scheduleByGroup.get(ag.owner_group_id)?.offline_threshold_seconds ?? defaultThresh;
+    const thresh =
+      scheduleByGroup.get(ag.owner_group_id)?.offline_threshold_seconds ?? defaultThresh;
     const baseMs = Date.parse(ag.last_seen ?? ag.created_at);
-    const offlineSecs = Number.isFinite(baseMs) ? Math.max(0, Math.floor((nowMs - baseMs) / 1000)) : 0;
+    const offlineSecs = Number.isFinite(baseMs)
+      ? Math.max(0, Math.floor((nowMs - baseMs) / 1000))
+      : 0;
     const isOff = ag.status === 'offline' || ag.is_offline || offlineSecs > thresh;
     if (isOff) {
       offlineAgents.push({
@@ -307,7 +306,8 @@ export function computeAgentOperationsCoverageClient(input: {
     const minC = sched?.bulk_offline_min_count ?? defaultMinCount;
     const minP = sched?.bulk_offline_percent ?? defaultPct;
     const gOff = offlineByGroup.get(gid) ?? [];
-    const gPct = groupAgents.length > 0 ? Math.round((gOff.length / groupAgents.length) * 1000) / 10 : 0;
+    const gPct =
+      groupAgents.length > 0 ? Math.round((gOff.length / groupAgents.length) * 1000) / 10 : 0;
     if (gOff.length >= minC && gPct >= minP) {
       const gName = input.groupNames?.get(gid) ?? gid;
       bulkOfflineAlerts.push({

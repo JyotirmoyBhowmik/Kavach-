@@ -9,7 +9,10 @@ export function isTenantPendingDelete(
 export function isTenantSuspended(
   tenant: Pick<PlatformTenantCounts, 'status' | 'is_active'>,
 ): boolean {
-  return tenant.status.toLowerCase() === 'suspended' || (!tenant.is_active && tenant.status.toLowerCase() !== 'pending_delete');
+  return (
+    tenant.status.toLowerCase() === 'suspended' ||
+    (!tenant.is_active && tenant.status.toLowerCase() !== 'pending_delete')
+  );
 }
 
 export function isActingSessionExpired(
@@ -21,19 +24,13 @@ export function isActingSessionExpired(
   return expiresMs <= nowMs;
 }
 
-export function getActingRemainingSeconds(
-  expiresAtIso: string,
-  nowMs = Date.now(),
-): number {
+export function getActingRemainingSeconds(expiresAtIso: string, nowMs = Date.now()): number {
   const expiresMs = Date.parse(expiresAtIso);
   if (Number.isNaN(expiresMs)) return 0;
   return Math.max(0, Math.floor((expiresMs - nowMs) / 1000));
 }
 
-export function formatActingRemaining(
-  expiresAtIso: string,
-  nowMs = Date.now(),
-): string {
+export function formatActingRemaining(expiresAtIso: string, nowMs = Date.now()): string {
   const remaining = getActingRemainingSeconds(expiresAtIso, nowMs);
   if (remaining <= 0) return '00:00';
   const mins = Math.floor(remaining / 60);

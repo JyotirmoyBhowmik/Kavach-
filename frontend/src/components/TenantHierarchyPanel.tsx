@@ -258,7 +258,10 @@ export function TenantHierarchyPanel() {
               <li className="py-4 text-slate-500">No domains configured yet.</li>
             ) : (
               domains.map((dom) => (
-                <li key={dom.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <li
+                  key={dom.id}
+                  className="py-2.5 flex flex-wrap items-center justify-between gap-2"
+                >
                   <div>
                     <p className="font-medium text-slate-900">{dom.name}</p>
                     <p className="text-xs font-mono text-slate-500">
@@ -286,39 +289,41 @@ export function TenantHierarchyPanel() {
                       )}
                       <button
                         type="button"
-                        onClick={() => { setMembersEntityId({ kind: 'domain', id: dom.id }); }}
+                        onClick={() => {
+                          setMembersEntityId({ kind: 'domain', id: dom.id });
+                        }}
                         className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
                       >
                         Members
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          { setEditEntity({
+                        onClick={() => {
+                          setEditEntity({
                             kind: 'domain',
                             id: dom.id,
                             name: dom.name,
                             slug: dom.slug,
                             description: dom.description,
                             members: dom.members,
-                          }); }
-                        }
+                          });
+                        }}
                         className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
                       >
                         Edit
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          { setDeleteEntity({
+                        onClick={() => {
+                          setDeleteEntity({
                             kind: 'domain',
                             id: dom.id,
                             name: dom.name,
                             slug: dom.slug,
                             description: dom.description,
                             members: dom.members,
-                          }); }
-                        }
+                          });
+                        }}
                         className="rounded border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
                       >
                         Delete
@@ -406,7 +411,10 @@ export function TenantHierarchyPanel() {
               <li className="py-4 text-slate-500">No groups configured yet.</li>
             ) : (
               groups.map((grp) => (
-                <li key={grp.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <li
+                  key={grp.id}
+                  className="py-2.5 flex flex-wrap items-center justify-between gap-2"
+                >
                   <div>
                     <p className="font-medium text-slate-900">{grp.name}</p>
                     <p className="text-xs font-mono text-slate-500">
@@ -434,15 +442,17 @@ export function TenantHierarchyPanel() {
                       )}
                       <button
                         type="button"
-                        onClick={() => { setMembersEntityId({ kind: 'group', id: grp.id }); }}
+                        onClick={() => {
+                          setMembersEntityId({ kind: 'group', id: grp.id });
+                        }}
                         className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
                       >
                         Members
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          { setEditEntity({
+                        onClick={() => {
+                          setEditEntity({
                             kind: 'group',
                             id: grp.id,
                             name: grp.name,
@@ -450,16 +460,16 @@ export function TenantHierarchyPanel() {
                             description: grp.description,
                             domainId: grp.domain_id,
                             members: grp.members,
-                          }); }
-                        }
+                          });
+                        }}
                         className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
                       >
                         Edit
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          { setDeleteEntity({
+                        onClick={() => {
+                          setDeleteEntity({
                             kind: 'group',
                             id: grp.id,
                             name: grp.name,
@@ -467,8 +477,8 @@ export function TenantHierarchyPanel() {
                             description: grp.description,
                             domainId: grp.domain_id,
                             members: grp.members,
-                          }); }
-                        }
+                          });
+                        }}
                         className="rounded border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
                       >
                         Delete
@@ -486,7 +496,9 @@ export function TenantHierarchyPanel() {
         <EditOrgEntityModal
           entity={editEntity}
           domains={domains}
-          onClose={() => { setEditEntity(null); }}
+          onClose={() => {
+            setEditEntity(null);
+          }}
           onSave={async (payload) => {
             if (editEntity.kind === 'domain') {
               const updated = await updateDomain(editEntity.id, payload);
@@ -507,7 +519,9 @@ export function TenantHierarchyPanel() {
               ? domains.map((d) => ({ id: d.id, name: d.name }))
               : groups.map((g) => ({ id: g.id, name: g.name }))
           }
-          onClose={() => { setDeleteEntity(null); }}
+          onClose={() => {
+            setDeleteEntity(null);
+          }}
           onConfirm={async (reassignId) => {
             if (deleteEntity.kind === 'domain') {
               await deleteDomain(deleteEntity.id, reassignId);
@@ -520,43 +534,46 @@ export function TenantHierarchyPanel() {
         />
       )}
 
-      {membersEntityId && (() => {
-        const activeTarget =
-          membersEntityId.kind === 'domain'
-            ? domains.find((d) => d.id === membersEntityId.id)
-            : groups.find((g) => g.id === membersEntityId.id);
-        if (!activeTarget) return null;
-        return (
-          <ManageOrgMembersModal
-            entity={{
-              kind: membersEntityId.kind,
-              id: activeTarget.id,
-              name: activeTarget.name,
-              slug: activeTarget.slug,
-              description: activeTarget.description,
-              members: activeTarget.members,
-            }}
-            users={users}
-            onClose={() => { setMembersEntityId(null); }}
-            onChangeRole={async (userId, nextRole) => {
-              if (membersEntityId.kind === 'domain') {
-                await updateDomainMemberRole(activeTarget.id, userId, nextRole);
-              } else {
-                await updateGroupMemberRole(activeTarget.id, userId, nextRole);
-              }
-              setNotice(`Updated ${membersEntityId.kind} member role to ${nextRole}.`);
-            }}
-            onRemoveMember={async (userId) => {
-              if (membersEntityId.kind === 'domain') {
-                await removeDomainMember(activeTarget.id, userId);
-              } else {
-                await removeGroupMember(activeTarget.id, userId);
-              }
-              setNotice(`Removed member from ${membersEntityId.kind} "${activeTarget.name}".`);
-            }}
-          />
-        );
-      })()}
+      {membersEntityId &&
+        (() => {
+          const activeTarget =
+            membersEntityId.kind === 'domain'
+              ? domains.find((d) => d.id === membersEntityId.id)
+              : groups.find((g) => g.id === membersEntityId.id);
+          if (!activeTarget) return null;
+          return (
+            <ManageOrgMembersModal
+              entity={{
+                kind: membersEntityId.kind,
+                id: activeTarget.id,
+                name: activeTarget.name,
+                slug: activeTarget.slug,
+                description: activeTarget.description,
+                members: activeTarget.members,
+              }}
+              users={users}
+              onClose={() => {
+                setMembersEntityId(null);
+              }}
+              onChangeRole={async (userId, nextRole) => {
+                if (membersEntityId.kind === 'domain') {
+                  await updateDomainMemberRole(activeTarget.id, userId, nextRole);
+                } else {
+                  await updateGroupMemberRole(activeTarget.id, userId, nextRole);
+                }
+                setNotice(`Updated ${membersEntityId.kind} member role to ${nextRole}.`);
+              }}
+              onRemoveMember={async (userId) => {
+                if (membersEntityId.kind === 'domain') {
+                  await removeDomainMember(activeTarget.id, userId);
+                } else {
+                  await removeGroupMember(activeTarget.id, userId);
+                }
+                setNotice(`Removed member from ${membersEntityId.kind} "${activeTarget.name}".`);
+              }}
+            />
+          );
+        })()}
     </div>
   );
 }

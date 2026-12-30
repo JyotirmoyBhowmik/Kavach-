@@ -12,9 +12,7 @@ import type {
 } from '../types/api';
 import { ALWAYS_FORBIDDEN_CIDR_DEFAULTS } from '../lib/agentlessDomain';
 
-export async function getAgentlessControlsApi(
-  client: KavachApiClient,
-): Promise<ScanControlStatus> {
+export async function getAgentlessControlsApi(client: KavachApiClient): Promise<ScanControlStatus> {
   return client.requestJson<ScanControlStatus>('/api/v1/agentless/controls', { method: 'GET' });
 }
 
@@ -133,10 +131,9 @@ export async function toggleScanScheduleApi(
 export async function listScanJobsApi(
   client: KavachApiClient,
 ): Promise<{ items: ScanJobRecord[]; total: number }> {
-  return client.requestJson<{ items: ScanJobRecord[]; total: number }>(
-    '/api/v1/agentless/jobs',
-    { method: 'GET' },
-  );
+  return client.requestJson<{ items: ScanJobRecord[]; total: number }>('/api/v1/agentless/jobs', {
+    method: 'GET',
+  });
 }
 
 export async function triggerScanJobApi(

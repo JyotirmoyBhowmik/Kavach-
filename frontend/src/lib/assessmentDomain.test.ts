@@ -57,7 +57,8 @@ const SAMPLE_FINDINGS: AssessmentFindingItem[] = [
       installed_version: '3.0.13-0ubuntu3',
       fixed_version: '3.0.13-0ubuntu3.4',
       kb_ids: [],
-      command: 'sudo apt-get update && sudo apt-get install --only-upgrade -y libssl3=3.0.13-0ubuntu3.4',
+      command:
+        'sudo apt-get update && sudo apt-get install --only-upgrade -y libssl3=3.0.13-0ubuntu3.4',
       notes: 'Upgrade libssl3',
       requires_testing: true,
       test_required_notice: 'TO BE TESTED IN STAGING BEFORE PRODUCTION ROLLOUT',

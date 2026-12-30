@@ -490,7 +490,9 @@ export function parseNmapXmlScan(content: string): ParsedScanOutput {
           asset,
           vulnerabilityExternalId: `NMAP-OPEN-PORT-${String(port ?? 0)}-${protocol.toUpperCase()}`,
           title: `Exposed ${svcName} service on port ${String(port ?? 0)}/${protocol}`,
-          severity: ['telnet', 'ftp', 'rlogin', 'vnc'].includes(svcName.toLowerCase()) ? 'medium' : 'info',
+          severity: ['telnet', 'ftp', 'rlogin', 'vnc'].includes(svcName.toLowerCase())
+            ? 'medium'
+            : 'info',
           port,
           protocol,
           location: port ? `${svcName}:${String(port)}/${protocol}` : svcName,

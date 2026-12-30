@@ -324,7 +324,10 @@ export function useIamGovernanceActions(args: IamHookArgs) {
   );
 
   const updateUserProfile = useCallback(
-    async (userId: string, payload: { fullName?: string; email?: string }): Promise<UserSummary> => {
+    async (
+      userId: string,
+      payload: { fullName?: string; email?: string },
+    ): Promise<UserSummary> => {
       if (import.meta.env.VITE_DEMO_MODE !== 'true') {
         const updated = normalizeUserSummary(
           await apiClient.requestJson<UserSummary>(`/api/v1/users/${encodeURIComponent(userId)}`, {
@@ -483,7 +486,9 @@ export function useIamGovernanceActions(args: IamHookArgs) {
         name: input.name?.trim() || existing.name,
         slug: input.slug?.trim().toLowerCase() || existing.slug,
         description:
-          input.description !== undefined ? input.description?.trim() || null : existing.description,
+          input.description !== undefined
+            ? input.description?.trim() || null
+            : existing.description,
       };
       setTeams((prev) => prev.map((t) => (t.id === teamId ? updated : t)));
       return updated;

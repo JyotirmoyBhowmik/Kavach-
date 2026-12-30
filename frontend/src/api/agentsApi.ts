@@ -17,11 +17,7 @@ import type {
   EnrollmentTokenUpdateInput,
 } from '../types/agents';
 
-function throwIfError(
-  error: unknown,
-  response: Response,
-  fallbackMessage: string,
-): never {
+function throwIfError(error: unknown, response: Response, fallbackMessage: string): never {
   const reqId = response.headers.get('X-Request-ID');
   if (
     typeof error === 'object' &&
@@ -30,12 +26,7 @@ function throwIfError(
     'detail' in error &&
     'status' in error
   ) {
-    throw new KavachProblemError(
-      error as ProblemDetails,
-      fallbackMessage,
-      response.status,
-      reqId,
-    );
+    throw new KavachProblemError(error as ProblemDetails, fallbackMessage, response.status, reqId);
   }
   throw new Error(`${fallbackMessage} (HTTP ${String(response.status)})`);
 }

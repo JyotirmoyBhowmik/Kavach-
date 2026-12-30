@@ -111,7 +111,9 @@ export function AgentCoveragePanel({ coverage, groupNames }: AgentCoveragePanelP
               <span>Assets Without Agent ({coverage.assets_without_agent})</span>
             </h3>
             <span className="text-xs text-slate-500">
-              {sourceEntries.map(([src, cnt]) => `${SOURCE_LABELS[src] ?? src}: ${String(cnt)}`).join(' · ') || 'Full coverage'}
+              {sourceEntries
+                .map(([src, cnt]) => `${SOURCE_LABELS[src] ?? src}: ${String(cnt)}`)
+                .join(' · ') || 'Full coverage'}
             </span>
           </div>
           {coverage.uncovered_assets.length === 0 ? (

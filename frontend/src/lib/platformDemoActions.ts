@@ -236,7 +236,7 @@ export function buildDemoTenantUpdateState(
     slug: payload.slug?.trim().toLowerCase() || existing.slug,
     status: nextStatus,
     is_active: nextStatus === 'active',
-    suspended_at: nextStatus === 'suspended' ? existing.suspended_at ?? now : null,
+    suspended_at: nextStatus === 'suspended' ? (existing.suspended_at ?? now) : null,
     suspended_reason:
       nextStatus === 'suspended' ? payload.reason?.trim() || existing.suspended_reason : null,
     updated_at: now,

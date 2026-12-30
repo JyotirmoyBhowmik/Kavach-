@@ -56,12 +56,18 @@ export function EditUserProfileModal({
         </h2>
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3">
           {error && (
-            <div role="alert" className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
+            <div
+              role="alert"
+              className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800"
+            >
               {error}
             </div>
           )}
           <div>
-            <label htmlFor="edit-user-fullname" className="block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="edit-user-fullname"
+              className="block text-xs font-medium text-slate-700"
+            >
               Full Name
             </label>
             <input
@@ -69,7 +75,9 @@ export function EditUserProfileModal({
               type="text"
               required
               value={fullName}
-              onChange={(e) => { setFullName(e.target.value); }}
+              onChange={(e) => {
+                setFullName(e.target.value);
+              }}
               className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 text-sm text-slate-900"
             />
           </div>
@@ -82,7 +90,9 @@ export function EditUserProfileModal({
               type="email"
               required
               value={email}
-              onChange={(e) => { setEmail(e.target.value); }}
+              onChange={(e) => {
+                setEmail(e.target.value);
+              }}
               className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
             />
           </div>
@@ -162,7 +172,10 @@ export function UserGroupsModal({
         </p>
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
           {error && (
-            <div role="alert" className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
+            <div
+              role="alert"
+              className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800"
+            >
               {error}
             </div>
           )}
@@ -173,7 +186,9 @@ export function UserGroupsModal({
             <select
               id="user-groups-role"
               value={groupRole}
-              onChange={(e) => { setGroupRole(e.target.value as Role); }}
+              onChange={(e) => {
+                setGroupRole(e.target.value as Role);
+              }}
               className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900"
             >
               {ROLES.map((r) => (
@@ -196,7 +211,9 @@ export function UserGroupsModal({
                     <input
                       type="checkbox"
                       checked={selectedIds.includes(grp.id)}
-                      onChange={() => { toggleGroup(grp.id); }}
+                      onChange={() => {
+                        toggleGroup(grp.id);
+                      }}
                       className="h-4 w-4 rounded border-slate-300"
                     />
                     <span className="font-medium">{grp.name}</span>
@@ -255,10 +272,18 @@ export function TenantInvitesPanel({
         <table className="w-full text-left text-sm">
           <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
             <tr>
-              <th scope="col" className="px-6 py-3">Invitee</th>
-              <th scope="col" className="px-6 py-3">Role</th>
-              <th scope="col" className="px-6 py-3">Status</th>
-              <th scope="col" className="px-6 py-3 text-right">Action</th>
+              <th scope="col" className="px-6 py-3">
+                Invitee
+              </th>
+              <th scope="col" className="px-6 py-3">
+                Role
+              </th>
+              <th scope="col" className="px-6 py-3">
+                Status
+              </th>
+              <th scope="col" className="px-6 py-3 text-right">
+                Action
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 text-xs">

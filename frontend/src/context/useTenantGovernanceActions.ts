@@ -302,7 +302,9 @@ export function useTenantGovernanceActions(args: TenantGovernanceHookArgs) {
         name: input.name?.trim() || existing.name,
         slug: input.slug?.trim().toLowerCase() || existing.slug,
         description:
-          input.description !== undefined ? input.description?.trim() || null : existing.description,
+          input.description !== undefined
+            ? input.description?.trim() || null
+            : existing.description,
       };
       setDomains((prev) => prev.map((d) => (d.id === domainId ? updated : d)));
       return updated;
@@ -404,7 +406,9 @@ export function useTenantGovernanceActions(args: TenantGovernanceHookArgs) {
         name: input.name?.trim() || existing.name,
         slug: input.slug?.trim().toLowerCase() || existing.slug,
         description:
-          input.description !== undefined ? input.description?.trim() || null : existing.description,
+          input.description !== undefined
+            ? input.description?.trim() || null
+            : existing.description,
         domain_id: input.domainId || existing.domain_id,
       };
       setGroups((prev) => prev.map((g) => (g.id === groupId ? updated : g)));

@@ -60,7 +60,11 @@ export function PlatformConsoleTenantsTable({
   return (
     <section aria-labelledby="tenants-table-heading" className="space-y-4">
       <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Status filter">
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Status filter"
+        >
           {(['all', 'active', 'suspended', 'pending_delete'] as const).map((status) => (
             <button
               key={status}

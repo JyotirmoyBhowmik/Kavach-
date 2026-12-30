@@ -51,9 +51,7 @@ export interface RetentionPurgeResult {
   total_deleted: number;
 }
 
-export async function getRetentionPolicyApi(
-  apiClient: KavachApiClient,
-): Promise<RetentionPolicy> {
+export async function getRetentionPolicyApi(apiClient: KavachApiClient): Promise<RetentionPolicy> {
   return apiClient.requestJson<RetentionPolicy>('/api/v1/settings/retention');
 }
 

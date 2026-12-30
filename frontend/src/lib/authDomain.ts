@@ -126,9 +126,7 @@ export function normalizeRole(role: string | null | undefined): Role {
 
 export function normalizeUserSummary(user: UserSummary): UserSummary {
   const extended = user as UserSummary & { group_ids?: string[] };
-  const rawRole = String(user.role)
-    .trim()
-    .toLowerCase();
+  const rawRole = String(user.role).trim().toLowerCase();
   const isPlatformAdmin = Boolean(user.is_platform_admin) || rawRole === 'platform_admin';
   return {
     ...user,

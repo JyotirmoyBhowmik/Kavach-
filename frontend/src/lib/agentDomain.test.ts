@@ -45,8 +45,14 @@ test('validateEnrollmentTokenForm enforces bounds and CIDR rules', () => {
 });
 
 test('buildAgentInstallCommands embeds sanitized origin and valid enrollment token', () => {
-  const cmds = buildAgentInstallCommands('https://kavach.example.com/api/v1/', 'kva_enroll_abc123456789xyz');
-  assert.match(cmds.linux, /^curl -fsSL "https:\/\/kavach\.example\.com\/downloads\/kavach-agent\/install\.sh"/);
+  const cmds = buildAgentInstallCommands(
+    'https://kavach.example.com/api/v1/',
+    'kva_enroll_abc123456789xyz',
+  );
+  assert.match(
+    cmds.linux,
+    /^curl -fsSL "https:\/\/kavach\.example\.com\/downloads\/kavach-agent\/install\.sh"/,
+  );
   assert.match(cmds.linux, /--enrollment-token "kva_enroll_abc123456789xyz"/);
   assert.match(cmds.macos, /install-macos\.sh/);
   assert.match(cmds.windows, /SERVER_URL=https:\/\/kavach\.example\.com/);
@@ -143,5 +149,8 @@ test('filterAssetPackages and formatAgentLastSeen handle empty and matching inpu
   assert.equal(filterAssetPackages(packages, 'open', 'all').length, 1);
   assert.equal(filterAssetPackages(packages, '', 'npm')[0]?.name, 'lodash');
   assert.equal(formatAgentLastSeen(null), 'Never checked in');
-  assert.equal(formatAgentLastSeen('2026-12-17T00:00:00Z', Date.parse('2026-12-17T00:05:00Z')), '5m ago');
+  assert.equal(
+    formatAgentLastSeen('2026-12-17T00:00:00Z', Date.parse('2026-12-17T00:05:00Z')),
+    '5m ago',
+  );
 });

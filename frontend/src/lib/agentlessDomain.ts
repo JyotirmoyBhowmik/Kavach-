@@ -24,23 +24,29 @@ export const ENGINE_LICENSE_CATALOG: readonly EngineLicenseEntry[] = [
     engine: 'Nmap',
     role: 'Host discovery, port/service & version detection (-sT -sV)',
     license: 'NPSL (Nmap Public Source License)',
-    deploymentModel: 'Customer-installed CLI inside private collector; never bundled in proprietary server images',
+    deploymentModel:
+      'Customer-installed CLI inside private collector; never bundled in proprietary server images',
     defaultSafetyMode: 'TCP connect + service banner detection only; no exploit NSE categories',
-    complianceNotes: 'Avoids NPSL OEM distribution triggers; collector parses -oX XML via defusedxml',
+    complianceNotes:
+      'Avoids NPSL OEM distribution triggers; collector parses -oX XML via defusedxml',
   },
   {
     engine: 'Nuclei',
     role: 'Template-based service & CVE verification (-jsonl)',
     license: 'MIT License (Code & Official Templates)',
-    deploymentModel: 'Executed inside customer collector container with strict rate & concurrency caps',
-    defaultSafetyMode: 'Non-intrusive default (-exclude-tags intrusive,dos,fuzz,bruteforce,exploit,rce)',
-    complianceNotes: 'Intrusive templates disabled globally by default; requires explicit scope opt-in',
+    deploymentModel:
+      'Executed inside customer collector container with strict rate & concurrency caps',
+    defaultSafetyMode:
+      'Non-intrusive default (-exclude-tags intrusive,dos,fuzz,bruteforce,exploit,rce)',
+    complianceNotes:
+      'Intrusive templates disabled globally by default; requires explicit scope opt-in',
   },
   {
     engine: 'Trivy',
     role: 'Container image & filesystem vulnerability/misconfiguration scanning',
     license: 'Apache License 2.0',
-    deploymentModel: 'Executed inside collector for approved registry images and mounted paths (--format json)',
+    deploymentModel:
+      'Executed inside collector for approved registry images and mounted paths (--format json)',
     defaultSafetyMode: 'Read-only SBOM & advisory inspection (--scanners vuln,misconfig)',
     complianceNotes: 'Permissive commercial license; results deduplicate onto canonical findings',
   },
@@ -151,10 +157,16 @@ export function validateScopeCreateDraft(draft: ScopeCreateDraftInput): string |
     const prefixRaw = cidr.split('/')[1];
     if (prefixRaw !== undefined) {
       const prefixNum = Number(prefixRaw);
-      if (!cidr.includes(':') && (!Number.isInteger(prefixNum) || prefixNum < 16 || prefixNum > 32)) {
+      if (
+        !cidr.includes(':') &&
+        (!Number.isInteger(prefixNum) || prefixNum < 16 || prefixNum > 32)
+      ) {
         return `IPv4 CIDR "${cidr}" must use a prefix between /16 and /32.`;
       }
-      if (cidr.includes(':') && (!Number.isInteger(prefixNum) || prefixNum < 64 || prefixNum > 128)) {
+      if (
+        cidr.includes(':') &&
+        (!Number.isInteger(prefixNum) || prefixNum < 64 || prefixNum > 128)
+      ) {
         return `IPv6 CIDR "${cidr}" must use a prefix between /64 and /128.`;
       }
     }
@@ -271,9 +283,10 @@ export function extractMultiSourceFindings(
 ): MultiSourceCorroborationItem[] {
   const results: MultiSourceCorroborationItem[] = [];
   for (const item of findings) {
-    const rawSources = Array.isArray(item.seen_sources) && item.seen_sources.length > 0
-      ? item.seen_sources
-      : [item.scanner];
+    const rawSources =
+      Array.isArray(item.seen_sources) && item.seen_sources.length > 0
+        ? item.seen_sources
+        : [item.scanner];
     const unique = Array.from(new Set(rawSources.map((s) => s.trim()).filter(Boolean)));
     const hasAgent = unique.some((s) => s === 'kavach_matcher' || s === 'collector');
     const hasAgentless = unique.some((s) => s === 'nmap' || s === 'nuclei' || s === 'trivy');
@@ -311,7 +324,8 @@ export function summarizeJobCounts(jobs: readonly ScanJobRecord[]) {
   let blocked = 0;
   for (const j of jobs) {
     if (j.status === 'completed') completed += 1;
-    else if (j.status === 'queued' || j.status === 'dispatched' || j.status === 'running') active += 1;
+    else if (j.status === 'queued' || j.status === 'dispatched' || j.status === 'running')
+      active += 1;
     else blocked += 1;
   }
   return { total: jobs.length, completed, active, blocked };

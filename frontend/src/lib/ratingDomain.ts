@@ -149,11 +149,7 @@ export function validateRatingConfig(cfg: RatingConfig): string | null {
     if (!Number.isFinite(value)) return `${name} must be a finite number.`;
     if (value < lo || value > hi) return `${name} must be between ${String(lo)} and ${String(hi)}.`;
   }
-  if (
-    cfg.risk_score_weight <= 0 &&
-    cfg.kev_extra_weight <= 0 &&
-    cfg.exposure_extra_weight <= 0
-  ) {
+  if (cfg.risk_score_weight <= 0 && cfg.kev_extra_weight <= 0 && cfg.exposure_extra_weight <= 0) {
     return 'At least one rating weight must be strictly positive.';
   }
   if (
@@ -178,7 +174,10 @@ export function validateRatingConfig(cfg: RatingConfig): string | null {
   return null;
 }
 
-export function gradeForScore(score: number, config: RatingConfig = DEFAULT_RATING_CONFIG): RatingGrade {
+export function gradeForScore(
+  score: number,
+  config: RatingConfig = DEFAULT_RATING_CONFIG,
+): RatingGrade {
   const clamped = clamp(score, 0, 100);
   if (clamped >= config.grade_a_min) return 'A';
   if (clamped >= config.grade_b_min) return 'B';
@@ -210,12 +209,60 @@ export function computeAssetRating(
       total_penalty: 0,
       raw_penalty: 0,
       contributions: [
-        { component: 'critical_risk', label: 'Critical Findings (80–100)', finding_count: 0, raw_strength: 0, cap: cfg.critical_diminishing_cap, penalty_points: 0, explanation: 'No open critical findings.' },
-        { component: 'high_risk', label: 'High Findings (60–79)', finding_count: 0, raw_strength: 0, cap: cfg.high_diminishing_cap, penalty_points: 0, explanation: 'No open high findings.' },
-        { component: 'medium_risk', label: 'Medium Findings (40–59)', finding_count: 0, raw_strength: 0, cap: cfg.medium_diminishing_cap, penalty_points: 0, explanation: 'No open medium findings.' },
-        { component: 'low_risk', label: 'Low Findings (0–39)', finding_count: 0, raw_strength: 0, cap: cfg.low_diminishing_cap, penalty_points: 0, explanation: 'No open low findings.' },
-        { component: 'kev_surcharge', label: 'Known-Exploited (KEV)', finding_count: 0, raw_strength: 0, cap: cfg.kev_extra_weight, penalty_points: 0, explanation: 'No open CISA KEV findings.' },
-        { component: 'exposure_surcharge', label: 'Internet-Exposed Risk', finding_count: 0, raw_strength: 0, cap: cfg.exposure_extra_weight, penalty_points: 0, explanation: 'No internet-exposed open findings.' },
+        {
+          component: 'critical_risk',
+          label: 'Critical Findings (80–100)',
+          finding_count: 0,
+          raw_strength: 0,
+          cap: cfg.critical_diminishing_cap,
+          penalty_points: 0,
+          explanation: 'No open critical findings.',
+        },
+        {
+          component: 'high_risk',
+          label: 'High Findings (60–79)',
+          finding_count: 0,
+          raw_strength: 0,
+          cap: cfg.high_diminishing_cap,
+          penalty_points: 0,
+          explanation: 'No open high findings.',
+        },
+        {
+          component: 'medium_risk',
+          label: 'Medium Findings (40–59)',
+          finding_count: 0,
+          raw_strength: 0,
+          cap: cfg.medium_diminishing_cap,
+          penalty_points: 0,
+          explanation: 'No open medium findings.',
+        },
+        {
+          component: 'low_risk',
+          label: 'Low Findings (0–39)',
+          finding_count: 0,
+          raw_strength: 0,
+          cap: cfg.low_diminishing_cap,
+          penalty_points: 0,
+          explanation: 'No open low findings.',
+        },
+        {
+          component: 'kev_surcharge',
+          label: 'Known-Exploited (KEV)',
+          finding_count: 0,
+          raw_strength: 0,
+          cap: cfg.kev_extra_weight,
+          penalty_points: 0,
+          explanation: 'No open CISA KEV findings.',
+        },
+        {
+          component: 'exposure_surcharge',
+          label: 'Internet-Exposed Risk',
+          finding_count: 0,
+          raw_strength: 0,
+          cap: cfg.exposure_extra_weight,
+          penalty_points: 0,
+          explanation: 'No internet-exposed open findings.',
+        },
       ],
     };
   }
@@ -256,10 +303,34 @@ export function computeAssetRating(
     cap: number;
     scale: number;
   }> = [
-    { key: 'critical', component: 'critical_risk', label: 'Critical Findings (80–100)', cap: cfg.critical_diminishing_cap, scale: 1.1 },
-    { key: 'high', component: 'high_risk', label: 'High Findings (60–79)', cap: cfg.high_diminishing_cap, scale: 2.2 },
-    { key: 'medium', component: 'medium_risk', label: 'Medium Findings (40–59)', cap: cfg.medium_diminishing_cap, scale: 4.0 },
-    { key: 'low', component: 'low_risk', label: 'Low Findings (0–39)', cap: cfg.low_diminishing_cap, scale: 10.0 },
+    {
+      key: 'critical',
+      component: 'critical_risk',
+      label: 'Critical Findings (80–100)',
+      cap: cfg.critical_diminishing_cap,
+      scale: 1.1,
+    },
+    {
+      key: 'high',
+      component: 'high_risk',
+      label: 'High Findings (60–79)',
+      cap: cfg.high_diminishing_cap,
+      scale: 2.2,
+    },
+    {
+      key: 'medium',
+      component: 'medium_risk',
+      label: 'Medium Findings (40–59)',
+      cap: cfg.medium_diminishing_cap,
+      scale: 4.0,
+    },
+    {
+      key: 'low',
+      component: 'low_risk',
+      label: 'Low Findings (0–39)',
+      cap: cfg.low_diminishing_cap,
+      scale: 10.0,
+    },
   ];
 
   const contributions: RatingContribution[] = [];
@@ -398,11 +469,14 @@ export function buildRatingTrend90dClient(
   const now = options.now ?? new Date();
   const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const byDate = new Map<string, RatingTrendPoint>(snapshots.map((s) => [s.date, s]));
-  const startKey = new Date(todayUtc.getTime() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+  const startKey = new Date(todayUtc.getTime() - (days - 1) * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
   const prior = snapshots
     .filter((s) => s.date < startKey)
     .sort((a, b) => a.date.localeCompare(b.date));
-  let lastSeen: RatingTrendPoint | null = prior.length > 0 ? prior[prior.length - 1] ?? null : null;
+  let lastSeen: RatingTrendPoint | null =
+    prior.length > 0 ? (prior[prior.length - 1] ?? null) : null;
   const fallbackScore = round1(clamp(options.fallbackScore ?? 100, 0, 100));
   const fallbackGrade = gradeForScore(fallbackScore, cfg);
 

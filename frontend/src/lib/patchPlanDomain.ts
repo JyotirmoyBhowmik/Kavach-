@@ -44,11 +44,11 @@ const CORE_REBOOT_PACKAGES = new Set([
   'amd64-microcode',
 ]);
 
-export function classifyFixStatus(
-  matchEvidence: FindingListItem['match_evidence'],
-): FixStatus {
+export function classifyFixStatus(matchEvidence: FindingListItem['match_evidence']): FixStatus {
   if (!matchEvidence) return 'no_fix_available';
-  const statusRaw = String(matchEvidence.status_from_source ?? '').trim().toLowerCase();
+  const statusRaw = String(matchEvidence.status_from_source ?? '')
+    .trim()
+    .toLowerCase();
   if (matchEvidence.wont_fix || statusRaw === 'wont_fix') return 'wont_fix';
   if (String(matchEvidence.fixed_version ?? '').trim()) return 'fix_available';
   if (
@@ -147,7 +147,9 @@ export function detectRebootRequired(
       reason: 'Windows cumulative/security KB updates typically require a host reboot.',
     };
   }
-  if (KERNEL_PREFIXES.some((p) => pkg === p || pkg.startsWith(`${p}-`) || pkg.startsWith(`${p}_`))) {
+  if (
+    KERNEL_PREFIXES.some((p) => pkg === p || pkg.startsWith(`${p}-`) || pkg.startsWith(`${p}_`))
+  ) {
     return {
       required: true,
       reason: 'Kernel package update requires a reboot to load the patched kernel.',
@@ -230,7 +232,10 @@ function selectBestTargetVersion(candidates: readonly string[]): string | null {
   let bestCovered = -1;
   for (const cand of unique) {
     const covered = unique.filter((other) => comparePackageVersions(cand, other) >= 0).length;
-    if (covered > bestCovered || (covered === bestCovered && comparePackageVersions(cand, best) > 0)) {
+    if (
+      covered > bestCovered ||
+      (covered === bestCovered && comparePackageVersions(cand, best) > 0)
+    ) {
       bestCovered = covered;
       best = cand;
     }
@@ -366,7 +371,11 @@ export function buildAssetPatchPlanClient(
     });
   }
 
-  items.sort((a, b) => b.total_risk_reduction - a.total_risk_reduction || b.cves_resolved.length - a.cves_resolved.length);
+  items.sort(
+    (a, b) =>
+      b.total_risk_reduction - a.total_risk_reduction ||
+      b.cves_resolved.length - a.cves_resolved.length,
+  );
   unfixable.sort((a, b) => b.risk_score - a.risk_score);
 
   return {
@@ -478,10 +487,22 @@ export function buildFleetPatchPlanClient(
   });
 
   actions.sort((a, b) => {
-    if (sortBy === 'cves_resolved') return b.cves_resolved_count - a.cves_resolved_count || b.total_risk_reduction - a.total_risk_reduction;
-    if (sortBy === 'hosts_affected') return b.hosts_affected - a.hosts_affected || b.total_risk_reduction - a.total_risk_reduction;
-    if (sortBy === 'highest_cvss') return (b.highest_cvss ?? 0) - (a.highest_cvss ?? 0) || b.total_risk_reduction - a.total_risk_reduction;
-    return b.total_risk_reduction - a.total_risk_reduction || b.cves_resolved_count - a.cves_resolved_count;
+    if (sortBy === 'cves_resolved')
+      return (
+        b.cves_resolved_count - a.cves_resolved_count ||
+        b.total_risk_reduction - a.total_risk_reduction
+      );
+    if (sortBy === 'hosts_affected')
+      return b.hosts_affected - a.hosts_affected || b.total_risk_reduction - a.total_risk_reduction;
+    if (sortBy === 'highest_cvss')
+      return (
+        (b.highest_cvss ?? 0) - (a.highest_cvss ?? 0) ||
+        b.total_risk_reduction - a.total_risk_reduction
+      );
+    return (
+      b.total_risk_reduction - a.total_risk_reduction ||
+      b.cves_resolved_count - a.cves_resolved_count
+    );
   });
 
   allUnfixable.sort((a, b) => b.risk_score - a.risk_score);

@@ -1,11 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import { slugifyTenantName } from '../lib/platformDomain';
-import type {
-  PlatformTenantCounts,
-  PlatformTenantHealth,
-  TenantUpdateInput,
-} from '../types/api';
+import type { PlatformTenantCounts, PlatformTenantHealth, TenantUpdateInput } from '../types/api';
 
 function fmt(iso: string | null): string {
   if (!iso) return 'Never';
@@ -65,7 +61,10 @@ export function TenantHealthModal({
         </div>
 
         {error ? (
-          <div role="alert" className="mt-4 rounded border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+          <div
+            role="alert"
+            className="mt-4 rounded border border-red-200 bg-red-50 p-3 text-xs text-red-800"
+          >
             {error}
           </div>
         ) : !health ? (
@@ -193,7 +192,10 @@ export function EditTenantModal({
         </h2>
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3">
           {error && (
-            <div role="alert" className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
+            <div
+              role="alert"
+              className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800"
+            >
               {error}
             </div>
           )}
@@ -206,7 +208,9 @@ export function EditTenantModal({
               type="text"
               required
               value={name}
-              onChange={(e) => { setName(e.target.value); }}
+              onChange={(e) => {
+                setName(e.target.value);
+              }}
               className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
@@ -219,18 +223,25 @@ export function EditTenantModal({
               type="text"
               required
               value={slug}
-              onChange={(e) => { setSlug(e.target.value); }}
+              onChange={(e) => {
+                setSlug(e.target.value);
+              }}
               className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm"
             />
           </div>
           <div>
-            <label htmlFor="edit-tenant-status" className="block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="edit-tenant-status"
+              className="block text-xs font-medium text-slate-700"
+            >
               Lifecycle Status
             </label>
             <select
               id="edit-tenant-status"
               value={status}
-              onChange={(e) => { setStatus(e.target.value as 'active' | 'suspended'); }}
+              onChange={(e) => {
+                setStatus(e.target.value as 'active' | 'suspended');
+              }}
               className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
             >
               <option value="active">active</option>
@@ -238,14 +249,19 @@ export function EditTenantModal({
             </select>
           </div>
           <div>
-            <label htmlFor="edit-tenant-reason" className="block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="edit-tenant-reason"
+              className="block text-xs font-medium text-slate-700"
+            >
               Audit Note (optional)
             </label>
             <input
               id="edit-tenant-reason"
               type="text"
               value={reason}
-              onChange={(e) => { setReason(e.target.value); }}
+              onChange={(e) => {
+                setReason(e.target.value);
+              }}
               placeholder="e.g. Customer requested slug standardization"
               className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
             />

@@ -22,14 +22,8 @@ test('matchingDomain formats confidence and provenance labels', () => {
 });
 
 test('matchingDomain detects dormant kernel and upstream fallback flags', () => {
-  assert.equal(
-    isDormantKernelMatch({ is_kernel_package: true, is_running_kernel: false }),
-    true,
-  );
-  assert.equal(
-    isDormantKernelMatch({ is_kernel_package: true, is_running_kernel: true }),
-    false,
-  );
+  assert.equal(isDormantKernelMatch({ is_kernel_package: true, is_running_kernel: false }), true);
+  assert.equal(isDormantKernelMatch({ is_kernel_package: true, is_running_kernel: true }), false);
   assert.equal(isUpstreamFallbackMatch({ distro_authoritative: false }, 'low'), true);
   assert.equal(isUpstreamFallbackMatch({ distro_authoritative: true }, 'high'), false);
 });

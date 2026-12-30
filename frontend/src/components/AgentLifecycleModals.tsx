@@ -60,12 +60,18 @@ export function ManageAgentModal({
         </p>
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3">
           {error && (
-            <div role="alert" className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
+            <div
+              role="alert"
+              className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800"
+            >
               {error}
             </div>
           )}
           <div>
-            <label htmlFor="agent-rename-input" className="block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="agent-rename-input"
+              className="block text-xs font-medium text-slate-700"
+            >
               Hostname
             </label>
             <input
@@ -73,18 +79,25 @@ export function ManageAgentModal({
               type="text"
               required
               value={hostname}
-              onChange={(e) => { setHostname(e.target.value); }}
+              onChange={(e) => {
+                setHostname(e.target.value);
+              }}
               className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
             />
           </div>
           <div>
-            <label htmlFor="agent-group-select" className="block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="agent-group-select"
+              className="block text-xs font-medium text-slate-700"
+            >
               Owner Group
             </label>
             <select
               id="agent-group-select"
               value={ownerGroupId}
-              onChange={(e) => { setOwnerGroupId(e.target.value); }}
+              onChange={(e) => {
+                setOwnerGroupId(e.target.value);
+              }}
               className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
             >
               {teams.map((t) => (
@@ -167,19 +180,27 @@ export function BulkMoveGroupModal({
         </p>
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3">
           {error && (
-            <div role="alert" className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
+            <div
+              role="alert"
+              className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800"
+            >
               {error}
             </div>
           )}
           <div>
-            <label htmlFor="bulk-move-group-select" className="block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="bulk-move-group-select"
+              className="block text-xs font-medium text-slate-700"
+            >
               Target Owner Group
             </label>
             <select
               id="bulk-move-group-select"
               required
               value={ownerGroupId}
-              onChange={(e) => { setOwnerGroupId(e.target.value); }}
+              onChange={(e) => {
+                setOwnerGroupId(e.target.value);
+              }}
               className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
             >
               {teams.map((t) => (
@@ -197,7 +218,9 @@ export function BulkMoveGroupModal({
               id="bulk-move-reason"
               type="text"
               value={reason}
-              onChange={(e) => { setReason(e.target.value); }}
+              onChange={(e) => {
+                setReason(e.target.value);
+              }}
               placeholder="e.g. Service ownership transfer"
               className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 text-sm text-slate-900"
             />

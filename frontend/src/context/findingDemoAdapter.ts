@@ -162,7 +162,8 @@ export function computeDemoFindingsList(args: DemoFindingsComputationArgs): {
         first_seen_at: f.first_seen_at,
         last_seen_at: f.last_seen_at,
         reopened_count: override?.reopened_count ?? 0,
-        verification_status: override?.verification_status ?? (status === 'verified' ? 'verified' : 'none'),
+        verification_status:
+          override?.verification_status ?? (status === 'verified' ? 'verified' : 'none'),
         verification_method: override?.verification_method ?? null,
         verification_scheduled_at: override?.verification_scheduled_at ?? null,
         verification_completed_at: override?.verification_completed_at ?? null,

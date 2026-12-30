@@ -117,10 +117,7 @@ export function AgentsSection() {
   const [isRevoking, setIsRevoking] = useState(false);
 
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
-  const groupNames = useMemo(
-    () => new Map(teams.map((t) => [t.id, t.name])),
-    [teams],
-  );
+  const groupNames = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const serverOrigin = resolveAgentApiOrigin();
 
   const refreshTeamsRef = useRef(refreshTeams);
@@ -259,7 +256,8 @@ export function AgentsSection() {
             owner_group_id: payload.owner_group_id ?? t.owner_group_id,
             max_uses: nextMax,
             uses_remaining: nextRemaining,
-            allowed_cidr: 'allowed_cidr' in payload ? (payload.allowed_cidr ?? null) : t.allowed_cidr,
+            allowed_cidr:
+              'allowed_cidr' in payload ? (payload.allowed_cidr ?? null) : t.allowed_cidr,
             expires_at: nextExpires,
             is_active: !t.revoked_at && nextRemaining > 0 && Date.parse(nextExpires) > Date.now(),
           };
@@ -278,7 +276,11 @@ export function AgentsSection() {
     setIsRevoking(true);
     setErrorMessage(null);
     try {
-      const updated = await revokeAgentApi(apiClient, revokeTarget.id, 'Revoked via Kavach console');
+      const updated = await revokeAgentApi(
+        apiClient,
+        revokeTarget.id,
+        'Revoked via Kavach console',
+      );
       setAgents((prev) => prev.map((a) => (a.id === revokeTarget.id ? updated : a)));
       setAlerts((prev) => prev.filter((al) => al.agent_id !== revokeTarget.id));
       setRevokeTarget(null);
@@ -349,7 +351,9 @@ export function AgentsSection() {
           return a;
         }),
       );
-      setNoticeMessage(`Applied bulk action "${action}" to ${String(selectedAgentIds.length)} agent(s).`);
+      setNoticeMessage(
+        `Applied bulk action "${action}" to ${String(selectedAgentIds.length)} agent(s).`,
+      );
       setSelectedAgentIds([]);
       return;
     }
@@ -499,7 +503,10 @@ export function AgentsSection() {
       </div>
 
       {bulkAlerts.length > 0 && (
-        <div role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-4 text-rose-950">
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-300 bg-rose-50 p-4 text-rose-950"
+        >
           <div className="flex items-start gap-3">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-700" aria-hidden="true" />
             <div className="min-w-0 flex-1">
@@ -522,7 +529,10 @@ export function AgentsSection() {
       )}
 
       {alerts.length > 0 && (
-        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-rose-900">
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-rose-900"
+        >
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" aria-hidden="true" />
             <div className="min-w-0 flex-1">
@@ -562,7 +572,11 @@ export function AgentsSection() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3" role="tablist" aria-label="Agent operations views">
+      <div
+        className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3"
+        role="tablist"
+        aria-label="Agent operations views"
+      >
         {(
           [
             { id: 'fleet', label: 'Fleet' },
@@ -594,15 +608,21 @@ export function AgentsSection() {
         <>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Total Agents</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                Total Agents
+              </p>
               <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900">{counts.total}</p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-white p-4">
               <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Online</p>
-              <p className="mt-2 text-2xl font-bold tabular-nums text-emerald-700">{counts.active}</p>
+              <p className="mt-2 text-2xl font-bold tabular-nums text-emerald-700">
+                {counts.active}
+              </p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Offline Alerts</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                Offline Alerts
+              </p>
               <p className="mt-2 text-2xl font-bold tabular-nums text-rose-700">{counts.offline}</p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-white p-4">
@@ -616,7 +636,11 @@ export function AgentsSection() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div role="tablist" aria-label="Filter agents by lifecycle status" className="flex flex-wrap gap-1.5">
+            <div
+              role="tablist"
+              aria-label="Filter agents by lifecycle status"
+              className="flex flex-wrap gap-1.5"
+            >
               {STATUS_TABS.map((tab) => (
                 <button
                   key={tab.value}
@@ -646,9 +670,9 @@ export function AgentsSection() {
                   <button
                     type="button"
                     onClick={() =>
-                      void handleBulkAction('scan_now').catch((err: unknown) =>
-                        { setErrorMessage(extractApiErrorMessage(err)); },
-                      )
+                      void handleBulkAction('scan_now').catch((err: unknown) => {
+                        setErrorMessage(extractApiErrorMessage(err));
+                      })
                     }
                     className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-800 hover:bg-slate-100"
                   >
@@ -659,21 +683,27 @@ export function AgentsSection() {
                   <>
                     <button
                       type="button"
-                      onClick={() => { setBulkMoveOpen(true); }}
+                      onClick={() => {
+                        setBulkMoveOpen(true);
+                      }}
                       className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-800 hover:bg-slate-100"
                     >
                       Move Group
                     </button>
                     <button
                       type="button"
-                      onClick={() => { setBulkConfirmAction('decommission'); }}
+                      onClick={() => {
+                        setBulkConfirmAction('decommission');
+                      }}
                       className="rounded border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-50"
                     >
                       Decommission
                     </button>
                     <button
                       type="button"
-                      onClick={() => { setBulkConfirmAction('revoke'); }}
+                      onClick={() => {
+                        setBulkConfirmAction('revoke');
+                      }}
                       className="rounded border border-red-200 bg-white px-2.5 py-1 font-medium text-red-700 hover:bg-red-50"
                     >
                       Revoke
@@ -836,7 +866,9 @@ export function AgentsSection() {
         <ManageAgentModal
           agent={manageTarget}
           teams={teams}
-          onClose={() => { setManageTarget(null); }}
+          onClose={() => {
+            setManageTarget(null);
+          }}
           onSave={handleUpdateAgent}
         />
       )}
@@ -847,7 +879,9 @@ export function AgentsSection() {
           description="Stops accepting future check-ins and allows the linked asset to be deleted, while preserving historical inventory and finding records."
           confirmLabel="Decommission Agent"
           variant="danger"
-          onCancel={() => { setDecommissionTarget(null); }}
+          onCancel={() => {
+            setDecommissionTarget(null);
+          }}
           onConfirm={async (reason) => {
             await handleDecommissionAgent(decommissionTarget, reason);
           }}
@@ -858,7 +892,9 @@ export function AgentsSection() {
         <BulkMoveGroupModal
           selectedCount={selectedAgentIds.length}
           teams={teams}
-          onClose={() => { setBulkMoveOpen(false); }}
+          onClose={() => {
+            setBulkMoveOpen(false);
+          }}
           onConfirm={async (ownerGroupId, reason) => {
             await handleBulkAction('move_group', { owner_group_id: ownerGroupId, reason });
           }}
@@ -881,7 +917,9 @@ export function AgentsSection() {
             bulkConfirmAction === 'decommission' ? 'Decommission Selected' : 'Revoke Selected'
           }
           variant="danger"
-          onCancel={() => { setBulkConfirmAction(null); }}
+          onCancel={() => {
+            setBulkConfirmAction(null);
+          }}
           onConfirm={async (reason) => {
             const act = bulkConfirmAction;
             setBulkConfirmAction(null);

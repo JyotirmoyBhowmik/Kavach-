@@ -20,7 +20,12 @@ function getCredentialFieldsForConnector(connector: ConnectorRecord): FieldSpec[
   if (type === 'aws_inspector') {
     return [
       { key: 'external_id', label: 'IAM Role External ID', required: true },
-      { key: 'webhook_secret', label: 'EventBridge Webhook Secret (optional)', required: false, secret: true },
+      {
+        key: 'webhook_secret',
+        label: 'EventBridge Webhook Secret (optional)',
+        required: false,
+        secret: true,
+      },
     ];
   }
   if (type === 'microsoft_defender') {
@@ -37,14 +42,19 @@ function getCredentialFieldsForConnector(connector: ConnectorRecord): FieldSpec[
     ];
   }
   if (type === 'generic') {
-    const rawMode = typeof connector.config.mode === 'string' ? connector.config.mode.toLowerCase() : 'rest_pull';
+    const rawMode =
+      typeof connector.config.mode === 'string' ? connector.config.mode.toLowerCase() : 'rest_pull';
     const authObj =
-      connector.config.auth && typeof connector.config.auth === 'object' && !Array.isArray(connector.config.auth)
+      connector.config.auth &&
+      typeof connector.config.auth === 'object' &&
+      !Array.isArray(connector.config.auth)
         ? (connector.config.auth as Record<string, unknown>)
         : {};
     const authType = typeof authObj.type === 'string' ? authObj.type.toLowerCase() : 'bearer';
     if (rawMode === 'webhook') {
-      return [{ key: 'webhook_secret', label: 'Webhook HMAC Secret', required: true, secret: true }];
+      return [
+        { key: 'webhook_secret', label: 'Webhook HMAC Secret', required: true, secret: true },
+      ];
     }
     if (authType === 'api_key_header') {
       return [{ key: 'api_key', label: 'API Key Header Value', required: true, secret: true }];
@@ -120,13 +130,19 @@ export function ConnectorRotateCredsModal({
         </p>
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3">
           {error && (
-            <div role="alert" className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
+            <div
+              role="alert"
+              className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800"
+            >
               {error}
             </div>
           )}
           {fields.map((f) => (
             <div key={f.key}>
-              <label htmlFor={`rotate-field-${f.key}`} className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor={`rotate-field-${f.key}`}
+                className="block text-xs font-medium text-slate-700"
+              >
                 {f.label}
               </label>
               <input
@@ -135,7 +151,9 @@ export function ConnectorRotateCredsModal({
                 required={f.required}
                 autoComplete="off"
                 value={values[f.key] ?? ''}
-                onChange={(e) => { setValues((prev) => ({ ...prev, [f.key]: e.target.value })); }}
+                onChange={(e) => {
+                  setValues((prev) => ({ ...prev, [f.key]: e.target.value }));
+                }}
                 className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
               />
             </div>
@@ -144,7 +162,9 @@ export function ConnectorRotateCredsModal({
             <input
               type="checkbox"
               checked={clearLastError}
-              onChange={(e) => { setClearLastError(e.target.checked); }}
+              onChange={(e) => {
+                setClearLastError(e.target.checked);
+              }}
               className="h-4 w-4 rounded border-slate-300"
             />
             <span>Clear last error and reset consecutive failures</span>

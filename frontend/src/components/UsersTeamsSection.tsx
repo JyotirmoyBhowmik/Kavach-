@@ -11,11 +11,7 @@ import type { Role, TenantInviteResponse, UserSummary } from '../types/api';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import { TeamDirectoryPanel } from './TeamDirectoryPanel';
 import { UserCreationForm } from './UserCreationForm';
-import {
-  EditUserProfileModal,
-  TenantInvitesPanel,
-  UserGroupsModal,
-} from './UserLifecycleModals';
+import { EditUserProfileModal, TenantInvitesPanel, UserGroupsModal } from './UserLifecycleModals';
 
 const ALL_ROLES: readonly Role[] = ['admin', 'analyst', 'remediator', 'auditor', 'executive'];
 
@@ -74,7 +70,9 @@ export function UsersTeamsSection() {
         tasks.push(
           listCurrentTenantInvites()
             .then(setInvites)
-            .catch(() => { setInvites([]); }),
+            .catch(() => {
+              setInvites([]);
+            }),
         );
       }
       await Promise.all(tasks);
@@ -160,7 +158,9 @@ export function UsersTeamsSection() {
     try {
       const updated = await resendCurrentTenantInvite(inviteId);
       setInvites((prev) => prev.map((inv) => (inv.id === inviteId ? updated : inv)));
-      setFeedback(`Re-sent invite to ${updated.email} (expires ${updated.expires_at.slice(0, 10)}).`);
+      setFeedback(
+        `Re-sent invite to ${updated.email} (expires ${updated.expires_at.slice(0, 10)}).`,
+      );
     } catch (err) {
       setError(extractApiErrorMessage(err));
     } finally {
@@ -184,7 +184,9 @@ export function UsersTeamsSection() {
       );
     } else if (securityConfirm.kind === 'revoke_sessions') {
       const res = await revokeAllUserSessions(securityConfirm.user.id);
-      setFeedback(`Revoked ${String(res.revoked_sessions)} session(s) for ${securityConfirm.user.email}.`);
+      setFeedback(
+        `Revoked ${String(res.revoked_sessions)} session(s) for ${securityConfirm.user.email}.`,
+      );
     } else {
       await updateUserStatus(securityConfirm.user.id, false);
       setFeedback(`Deactivated ${securityConfirm.user.email}.`);
@@ -307,13 +309,25 @@ export function UsersTeamsSection() {
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
               <tr>
-                <th scope="col" className="px-6 py-3">User</th>
-                <th scope="col" className="px-6 py-3">Role</th>
-                <th scope="col" className="px-6 py-3">Teams</th>
-                <th scope="col" className="px-6 py-3">MFA</th>
-                <th scope="col" className="px-6 py-3">Status</th>
+                <th scope="col" className="px-6 py-3">
+                  User
+                </th>
+                <th scope="col" className="px-6 py-3">
+                  Role
+                </th>
+                <th scope="col" className="px-6 py-3">
+                  Teams
+                </th>
+                <th scope="col" className="px-6 py-3">
+                  MFA
+                </th>
+                <th scope="col" className="px-6 py-3">
+                  Status
+                </th>
                 {isAdmin && (
-                  <th scope="col" className="px-6 py-3 text-right">Actions</th>
+                  <th scope="col" className="px-6 py-3 text-right">
+                    Actions
+                  </th>
                 )}
               </tr>
             </thead>
@@ -390,14 +404,18 @@ export function UsersTeamsSection() {
                           <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                             <button
                               type="button"
-                              onClick={() => { setEditProfileTarget(row); }}
+                              onClick={() => {
+                                setEditProfileTarget(row);
+                              }}
                               className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                             >
                               Edit
                             </button>
                             <button
                               type="button"
-                              onClick={() => { setGroupsTarget(row); }}
+                              onClick={() => {
+                                setGroupsTarget(row);
+                              }}
                               className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                             >
                               Groups
@@ -405,7 +423,9 @@ export function UsersTeamsSection() {
                             <button
                               type="button"
                               disabled={isSelf}
-                              onClick={() => { setSecurityConfirm({ kind: 'reset_mfa', user: row }); }}
+                              onClick={() => {
+                                setSecurityConfirm({ kind: 'reset_mfa', user: row });
+                              }}
                               className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                             >
                               Reset MFA
@@ -413,9 +433,9 @@ export function UsersTeamsSection() {
                             <button
                               type="button"
                               disabled={isSelf}
-                              onClick={() =>
-                                { setSecurityConfirm({ kind: 'force_password', user: row }); }
-                              }
+                              onClick={() => {
+                                setSecurityConfirm({ kind: 'force_password', user: row });
+                              }}
                               className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                             >
                               Force PW Reset
@@ -423,9 +443,9 @@ export function UsersTeamsSection() {
                             <button
                               type="button"
                               disabled={isSelf}
-                              onClick={() =>
-                                { setSecurityConfirm({ kind: 'revoke_sessions', user: row }); }
-                              }
+                              onClick={() => {
+                                setSecurityConfirm({ kind: 'revoke_sessions', user: row });
+                              }}
                               className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                             >
                               Revoke Sessions
@@ -434,9 +454,9 @@ export function UsersTeamsSection() {
                               <button
                                 type="button"
                                 disabled={isSelf}
-                                onClick={() =>
-                                  { setSecurityConfirm({ kind: 'deactivate', user: row }); }
-                                }
+                                onClick={() => {
+                                  setSecurityConfirm({ kind: 'deactivate', user: row });
+                                }}
                                 className="rounded border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
                               >
                                 Deactivate
@@ -447,8 +467,12 @@ export function UsersTeamsSection() {
                                 disabled={isSelf}
                                 onClick={() => {
                                   void updateUserStatus(row.id, true)
-                                    .then(() => { setFeedback(`Re-activated ${row.email}.`); })
-                                    .catch((err: unknown) => { setError(extractApiErrorMessage(err)); });
+                                    .then(() => {
+                                      setFeedback(`Re-activated ${row.email}.`);
+                                    })
+                                    .catch((err: unknown) => {
+                                      setError(extractApiErrorMessage(err));
+                                    });
                                 }}
                                 className="rounded border border-emerald-300 bg-white px-2.5 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
                               >
@@ -487,7 +511,9 @@ export function UsersTeamsSection() {
       {editProfileTarget && (
         <EditUserProfileModal
           targetUser={editProfileTarget}
-          onClose={() => { setEditProfileTarget(null); }}
+          onClose={() => {
+            setEditProfileTarget(null);
+          }}
           onSave={async (userId, payload) => {
             const updated = await updateUserProfile(userId, payload);
             setFeedback(`Updated profile for ${updated.email}.`);
@@ -513,7 +539,9 @@ export function UsersTeamsSection() {
                   created_at: t.created_at,
                 }))
           }
-          onClose={() => { setGroupsTarget(null); }}
+          onClose={() => {
+            setGroupsTarget(null);
+          }}
           onSave={async (userId, groupIds, nextRole) => {
             const updated = await updateUserGroups(userId, groupIds, nextRole);
             setFeedback(`Updated group assignments for ${updated.email}.`);
@@ -551,7 +579,9 @@ export function UsersTeamsSection() {
                   : 'Deactivate Account'
           }
           variant="danger"
-          onCancel={() => { setSecurityConfirm(null); }}
+          onCancel={() => {
+            setSecurityConfirm(null);
+          }}
           onConfirm={executeSecurityConfirm}
         />
       )}

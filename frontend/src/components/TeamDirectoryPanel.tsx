@@ -235,15 +235,17 @@ export function TeamDirectoryPanel({
                         </button>
                         <button
                           type="button"
-                          onClick={() => { setMembersTeamId(team.id); }}
+                          onClick={() => {
+                            setMembersTeamId(team.id);
+                          }}
                           className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                         >
                           Members
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            { setEditTeam({
+                          onClick={() => {
+                            setEditTeam({
                               kind: 'team',
                               id: team.id,
                               name: team.name,
@@ -252,17 +254,20 @@ export function TeamDirectoryPanel({
                               domainId: team.domain_id,
                               members:
                                 team.members ??
-                                team.member_ids.map((uid) => ({ user_id: uid, role: 'remediator' })),
-                            }); }
-                          }
+                                team.member_ids.map((uid) => ({
+                                  user_id: uid,
+                                  role: 'remediator',
+                                })),
+                            });
+                          }}
                           className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                         >
                           Edit
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            { setDeleteTeamTarget({
+                          onClick={() => {
+                            setDeleteTeamTarget({
                               kind: 'team',
                               id: team.id,
                               name: team.name,
@@ -270,8 +275,8 @@ export function TeamDirectoryPanel({
                               description: team.description,
                               domainId: team.domain_id,
                               members: team.members ?? [],
-                            }); }
-                          }
+                            });
+                          }}
                           className="rounded border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
                         >
                           Delete
@@ -290,7 +295,9 @@ export function TeamDirectoryPanel({
         <EditOrgEntityModal
           entity={editTeam}
           domains={domains}
-          onClose={() => { setEditTeam(null); }}
+          onClose={() => {
+            setEditTeam(null);
+          }}
           onSave={async (payload) => {
             const updated = await updateTeam(editTeam.id, payload);
             onFeedback(`Updated team "${updated.name}".`);
@@ -302,7 +309,9 @@ export function TeamDirectoryPanel({
         <DeleteOrgEntityModal
           entity={deleteTeamTarget}
           alternatives={visibleTeams.map((t) => ({ id: t.id, name: t.name }))}
-          onClose={() => { setDeleteTeamTarget(null); }}
+          onClose={() => {
+            setDeleteTeamTarget(null);
+          }}
           onConfirm={async (reassignId) => {
             await deleteTeam(deleteTeamTarget.id, reassignId);
             onFeedback(`Deleted team "${deleteTeamTarget.name}".`);
@@ -310,34 +319,37 @@ export function TeamDirectoryPanel({
         />
       )}
 
-      {membersTeamId && (() => {
-        const activeTeam = visibleTeams.find((t) => t.id === membersTeamId);
-        if (!activeTeam) return null;
-        return (
-          <ManageOrgMembersModal
-            entity={{
-              kind: 'team',
-              id: activeTeam.id,
-              name: activeTeam.name,
-              slug: activeTeam.slug,
-              description: activeTeam.description,
-              members:
-                activeTeam.members ??
-                activeTeam.member_ids.map((uid) => ({ user_id: uid, role: 'remediator' })),
-            }}
-            users={visibleUsers}
-            onClose={() => { setMembersTeamId(null); }}
-            onChangeRole={async (userId, nextRole) => {
-              await updateTeamMemberRole(activeTeam.id, userId, nextRole);
-              onFeedback(`Updated team member role to ${nextRole}.`);
-            }}
-            onRemoveMember={async (userId) => {
-              await removeTeamMember(activeTeam.id, userId);
-              onFeedback(`Removed member from team "${activeTeam.name}".`);
-            }}
-          />
-        );
-      })()}
+      {membersTeamId &&
+        (() => {
+          const activeTeam = visibleTeams.find((t) => t.id === membersTeamId);
+          if (!activeTeam) return null;
+          return (
+            <ManageOrgMembersModal
+              entity={{
+                kind: 'team',
+                id: activeTeam.id,
+                name: activeTeam.name,
+                slug: activeTeam.slug,
+                description: activeTeam.description,
+                members:
+                  activeTeam.members ??
+                  activeTeam.member_ids.map((uid) => ({ user_id: uid, role: 'remediator' })),
+              }}
+              users={visibleUsers}
+              onClose={() => {
+                setMembersTeamId(null);
+              }}
+              onChangeRole={async (userId, nextRole) => {
+                await updateTeamMemberRole(activeTeam.id, userId, nextRole);
+                onFeedback(`Updated team member role to ${nextRole}.`);
+              }}
+              onRemoveMember={async (userId) => {
+                await removeTeamMember(activeTeam.id, userId);
+                onFeedback(`Removed member from team "${activeTeam.name}".`);
+              }}
+            />
+          );
+        })()}
     </section>
   );
 }

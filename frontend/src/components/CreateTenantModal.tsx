@@ -73,7 +73,8 @@ export function CreateTenantModal({ onClose, onCreate }: CreateTenantModalProps)
           Create tenant
         </h2>
         <p className="mt-1 text-xs text-slate-600">
-          Provisions an isolated tenant, default domain/group, and an expiring onboarding invite link.
+          Provisions an isolated tenant, default domain/group, and an expiring onboarding invite
+          link.
         </p>
 
         {onboardResult ? (
@@ -136,7 +137,10 @@ export function CreateTenantModal({ onClose, onCreate }: CreateTenantModalProps)
               </div>
             )}
             <div>
-              <label htmlFor="create-tenant-name" className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="create-tenant-name"
+                className="block text-xs font-medium text-slate-700"
+              >
                 Organization name
               </label>
               <input
@@ -154,7 +158,10 @@ export function CreateTenantModal({ onClose, onCreate }: CreateTenantModalProps)
               />
             </div>
             <div>
-              <label htmlFor="create-tenant-slug" className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="create-tenant-slug"
+                className="block text-xs font-medium text-slate-700"
+              >
                 Tenant slug
               </label>
               <input
@@ -171,7 +178,10 @@ export function CreateTenantModal({ onClose, onCreate }: CreateTenantModalProps)
               />
             </div>
             <div>
-              <label htmlFor="create-admin-email" className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="create-admin-email"
+                className="block text-xs font-medium text-slate-700"
+              >
                 Initial tenant admin email
               </label>
               <input
@@ -187,7 +197,10 @@ export function CreateTenantModal({ onClose, onCreate }: CreateTenantModalProps)
               />
             </div>
             <div>
-              <label htmlFor="create-admin-name" className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="create-admin-name"
+                className="block text-xs font-medium text-slate-700"
+              >
                 Initial tenant admin full name
               </label>
               <input

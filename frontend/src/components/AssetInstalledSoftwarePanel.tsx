@@ -58,8 +58,9 @@ export function AssetInstalledSoftwarePanel({ assetId }: AssetInstalledSoftwareP
               Installed Software &amp; Endpoint Inventory
             </h2>
             <p className="text-xs text-slate-500">
-              Collected by read-only Kavach endpoint agents ({String(inventory?.packages_total ?? 0)}{' '}
-              packages · {String(inventory?.ports_total ?? 0)} ports ·{' '}
+              Collected by read-only Kavach endpoint agents (
+              {String(inventory?.packages_total ?? 0)} packages ·{' '}
+              {String(inventory?.ports_total ?? 0)} ports ·{' '}
               {String(inventory?.config_results_total ?? 0)} checks)
             </p>
           </div>
@@ -70,7 +71,10 @@ export function AssetInstalledSoftwarePanel({ assetId }: AssetInstalledSoftwareP
           onClick={() => void fetchInventory()}
           className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
+            aria-hidden="true"
+          />
           <span>{loading ? 'Loading...' : 'Refresh Inventory'}</span>
         </button>
       </div>
@@ -89,7 +93,8 @@ export function AssetInstalledSoftwarePanel({ assetId }: AssetInstalledSoftwareP
           <div>
             <span className="font-medium text-slate-500">Snapshot Seq</span>
             <p className="font-mono text-slate-900 tabular-nums">
-              #{String(inventory.latest_snapshot.sequence)} ({inventory.latest_snapshot.snapshot_kind})
+              #{String(inventory.latest_snapshot.sequence)} (
+              {inventory.latest_snapshot.snapshot_kind})
             </p>
           </div>
           <div>
@@ -124,9 +129,15 @@ export function AssetInstalledSoftwarePanel({ assetId }: AssetInstalledSoftwareP
         <div role="tablist" aria-label="Asset agent inventory tabs" className="flex gap-1.5">
           {(
             [
-              { id: 'packages', label: `Installed Packages (${String(inventory?.packages_total ?? 0)})` },
+              {
+                id: 'packages',
+                label: `Installed Packages (${String(inventory?.packages_total ?? 0)})`,
+              },
               { id: 'ports', label: `Listening Ports (${String(inventory?.ports_total ?? 0)})` },
-              { id: 'checks', label: `Config Checks (${String(inventory?.config_results_total ?? 0)})` },
+              {
+                id: 'checks',
+                label: `Config Checks (${String(inventory?.config_results_total ?? 0)})`,
+              },
             ] as const
           ).map((tab) => (
             <button
@@ -158,7 +169,9 @@ export function AssetInstalledSoftwarePanel({ assetId }: AssetInstalledSoftwareP
               <input
                 type="search"
                 value={search}
-                onChange={(e) => { setSearch(e.target.value); }}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                }}
                 aria-label="Filter installed packages"
                 placeholder="Search package or version..."
                 className="w-full sm:w-56 rounded-md border border-slate-300 py-1.5 pr-3 pl-8 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
@@ -167,7 +180,9 @@ export function AssetInstalledSoftwarePanel({ assetId }: AssetInstalledSoftwareP
             <select
               aria-label="Filter by ecosystem"
               value={ecosystem}
-              onChange={(e) => { setEcosystem(e.target.value); }}
+              onChange={(e) => {
+                setEcosystem(e.target.value);
+              }}
               className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
             >
               <option value="all">All ecosystems</option>
@@ -200,10 +215,18 @@ export function AssetInstalledSoftwarePanel({ assetId }: AssetInstalledSoftwareP
             <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
               <thead className="bg-slate-50 font-semibold uppercase text-slate-600">
                 <tr>
-                  <th scope="col" className="px-3 py-2">Package</th>
-                  <th scope="col" className="px-3 py-2">Ecosystem</th>
-                  <th scope="col" className="px-3 py-2">Version</th>
-                  <th scope="col" className="px-3 py-2">Arch / Source</th>
+                  <th scope="col" className="px-3 py-2">
+                    Package
+                  </th>
+                  <th scope="col" className="px-3 py-2">
+                    Ecosystem
+                  </th>
+                  <th scope="col" className="px-3 py-2">
+                    Version
+                  </th>
+                  <th scope="col" className="px-3 py-2">
+                    Arch / Source
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -226,10 +249,18 @@ export function AssetInstalledSoftwarePanel({ assetId }: AssetInstalledSoftwareP
           <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
             <thead className="bg-slate-50 font-semibold uppercase text-slate-600">
               <tr>
-                <th scope="col" className="px-3 py-2">Protocol / Port</th>
-                <th scope="col" className="px-3 py-2">Bind Address</th>
-                <th scope="col" className="px-3 py-2">Process</th>
-                <th scope="col" className="px-3 py-2">Exposure</th>
+                <th scope="col" className="px-3 py-2">
+                  Protocol / Port
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Bind Address
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Process
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Exposure
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -253,10 +284,18 @@ export function AssetInstalledSoftwarePanel({ assetId }: AssetInstalledSoftwareP
           <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
             <thead className="bg-slate-50 font-semibold uppercase text-slate-600">
               <tr>
-                <th scope="col" className="px-3 py-2">Check</th>
-                <th scope="col" className="px-3 py-2">Benchmark</th>
-                <th scope="col" className="px-3 py-2">Status</th>
-                <th scope="col" className="px-3 py-2">Observed</th>
+                <th scope="col" className="px-3 py-2">
+                  Check
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Benchmark
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Status
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Observed
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">

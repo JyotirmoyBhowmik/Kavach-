@@ -348,7 +348,9 @@ export function ApiKeysTab({
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => { setEditingKey(key); }}
+                              onClick={() => {
+                                setEditingKey(key);
+                              }}
                               className="inline-flex min-h-8 shrink-0 items-center whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                             >
                               Edit
@@ -356,7 +358,9 @@ export function ApiKeysTab({
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => { setRevokingKey(key); }}
+                              onClick={() => {
+                                setRevokingKey(key);
+                              }}
                               className="inline-flex min-h-8 shrink-0 items-center whitespace-nowrap rounded-md border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
                             >
                               Revoke
@@ -376,7 +380,9 @@ export function ApiKeysTab({
       {editingKey && (
         <ApiKeyEditModal
           apiKey={editingKey}
-          onClose={() => { setEditingKey(null); }}
+          onClose={() => {
+            setEditingKey(null);
+          }}
           onSave={handleSaveEditedKey}
         />
       )}
@@ -387,7 +393,9 @@ export function ApiKeysTab({
           description="Requests authenticating with this key will immediately fail with 401. This action cannot be undone."
           confirmLabel="Revoke API Key"
           variant="danger"
-          onCancel={() => { setRevokingKey(null); }}
+          onCancel={() => {
+            setRevokingKey(null);
+          }}
           onConfirm={async () => {
             await handleConfirmRevokeKey(revokingKey.id);
           }}

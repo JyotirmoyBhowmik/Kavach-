@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  AlertTriangle,
-  Check,
-  Copy,
-  RefreshCw,
-  RotateCw,
-  ShieldAlert,
-  Wrench,
-} from 'lucide-react';
+import { AlertTriangle, Check, Copy, RefreshCw, RotateCw, ShieldAlert, Wrench } from 'lucide-react';
 import { getAssetPatchPlanApi } from '../api/patchPlanApi';
 import { useAuth } from '../context/AuthContext';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
@@ -87,7 +79,10 @@ export function AssetPatchPlanCard({ asset }: AssetPatchPlanCardProps) {
           onClick={() => void loadPlan()}
           className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
+            aria-hidden="true"
+          />
           <span>{loading ? 'Refreshing...' : 'Refresh Plan'}</span>
         </button>
       </div>
@@ -232,9 +227,7 @@ export function AssetPatchPlanCard({ asset }: AssetPatchPlanCardProps) {
             <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-4">
               <div className="flex items-center gap-2 text-sm font-semibold text-amber-950">
                 <ShieldAlert className="h-4 w-4 text-amber-700" aria-hidden="true" />
-                <span>
-                  No Fix Available / Won&apos;t Fix ({plan.unfixable_items.length})
-                </span>
+                <span>No Fix Available / Won&apos;t Fix ({plan.unfixable_items.length})</span>
               </div>
               <ul className="divide-y divide-amber-200/80 text-xs">
                 {plan.unfixable_items.map((u) => (

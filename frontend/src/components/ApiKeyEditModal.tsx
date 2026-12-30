@@ -71,13 +71,19 @@ export function ApiKeyEditModal({
         <p className="mt-1 font-mono text-xs text-slate-500">Prefix: {apiKey.key_prefix}…</p>
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
           {error && (
-            <div role="alert" className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
+            <div
+              role="alert"
+              className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800"
+            >
               {error}
             </div>
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="edit-apikey-name" className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="edit-apikey-name"
+                className="block text-xs font-medium text-slate-700"
+              >
                 Key Name
               </label>
               <input
@@ -85,18 +91,25 @@ export function ApiKeyEditModal({
                 type="text"
                 required
                 value={name}
-                onChange={(e) => { setName(e.target.value); }}
+                onChange={(e) => {
+                  setName(e.target.value);
+                }}
                 className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
             </div>
             <div>
-              <label htmlFor="edit-apikey-role" className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="edit-apikey-role"
+                className="block text-xs font-medium text-slate-700"
+              >
                 Effective Role
               </label>
               <select
                 id="edit-apikey-role"
                 value={role}
-                onChange={(e) => { setRole(e.target.value as ApiKeyRole); }}
+                onChange={(e) => {
+                  setRole(e.target.value as ApiKeyRole);
+                }}
                 className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
               >
                 {API_KEY_ROLES.map((r) => (
@@ -115,7 +128,9 @@ export function ApiKeyEditModal({
               id="edit-apikey-desc"
               type="text"
               value={description}
-              onChange={(e) => { setDescription(e.target.value); }}
+              onChange={(e) => {
+                setDescription(e.target.value);
+              }}
               className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 text-sm text-slate-900"
             />
           </div>
@@ -135,7 +150,9 @@ export function ApiKeyEditModal({
                       id={scopeId}
                       type="checkbox"
                       checked={scopes.includes(scope)}
-                      onChange={() => { toggleScope(scope); }}
+                      onChange={() => {
+                        toggleScope(scope);
+                      }}
                       className="mt-0.5 h-4 w-4 rounded border-slate-300"
                     />
                     <label htmlFor={scopeId} className="cursor-pointer">

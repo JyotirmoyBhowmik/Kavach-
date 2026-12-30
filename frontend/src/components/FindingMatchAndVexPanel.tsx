@@ -18,12 +18,7 @@ import {
   validateVexForm,
   VEX_JUSTIFICATION_OPTIONS,
 } from '../lib/matchingDomain';
-import type {
-  FindingDetail,
-  VexJustification,
-  VexState,
-  VexSuppression,
-} from '../types/api';
+import type { FindingDetail, VexJustification, VexState, VexSuppression } from '../types/api';
 
 function formatShortDateTime(iso: string | null): string {
   if (!iso) return '—';
@@ -220,12 +215,11 @@ export function FindingMatchAndVexPanel({
                     {evidence.package_name ?? '—'}
                     {evidence.installed_version ? ` @ ${evidence.installed_version}` : ''}
                   </dd>
-                  {evidence.source_package &&
-                    evidence.source_package !== evidence.package_name && (
-                      <dd className="font-mono text-slate-500">
-                        Source pkg: {evidence.source_package}
-                      </dd>
-                    )}
+                  {evidence.source_package && evidence.source_package !== evidence.package_name && (
+                    <dd className="font-mono text-slate-500">
+                      Source pkg: {evidence.source_package}
+                    </dd>
+                  )}
                 </div>
 
                 <div>
@@ -311,8 +305,8 @@ export function FindingMatchAndVexPanel({
           </>
         ) : (
           <p className="text-xs leading-relaxed text-slate-500">
-            This finding originated from an external scanner or manual import ({detail.seen_by_label}
-            ) rather than package-version KB matching.
+            This finding originated from an external scanner or manual import (
+            {detail.seen_by_label}) rather than package-version KB matching.
           </p>
         )}
       </section>
@@ -508,9 +502,7 @@ export function FindingMatchAndVexPanel({
         ) : loadingVex && vexItems.length === 0 ? (
           <p className="text-xs text-slate-500">Loading VEX statements...</p>
         ) : vexItems.length === 0 ? (
-          <p className="text-xs text-slate-500">
-            No VEX statements recorded for {advisoryKey}.
-          </p>
+          <p className="text-xs text-slate-500">No VEX statements recorded for {advisoryKey}.</p>
         ) : (
           <div className="divide-y divide-slate-200 border-t border-slate-200">
             {vexItems.map((vex) => (
@@ -534,13 +526,13 @@ export function FindingMatchAndVexPanel({
                       </>
                     )}
                     {' · '}
-                    <span className={vex.active ? 'text-emerald-700 font-medium' : 'text-slate-400'}>
+                    <span
+                      className={vex.active ? 'text-emerald-700 font-medium' : 'text-slate-400'}
+                    >
                       {vex.active ? 'Active' : 'Revoked'}
                     </span>
                   </p>
-                  {vex.impact_statement && (
-                    <p className="text-slate-700">{vex.impact_statement}</p>
-                  )}
+                  {vex.impact_statement && <p className="text-slate-700">{vex.impact_statement}</p>}
                   <p className="font-mono tabular-nums text-slate-500">
                     Scope: {vex.asset_id ? 'Asset-scoped' : 'All tenant assets'}
                     {vex.package_name ? ` · pkg:${vex.package_name}` : ''}

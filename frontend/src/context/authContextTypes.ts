@@ -292,11 +292,7 @@ export interface AuthContextValue {
   resetUserMfa: (userId: string) => Promise<UserSecurityActionResult>;
   forceUserPasswordReset: (userId: string) => Promise<UserSecurityActionResult>;
   revokeAllUserSessions: (userId: string) => Promise<UserSecurityActionResult>;
-  updateUserGroups: (
-    userId: string,
-    groupIds: string[],
-    role?: Role,
-  ) => Promise<UserSummary>;
+  updateUserGroups: (userId: string, groupIds: string[], role?: Role) => Promise<UserSummary>;
   refreshAssets: () => Promise<AssetRecord[]>;
   getAssetDetail: (assetId: string) => Promise<AssetRecord>;
   createAsset: (values: AssetFormValues) => Promise<AssetRecord>;

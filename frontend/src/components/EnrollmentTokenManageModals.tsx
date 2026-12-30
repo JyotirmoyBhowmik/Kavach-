@@ -127,9 +127,9 @@ export function EnrollmentTokenDetailModal({
           </dl>
 
           <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
-            <strong>Secret token is copy-once.</strong> For security, only its SHA-256 hash is stored
-            on the server, so the raw secret cannot be retrieved after creation. Paste your saved
-            token below to build a ready-to-run command locally in your browser, or create a
+            <strong>Secret token is copy-once.</strong> For security, only its SHA-256 hash is
+            stored on the server, so the raw secret cannot be retrieved after creation. Paste your
+            saved token below to build a ready-to-run command locally in your browser, or create a
             replacement token.
           </div>
 
@@ -158,7 +158,11 @@ export function EnrollmentTokenDetailModal({
                 <Terminal className="h-4 w-4 text-slate-600" aria-hidden="true" />
                 <span>Agent Install Command</span>
               </span>
-              <div role="tablist" aria-label="Operating system install command" className="flex gap-1">
+              <div
+                role="tablist"
+                aria-label="Operating system install command"
+                className="flex gap-1"
+              >
                 {PLATFORM_TABS.map((tab) => (
                   <button
                     key={tab.id}

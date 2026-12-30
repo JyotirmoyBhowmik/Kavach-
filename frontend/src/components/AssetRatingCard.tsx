@@ -26,7 +26,9 @@ export function AssetRatingCard({ asset }: AssetRatingCardProps) {
       })
       .catch((err: unknown) => {
         if (active) {
-          setLoadError(err instanceof Error ? err.message : 'Unable to load asset security rating.');
+          setLoadError(
+            err instanceof Error ? err.message : 'Unable to load asset security rating.',
+          );
         }
       });
     return () => {
@@ -64,7 +66,10 @@ export function AssetRatingCard({ asset }: AssetRatingCardProps) {
             {rating.grade}
           </div>
           <div>
-            <h2 id="asset-rating-heading" className="flex items-center gap-2 text-base font-semibold text-slate-900">
+            <h2
+              id="asset-rating-heading"
+              className="flex items-center gap-2 text-base font-semibold text-slate-900"
+            >
               <ShieldCheck className="h-4 w-4 text-slate-700 shrink-0" aria-hidden="true" />
               <span>Security Posture Rating</span>
             </h2>
@@ -106,7 +111,10 @@ export function AssetRatingCard({ asset }: AssetRatingCardProps) {
       </div>
 
       {loadError && (
-        <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+        <p
+          role="alert"
+          className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+        >
           {loadError}
         </p>
       )}

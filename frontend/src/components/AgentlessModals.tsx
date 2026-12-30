@@ -443,7 +443,8 @@ export function CreateScopeModal({
                 }}
               />
               <span>
-                Allow opt-in intrusive Nuclei templates (disabled by default; requires tenant_admin approval)
+                Allow opt-in intrusive Nuclei templates (disabled by default; requires tenant_admin
+                approval)
               </span>
             </label>
 
@@ -462,10 +463,7 @@ export function CreateScopeModal({
 
             {allowPublicTargets && (
               <div>
-                <label
-                  htmlFor="public-attestation"
-                  className="block font-medium text-slate-800"
-                >
+                <label htmlFor="public-attestation" className="block font-medium text-slate-800">
                   Public IP Ownership Attestation (Required)
                 </label>
                 <input
@@ -723,7 +721,10 @@ export function ReasonDialogModal({
             </div>
           )}
           <div>
-            <label htmlFor="audit-reason-input" className="block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="audit-reason-input"
+              className="block text-xs font-medium text-slate-700"
+            >
               Audit Reason
             </label>
             <textarea
@@ -792,9 +793,7 @@ export function DispatchJobOrScheduleModal({
   const [intervalMinutes, setIntervalMinutes] = useState(1440);
 
   const selectedScope = scopes.find((s) => s.id === scopeId);
-  const [engine, setEngine] = useState<AgentlessEngine>(
-    defaultScope?.allowed_engines[0] ?? 'nmap',
-  );
+  const [engine, setEngine] = useState<AgentlessEngine>(defaultScope?.allowed_engines[0] ?? 'nmap');
   const [targetsText, setTargetsText] = useState(() => {
     if (!defaultScope) return '';
     if ((defaultScope.allowed_engines[0] ?? 'nmap') === 'trivy') {
@@ -820,7 +819,9 @@ export function DispatchJobOrScheduleModal({
     setAllowIntrusive(false);
     if (!selectedScope) return;
     if (nextEngine === 'trivy') {
-      setTargetsText(selectedScope.container_images.concat(selectedScope.filesystem_paths).join(', '));
+      setTargetsText(
+        selectedScope.container_images.concat(selectedScope.filesystem_paths).join(', '),
+      );
     } else {
       setTargetsText(selectedScope.cidrs.concat(selectedScope.hostnames).join(', '));
     }
@@ -860,8 +861,12 @@ export function DispatchJobOrScheduleModal({
             filesystem_paths: rawItems.filter((item) => item.startsWith('/')),
           }
         : {
-            cidrs: rawItems.filter((item) => /\d/.test(item.split('/')[0] ?? '') && item.includes('.')),
-            hostnames: rawItems.filter((item) => !(/\d/.test(item.split('/')[0] ?? '') && item.includes('.'))),
+            cidrs: rawItems.filter(
+              (item) => /\d/.test(item.split('/')[0] ?? '') && item.includes('.'),
+            ),
+            hostnames: rawItems.filter(
+              (item) => !(/\d/.test(item.split('/')[0] ?? '') && item.includes('.')),
+            ),
             container_images: [],
             filesystem_paths: [],
           };
@@ -914,7 +919,9 @@ export function DispatchJobOrScheduleModal({
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
             <h2 id="dispatch-dialog-title" className="text-base font-bold text-slate-900">
-              {mode === 'job' ? 'Sign & Dispatch Agentless Scan Job' : 'Create Recurring Scan Schedule'}
+              {mode === 'job'
+                ? 'Sign & Dispatch Agentless Scan Job'
+                : 'Create Recurring Scan Schedule'}
             </h2>
             <p className="mt-1 text-xs text-slate-600">
               Control plane signs job envelopes with HMAC-SHA256; collectors independently enforce
@@ -1099,7 +1106,10 @@ export function DispatchJobOrScheduleModal({
           {engine === 'nuclei' && (
             <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
               <div className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+                  aria-hidden="true"
+                />
                 <div className="space-y-1.5">
                   <p className="font-semibold">
                     Nuclei runs non-intrusive templates only by default

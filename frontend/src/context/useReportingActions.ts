@@ -103,11 +103,19 @@ export function useReportingActions(args: ReportingHookArgs) {
       collectors: tenantWide
         ? collectors
         : collectors.filter((c) => allowedTeamSet.has(c.owner_group_id)),
-      agents: tenantWide
-        ? agents
-        : agents.filter((a) => allowedTeamSet.has(a.owner_group_id)),
+      agents: tenantWide ? agents : agents.filter((a) => allowedTeamSet.has(a.owner_group_id)),
     });
-  }, [agents, assets, collectors, connectorAlerts, connectors, findingsList, isDemoMode, teams, user]);
+  }, [
+    agents,
+    assets,
+    collectors,
+    connectorAlerts,
+    connectors,
+    findingsList,
+    isDemoMode,
+    teams,
+    user,
+  ]);
 
   const dashboardMetrics = isDemoMode ? demoDashboardMetrics : liveDashboardMetrics;
 

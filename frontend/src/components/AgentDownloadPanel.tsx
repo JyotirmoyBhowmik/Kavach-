@@ -167,11 +167,16 @@ export function AgentDownloadPanel({
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
             <div>
-              <p className="font-semibold">No agent release has been published in {metadata.repo} yet.</p>
+              <p className="font-semibold">
+                No agent release has been published in {metadata.repo} yet.
+              </p>
               <p className="mt-0.5 text-amber-900">
                 Push an <code className="font-mono">agent-v*</code> tag (for example{' '}
-                <code className="font-mono">git tag agent-v1.0.0 &amp;&amp; git push origin agent-v1.0.0</code>
-                ) to trigger the GitHub Actions build so redirect links resolve to downloadable assets.
+                <code className="font-mono">
+                  git tag agent-v1.0.0 &amp;&amp; git push origin agent-v1.0.0
+                </code>
+                ) to trigger the GitHub Actions build so redirect links resolve to downloadable
+                assets.
               </p>
             </div>
           </div>
@@ -183,7 +188,8 @@ export function AgentDownloadPanel({
           <div>
             <h3 className="text-sm font-semibold text-slate-900">One-Time Enrollment Token</h3>
             <p className="mt-0.5 text-xs text-slate-600">
-              Generate or paste a single-use token to inject it directly into the install commands below.
+              Generate or paste a single-use token to inject it directly into the install commands
+              below.
             </p>
           </div>
           {isAdmin && (
@@ -206,14 +212,18 @@ export function AgentDownloadPanel({
             id="agent-download-inline-token"
             type="text"
             value={enrollmentToken}
-            onChange={(e) => { onEnrollmentTokenChange(e.target.value); }}
+            onChange={(e) => {
+              onEnrollmentTokenChange(e.target.value);
+            }}
             placeholder="Paste enrollment token (kvt_... or kve_...) or create one above"
             className="w-full flex-1 rounded-md border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
           />
           <button
             type="button"
             disabled={!enrollmentToken.trim()}
-            onClick={() => { handleCopy(enrollmentToken.trim(), 'inline-token'); }}
+            onClick={() => {
+              handleCopy(enrollmentToken.trim(), 'inline-token');
+            }}
             className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {copiedId === 'inline-token' ? (
@@ -249,7 +259,9 @@ export function AgentDownloadPanel({
                 type="button"
                 role="tab"
                 aria-selected={platform === tab.id}
-                onClick={() => { setPlatform(tab.id); }}
+                onClick={() => {
+                  setPlatform(tab.id);
+                }}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   platform === tab.id
                     ? 'bg-slate-900 text-white'
@@ -271,7 +283,9 @@ export function AgentDownloadPanel({
             </span>
             <button
               type="button"
-              onClick={() => { handleCopy(installCommands[platform], `cmd-${platform}`); }}
+              onClick={() => {
+                handleCopy(installCommands[platform], `cmd-${platform}`);
+              }}
               className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-100 hover:bg-slate-700"
             >
               {copiedId === `cmd-${platform}` ? (
@@ -303,7 +317,9 @@ export function AgentDownloadPanel({
                 <input
                   type="checkbox"
                   checked={allowUnsignedForDev}
-                  onChange={(e) => { setAllowUnsignedForDev(e.target.checked); }}
+                  onChange={(e) => {
+                    setAllowUnsignedForDev(e.target.checked);
+                  }}
                   className="h-3.5 w-3.5 rounded border-slate-300"
                 />
                 <span>Include -AllowUnsignedForDev (lab only)</span>
@@ -315,7 +331,9 @@ export function AgentDownloadPanel({
               </pre>
               <button
                 type="button"
-                onClick={() => { handleCopy(windowsScriptCommand, 'cmd-win-ps1'); }}
+                onClick={() => {
+                  handleCopy(windowsScriptCommand, 'cmd-win-ps1');
+                }}
                 className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 {copiedId === 'cmd-win-ps1' ? (
@@ -329,7 +347,8 @@ export function AgentDownloadPanel({
             <p className="text-[11px] text-amber-800">
               Note: Unsigned development MSIs trigger a Windows SmartScreen prompt interactively and
               are rejected by <code className="font-mono">install.ps1</code> unless{' '}
-              <code className="font-mono">-AllowUnsignedForDev</code> is passed (isolated lab use only).
+              <code className="font-mono">-AllowUnsignedForDev</code> is passed (isolated lab use
+              only).
             </p>
           </div>
         )}

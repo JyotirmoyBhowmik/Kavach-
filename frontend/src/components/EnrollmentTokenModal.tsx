@@ -101,7 +101,9 @@ export function EnrollmentTokenModal({
           <div className="flex items-center gap-2.5">
             <KeyRound className="h-5 w-5 text-slate-700" aria-hidden="true" />
             <h2 id="enrollment-token-modal-title" className="text-lg font-semibold text-slate-900">
-              {created ? 'Copy-Once Enrollment Token & Install Command' : 'Create Agent Enrollment Token'}
+              {created
+                ? 'Copy-Once Enrollment Token & Install Command'
+                : 'Create Agent Enrollment Token'}
             </h2>
           </div>
           <button
@@ -120,7 +122,9 @@ export function EnrollmentTokenModal({
               role="status"
               className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"
             >
-              <p className="font-semibold">Save this enrollment token now — it will not be shown again.</p>
+              <p className="font-semibold">
+                Save this enrollment token now — it will not be shown again.
+              </p>
               <p className="mt-1 text-xs text-amber-900">
                 Only its SHA-256 hash is persisted on the server. Expires{' '}
                 {new Date(created.token.expires_at).toLocaleString('en-US', {
@@ -161,7 +165,11 @@ export function EnrollmentTokenModal({
                   <Terminal className="h-4 w-4 text-slate-600" aria-hidden="true" />
                   <span>Ready-Made Agent Install Command</span>
                 </span>
-                <div role="tablist" aria-label="Operating system install command" className="flex gap-1">
+                <div
+                  role="tablist"
+                  aria-label="Operating system install command"
+                  className="flex gap-1"
+                >
                   {PLATFORM_TABS.map((tab) => (
                     <button
                       key={tab.id}
@@ -234,7 +242,10 @@ export function EnrollmentTokenModal({
             )}
 
             <div>
-              <label htmlFor="agent-token-label" className="block text-sm font-medium text-slate-700">
+              <label
+                htmlFor="agent-token-label"
+                className="block text-sm font-medium text-slate-700"
+              >
                 Token Label
               </label>
               <input
@@ -242,20 +253,27 @@ export function EnrollmentTokenModal({
                 type="text"
                 required
                 value={values.label}
-                onChange={(e) => { setValues((prev) => ({ ...prev, label: e.target.value })); }}
+                onChange={(e) => {
+                  setValues((prev) => ({ ...prev, label: e.target.value }));
+                }}
                 placeholder="e.g. prod-ubuntu-fleet-rollout"
                 className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
               />
             </div>
 
             <div>
-              <label htmlFor="agent-token-group" className="block text-sm font-medium text-slate-700">
+              <label
+                htmlFor="agent-token-group"
+                className="block text-sm font-medium text-slate-700"
+              >
                 Owner Group
               </label>
               <select
                 id="agent-token-group"
                 value={values.owner_group_id}
-                onChange={(e) => { setValues((prev) => ({ ...prev, owner_group_id: e.target.value })); }}
+                onChange={(e) => {
+                  setValues((prev) => ({ ...prev, owner_group_id: e.target.value }));
+                }}
                 className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
               >
                 {teams.length === 0 ? (
@@ -291,12 +309,12 @@ export function EnrollmentTokenModal({
                   min={5}
                   max={1440}
                   value={values.expires_in_minutes}
-                  onChange={(e) =>
-                    { setValues((prev) => ({
+                  onChange={(e) => {
+                    setValues((prev) => ({
                       ...prev,
                       expires_in_minutes: Number(e.target.value) || 15,
-                    })); }
-                  }
+                    }));
+                  }}
                   className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-slate-900 focus:outline-none"
                 />
               </div>
@@ -314,26 +332,31 @@ export function EnrollmentTokenModal({
                   min={1}
                   max={100}
                   value={values.max_uses}
-                  onChange={(e) =>
-                    { setValues((prev) => ({
+                  onChange={(e) => {
+                    setValues((prev) => ({
                       ...prev,
                       max_uses: Number(e.target.value) || 1,
-                    })); }
-                  }
+                    }));
+                  }}
                   className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-slate-900 focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="agent-token-cidr" className="block text-sm font-medium text-slate-700">
+              <label
+                htmlFor="agent-token-cidr"
+                className="block text-sm font-medium text-slate-700"
+              >
                 Allowed Source CIDR (Optional)
               </label>
               <input
                 id="agent-token-cidr"
                 type="text"
                 value={values.allowed_cidr}
-                onChange={(e) => { setValues((prev) => ({ ...prev, allowed_cidr: e.target.value })); }}
+                onChange={(e) => {
+                  setValues((prev) => ({ ...prev, allowed_cidr: e.target.value }));
+                }}
                 placeholder="e.g. 10.20.0.0/16"
                 className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
               />

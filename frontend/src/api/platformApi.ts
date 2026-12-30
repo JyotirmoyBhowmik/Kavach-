@@ -178,9 +178,7 @@ export async function exitPlatformActingSession(
   apiClient: KavachApiClient,
   actingSessionId?: string | null,
 ): Promise<{ ended: boolean; acting_session_id: string | null }> {
-  const qs = actingSessionId
-    ? `?acting_session_id=${encodeURIComponent(actingSessionId)}`
-    : '';
+  const qs = actingSessionId ? `?acting_session_id=${encodeURIComponent(actingSessionId)}` : '';
   return apiClient.requestJson<{ ended: boolean; acting_session_id: string | null }>(
     `/api/v1/platform/act-as/exit${qs}`,
     { method: 'POST' },

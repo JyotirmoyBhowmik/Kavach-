@@ -27,13 +27,27 @@ export function EnrollmentTokensTable({
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
             <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-600">
               <tr>
-                <th scope="col" className="px-4 py-3">Label</th>
-                <th scope="col" className="px-4 py-3">Owner Group</th>
-                <th scope="col" className="px-4 py-3">Uses Remaining</th>
-                <th scope="col" className="px-4 py-3">CIDR Scope</th>
-                <th scope="col" className="px-4 py-3">Expires</th>
-                <th scope="col" className="px-4 py-3">State</th>
-                <th scope="col" className="px-4 py-3 text-right">Actions</th>
+                <th scope="col" className="px-4 py-3">
+                  Label
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  Owner Group
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  Uses Remaining
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  CIDR Scope
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  Expires
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  State
+                </th>
+                <th scope="col" className="px-4 py-3 text-right">
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">

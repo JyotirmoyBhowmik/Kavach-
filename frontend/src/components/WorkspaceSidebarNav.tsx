@@ -156,10 +156,7 @@ export function WorkspaceSidebarNav({
         )}
       </div>
 
-      <nav
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3"
-        aria-label={ariaLabel}
-      >
+      <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3" aria-label={ariaLabel}>
         {groups.map((group, groupIndex) => (
           <div
             key={group.id}
@@ -175,9 +172,7 @@ export function WorkspaceSidebarNav({
             onDragEnd={() => {
               setDraggedGroupId(null);
             }}
-            className={`space-y-1 ${
-              draggedGroupId === group.id ? 'opacity-50' : ''
-            }`}
+            className={`space-y-1 ${draggedGroupId === group.id ? 'opacity-50' : ''}`}
           >
             <div className="flex items-center justify-between gap-1 px-1">
               <button
@@ -195,7 +190,10 @@ export function WorkspaceSidebarNav({
                   />
                 )}
                 {group.collapsed ? (
-                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                  <ChevronRight
+                    className="h-3.5 w-3.5 shrink-0 text-slate-400"
+                    aria-hidden="true"
+                  />
                 ) : (
                   <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
                 )}
@@ -248,9 +246,7 @@ export function WorkspaceSidebarNav({
                         setDraggedItem({ groupId: group.id, routeId: item.id });
                       }}
                       onDragOver={
-                        arranging && draggedItem?.groupId === group.id
-                          ? onDragOverAllow
-                          : undefined
+                        arranging && draggedItem?.groupId === group.id ? onDragOverAllow : undefined
                       }
                       onDrop={(event) => {
                         if (draggedItem?.groupId === group.id) {

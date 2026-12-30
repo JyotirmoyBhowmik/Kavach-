@@ -4,12 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { canAssignFindings, filterFindingsClient } from '../lib/findingDomain';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import { formatMatchRunSummary } from '../lib/matchingDomain';
-import type {
-  FindingFilterCriteria,
-  FindingStatus,
-  MatchJobStatus,
-  Severity,
-} from '../types/api';
+import type { FindingFilterCriteria, FindingStatus, MatchJobStatus, Severity } from '../types/api';
 import { FindingAdminSettingsContainer } from './FindingAdminSettingsContainer';
 import { FindingDetailContainer } from './FindingDetailContainer';
 import { FindingFilterBar } from './FindingFilterBar';

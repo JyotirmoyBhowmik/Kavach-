@@ -141,7 +141,11 @@ export function summarizeAgentCounts(agents: readonly AgentSummary[]): {
   let revokedOrInactive = 0;
 
   for (const agent of agents) {
-    if (agent.status === 'revoked' || agent.status === 'decommissioned' || agent.status === 'superseded') {
+    if (
+      agent.status === 'revoked' ||
+      agent.status === 'decommissioned' ||
+      agent.status === 'superseded'
+    ) {
       revokedOrInactive += 1;
     } else if (agent.status === 'offline' || agent.is_offline) {
       offline += 1;
@@ -152,7 +156,10 @@ export function summarizeAgentCounts(agents: readonly AgentSummary[]): {
   return { total: agents.length, active, offline, revokedOrInactive };
 }
 
-export function formatAgentLastSeen(isoTimestamp: string | null | undefined, nowMs = Date.now()): string {
+export function formatAgentLastSeen(
+  isoTimestamp: string | null | undefined,
+  nowMs = Date.now(),
+): string {
   if (!isoTimestamp) return 'Never checked in';
   const parsed = Date.parse(isoTimestamp);
   if (Number.isNaN(parsed)) return isoTimestamp;

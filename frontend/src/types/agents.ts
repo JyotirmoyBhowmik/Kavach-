@@ -21,8 +21,7 @@ export type EnrollmentTokenListResponse = components['schemas']['EnrollmentToken
 export type AssetPackageRecord = components['schemas']['AssetPackageResponse'];
 export type AssetListeningPortRecord = components['schemas']['AssetListeningPortResponse'];
 export type AssetConfigResultRecord = components['schemas']['AssetConfigResultResponse'];
-export type AssetInventorySnapshotSummary =
-  components['schemas']['AssetInventorySnapshotSummary'];
+export type AssetInventorySnapshotSummary = components['schemas']['AssetInventorySnapshotSummary'];
 export type AssetAgentInventory = components['schemas']['AssetAgentInventoryResponse'];
 
 export interface EnrollmentTokenFormValues {

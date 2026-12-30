@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
-import {
-  DEFAULT_RATING_CONFIG,
-  validateRatingConfig,
-} from '../lib/ratingDomain';
+import { DEFAULT_RATING_CONFIG, validateRatingConfig } from '../lib/ratingDomain';
 import type { RatingConfig, TenantRatingConfigResponse } from '../types/api';
 
 interface RatingConfigPanelProps {
@@ -12,7 +9,13 @@ interface RatingConfigPanelProps {
   onSaved?: () => void;
 }
 
-const WEIGHT_FIELDS: Array<{ key: keyof RatingConfig; label: string; min: number; max: number; step: number }> = [
+const WEIGHT_FIELDS: Array<{
+  key: keyof RatingConfig;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+}> = [
   { key: 'risk_score_weight', label: 'Risk Score Multiplier', min: 0, max: 5, step: 0.1 },
   { key: 'kev_extra_weight', label: 'KEV Extra Penalty Weight', min: 0, max: 60, step: 1 },
   { key: 'exposure_extra_weight', label: 'Internet-Exposure Weight', min: 0, max: 40, step: 1 },
@@ -83,10 +86,13 @@ export function RatingConfigPanel({ onClose, onSaved }: RatingConfigPanelProps) 
     setSaving(true);
     try {
       if (isLiveMode) {
-        const res = await apiClient.requestJson<TenantRatingConfigResponse>('/api/v1/ratings/config', {
-          method: 'PUT',
-          json: draft,
-        });
+        const res = await apiClient.requestJson<TenantRatingConfigResponse>(
+          '/api/v1/ratings/config',
+          {
+            method: 'PUT',
+            json: draft,
+          },
+        );
         setMessage(
           `Saved rating policy and recomputed ${String(res.recomputed_assets_count)} active asset(s).`,
         );

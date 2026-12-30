@@ -109,7 +109,11 @@ export function CvssBreakdownCard({
           <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
           <span>
             Vector/score mismatch detected: reported {display} differs from calculated CVSS v3.1
-            base score {cvssCalculatedScore !== null && cvssCalculatedScore !== undefined ? cvssCalculatedScore.toFixed(1) : '—'}.
+            base score{' '}
+            {cvssCalculatedScore !== null && cvssCalculatedScore !== undefined
+              ? cvssCalculatedScore.toFixed(1)
+              : '—'}
+            .
           </span>
         </div>
       )}
@@ -150,13 +154,16 @@ export function CvssBreakdownCard({
         </p>
       )}
 
-      {cvssV4Score !== null && cvssV4Score !== undefined && cvssV4Vector && cvssV4Vector !== cvssVector && (
-        <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-600">
-          <span className="font-semibold text-slate-800">CVSS v4.0 (secondary):</span>{' '}
-          <span className="font-mono font-semibold text-slate-900">{cvssV4Score.toFixed(1)}</span>{' '}
-          <span className="break-all font-mono text-[11px] text-slate-500">{cvssV4Vector}</span>
-        </div>
-      )}
+      {cvssV4Score !== null &&
+        cvssV4Score !== undefined &&
+        cvssV4Vector &&
+        cvssV4Vector !== cvssVector && (
+          <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-600">
+            <span className="font-semibold text-slate-800">CVSS v4.0 (secondary):</span>{' '}
+            <span className="font-mono font-semibold text-slate-900">{cvssV4Score.toFixed(1)}</span>{' '}
+            <span className="break-all font-mono text-[11px] text-slate-500">{cvssV4Vector}</span>
+          </div>
+        )}
     </section>
   );
 }

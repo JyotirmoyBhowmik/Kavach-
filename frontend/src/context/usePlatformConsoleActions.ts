@@ -250,7 +250,10 @@ export function usePlatformConsoleActions(args: PlatformConsoleHookArgs) {
   }, [actingSession, apiClient, isDemo, setActingSession, setPlatformAuditLogs, user]);
 
   const refreshPlatformAuditLogs = useCallback(
-    async (params?: { targetTenantId?: string; action?: string }): Promise<PlatformAuditLogEntry[]> => {
+    async (params?: {
+      targetTenantId?: string;
+      action?: string;
+    }): Promise<PlatformAuditLogEntry[]> => {
       if (!user?.is_platform_admin) {
         throw new Error('Platform administrator privileges required.');
       }
@@ -285,9 +288,7 @@ export function usePlatformConsoleActions(args: PlatformConsoleHookArgs) {
         const now = new Date().toISOString();
         setPlatformAlerts((prev) =>
           prev.map((a) =>
-            a.id === alertId
-              ? { ...a, acknowledged_at: now, acknowledged_by_user_id: user.id }
-              : a,
+            a.id === alertId ? { ...a, acknowledged_at: now, acknowledged_by_user_id: user.id } : a,
           ),
         );
         return;
@@ -341,7 +342,15 @@ export function usePlatformConsoleActions(args: PlatformConsoleHookArgs) {
         }
       );
     },
-    [apiClient, isDemo, platformTenants, refreshPlatformTenants, setPlatformAuditLogs, setPlatformTenants, user],
+    [
+      apiClient,
+      isDemo,
+      platformTenants,
+      refreshPlatformTenants,
+      setPlatformAuditLogs,
+      setPlatformTenants,
+      user,
+    ],
   );
 
   const softDeleteTenant = useCallback(
@@ -359,7 +368,15 @@ export function usePlatformConsoleActions(args: PlatformConsoleHookArgs) {
       await refreshPlatformTenants();
       return res;
     },
-    [apiClient, isDemo, platformTenants, refreshPlatformTenants, setPlatformAuditLogs, setPlatformTenants, user],
+    [
+      apiClient,
+      isDemo,
+      platformTenants,
+      refreshPlatformTenants,
+      setPlatformAuditLogs,
+      setPlatformTenants,
+      user,
+    ],
   );
 
   const restoreTenant = useCallback(
@@ -395,7 +412,15 @@ export function usePlatformConsoleActions(args: PlatformConsoleHookArgs) {
         updated_at: res.updated_at,
       };
     },
-    [apiClient, isDemo, platformTenants, refreshPlatformTenants, setPlatformAuditLogs, setPlatformTenants, user],
+    [
+      apiClient,
+      isDemo,
+      platformTenants,
+      refreshPlatformTenants,
+      setPlatformAuditLogs,
+      setPlatformTenants,
+      user,
+    ],
   );
 
   const fetchTenantHealth = useCallback(

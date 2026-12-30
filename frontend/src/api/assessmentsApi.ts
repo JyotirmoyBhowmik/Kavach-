@@ -10,10 +10,7 @@ import type {
   AssessmentReportType,
 } from '../types/api';
 
-function extractFilenameFromDisposition(
-  headerValue: string | null,
-  fallback: string,
-): string {
+function extractFilenameFromDisposition(headerValue: string | null, fallback: string): string {
   if (!headerValue) return fallback;
   const match = /filename="?([^";]+)"?/i.exec(headerValue);
   return match?.[1] ? match[1] : fallback;

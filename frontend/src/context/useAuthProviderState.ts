@@ -141,7 +141,9 @@ export function useAuthProviderState() {
   const [demoFindingAttachments, setDemoFindingAttachments] = useState<FindingAttachment[]>([]);
   const [demoFindingExceptions, setDemoFindingExceptions] = useState<FindingException[]>([]);
   const [demoFindingActivities, setDemoFindingActivities] = useState<FindingActivity[]>([]);
-  const [demoFindingVerifications, setDemoFindingVerifications] = useState<FindingVerification[]>([]);
+  const [demoFindingVerifications, setDemoFindingVerifications] = useState<FindingVerification[]>(
+    [],
+  );
   const [savedFilters, setSavedFilters] = useState<FindingSavedFilter[]>([]);
   const [inAppNotifications, setInAppNotifications] = useState<InAppNotification[]>([]);
   const [notificationChannel, setNotificationChannel] = useState<TenantNotificationChannel>(

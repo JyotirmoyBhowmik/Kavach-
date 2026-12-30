@@ -226,7 +226,8 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
               Vulnerability Knowledge Base Feeds &amp; Active Scope
             </h2>
             <p className="text-xs text-slate-600">
-              Ingests only ecosystems and OS distributions detected in tenant inventory or pinned below.
+              Ingests only ecosystems and OS distributions detected in tenant inventory or pinned
+              below.
             </p>
           </div>
         </div>
@@ -248,7 +249,10 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
                 onClick={() => void handleSyncNow()}
                 className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
                 <span>{isSyncing ? (syncProgress ?? 'Syncing KB...') : 'Sync KB Now'}</span>
               </button>
             </>
@@ -265,13 +269,19 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
       </div>
 
       {feedback && (
-        <div role="status" className="flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900"
+        >
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
           <span>{feedback}</span>
         </div>
       )}
       {errorMessage && (
-        <div role="alert" className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900">
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900"
+        >
           <AlertTriangle className="h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
           <span>{errorMessage}</span>
         </div>
@@ -301,7 +311,11 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
         </div>
       )}
 
-      <div role="tablist" aria-label="Knowledge Base views" className="flex items-center gap-2 border-b border-slate-200 pb-2">
+      <div
+        role="tablist"
+        aria-label="Knowledge Base views"
+        className="flex items-center gap-2 border-b border-slate-200 pb-2"
+      >
         <button
           type="button"
           role="tab"
@@ -316,7 +330,9 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
           }`}
         >
           Freshness &amp; Storage
-          {freshness && freshness.stale_feed_count > 0 ? ` (${String(freshness.stale_feed_count)} stale)` : ''}
+          {freshness && freshness.stale_feed_count > 0
+            ? ` (${String(freshness.stale_feed_count)} stale)`
+            : ''}
         </button>
         <button
           type="button"
@@ -353,11 +369,10 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
               Storage Scope &amp; Source Configuration
             </h3>
             <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs space-y-1.5">
-              <p className="font-medium text-slate-800">
-                Discovered Active Targets:
-              </p>
+              <p className="font-medium text-slate-800">Discovered Active Targets:</p>
               <p className="font-mono text-slate-700">
-                Ecosystems: {config?.effective_scope.normalized_ecosystems.join(', ') || 'None detected yet'}
+                Ecosystems:{' '}
+                {config?.effective_scope.normalized_ecosystems.join(', ') || 'None detected yet'}
               </p>
               <p className="font-mono text-slate-700">
                 Distros: {config?.effective_scope.active_distros.join(', ') || 'None detected yet'}
@@ -370,7 +385,9 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
                   type="checkbox"
                   disabled={!isAdmin}
                   checked={autoDiscover}
-                  onChange={(e) => { setAutoDiscover(e.target.checked); }}
+                  onChange={(e) => {
+                    setAutoDiscover(e.target.checked);
+                  }}
                 />
                 <span>Auto-discover ecosystems &amp; distros from tenant inventory</span>
               </label>
@@ -379,7 +396,9 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
                   type="checkbox"
                   disabled={!isAdmin}
                   checked={pruneUnused}
-                  onChange={(e) => { setPruneUnused(e.target.checked); }}
+                  onChange={(e) => {
+                    setPruneUnused(e.target.checked);
+                  }}
                 />
                 <span>Prune package ranges for unused ecosystems/distros</span>
               </label>
@@ -387,12 +406,16 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
 
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-xs">
-                <span className="font-medium text-slate-700">Pinned Ecosystems (comma-separated)</span>
+                <span className="font-medium text-slate-700">
+                  Pinned Ecosystems (comma-separated)
+                </span>
                 <input
                   type="text"
                   disabled={!isAdmin}
                   value={ecosystemsInput}
-                  onChange={(e) => { setEcosystemsInput(e.target.value); }}
+                  onChange={(e) => {
+                    setEcosystemsInput(e.target.value);
+                  }}
                   placeholder="pypi, npm, go"
                   className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-900"
                 />
@@ -403,7 +426,9 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
                   type="text"
                   disabled={!isAdmin}
                   value={distrosInput}
-                  onChange={(e) => { setDistrosInput(e.target.value); }}
+                  onChange={(e) => {
+                    setDistrosInput(e.target.value);
+                  }}
                   placeholder="debian:12, ubuntu:22.04, alpine:3.19"
                   className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-900"
                 />
@@ -411,7 +436,9 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
             </div>
 
             <div>
-              <span className="block text-xs font-medium text-slate-700 mb-1.5">Enabled KB Feeds</span>
+              <span className="block text-xs font-medium text-slate-700 mb-1.5">
+                Enabled KB Feeds
+              </span>
               <div className="grid grid-cols-2 gap-1.5">
                 {ALL_SOURCES.map((src) => (
                   <label key={src.id} className="flex items-center gap-1.5 text-xs text-slate-800">
@@ -419,7 +446,9 @@ export function KnowledgeBasePanel({ isAdmin, onClose }: KnowledgeBasePanelProps
                       type="checkbox"
                       disabled={!isAdmin}
                       checked={enabledSources.includes(src.id)}
-                      onChange={() => { toggleSource(src.id); }}
+                      onChange={() => {
+                        toggleSource(src.id);
+                      }}
                     />
                     <span>{src.label}</span>
                   </label>

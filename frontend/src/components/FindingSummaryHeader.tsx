@@ -206,8 +206,8 @@ export function FindingSummaryHeader({
                 ) : (
                   <>
                     <span className="font-mono tabular-nums">{approachingCount}</span>{' '}
-                    {approachingCount === 1 ? 'finding is' : 'findings are'} approaching SLA deadline
-                    within {approachingThresholdHours}h
+                    {approachingCount === 1 ? 'finding is' : 'findings are'} approaching SLA
+                    deadline within {approachingThresholdHours}h
                   </>
                 )}
               </p>

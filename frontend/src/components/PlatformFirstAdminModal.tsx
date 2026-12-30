@@ -107,17 +107,26 @@ export function CreateFirstAdminModal({
         </div>
 
         {error && (
-          <div role="alert" className="mt-3 rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
+          <div
+            role="alert"
+            className="mt-3 rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800"
+          >
             {error}
           </div>
         )}
         {notice && (
-          <div role="status" className="mt-3 rounded border border-emerald-200 bg-emerald-50 p-2.5 text-xs text-emerald-900">
+          <div
+            role="status"
+            className="mt-3 rounded border border-emerald-200 bg-emerald-50 p-2.5 text-xs text-emerald-900"
+          >
             {notice}
           </div>
         )}
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3 border-b border-slate-200 pb-4">
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          className="mt-4 space-y-3 border-b border-slate-200 pb-4"
+        >
           <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
             Create First / Emergency Tenant Admin
           </h3>
@@ -190,7 +199,8 @@ export function CreateFirstAdminModal({
                       {inv.full_name} ({inv.email})
                     </p>
                     <p className="font-mono text-slate-500">
-                      {inv.role} · {inv.accepted_at ? 'Accepted' : `Expires ${inv.expires_at.slice(0, 10)}`}
+                      {inv.role} ·{' '}
+                      {inv.accepted_at ? 'Accepted' : `Expires ${inv.expires_at.slice(0, 10)}`}
                     </p>
                   </div>
                   {!inv.accepted_at && (

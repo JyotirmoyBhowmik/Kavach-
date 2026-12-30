@@ -149,7 +149,10 @@ export function AgentlessSection() {
     setLoading(true);
     setErrorMessage(null);
     try {
-      await Promise.all([refreshRefs.current.refreshTeams(), refreshRefs.current.refreshCollectors()]);
+      await Promise.all([
+        refreshRefs.current.refreshTeams(),
+        refreshRefs.current.refreshCollectors(),
+      ]);
       if (isDemo) {
         if (!previewInitRef.current) {
           const seed = createInitialPreviewAgentlessState(
@@ -276,8 +279,7 @@ export function AgentlessSection() {
                 ...s,
                 status: 'approved',
                 authorization_statement: payload.authorization_statement,
-                allow_intrusive_nuclei:
-                  payload.allow_intrusive_nuclei ?? s.allow_intrusive_nuclei,
+                allow_intrusive_nuclei: payload.allow_intrusive_nuclei ?? s.allow_intrusive_nuclei,
                 approved_by_email: user?.email ?? 'tenant.admin',
                 approved_at: now,
                 rejection_reason: null,
@@ -359,7 +361,9 @@ export function AgentlessSection() {
       };
       setJobs((prev) => [created, ...prev]);
       setActiveTab('jobs');
-      setStatusNotice(`Signed ${payload.engine.toUpperCase()} job ${created.job_nonce} queued for collector.`);
+      setStatusNotice(
+        `Signed ${payload.engine.toUpperCase()} job ${created.job_nonce} queued for collector.`,
+      );
       return;
     }
     const created = await triggerScanJobApi(apiClient, payload);
@@ -447,9 +451,7 @@ export function AgentlessSection() {
         );
         setStatusNotice(null);
       } else {
-        setStatusNotice(
-          `${scope === 'global' ? 'Global' : 'Tenant'} kill switch cleared.`,
-        );
+        setStatusNotice(`${scope === 'global' ? 'Global' : 'Tenant'} kill switch cleared.`);
       }
       return;
     }
@@ -616,7 +618,9 @@ export function AgentlessSection() {
           <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-slate-900">
             {schedules.filter((s) => s.enabled).length}
           </p>
-          <p className="mt-1 text-xs text-slate-500 tabular-nums">{schedules.length} total configured</p>
+          <p className="mt-1 text-xs text-slate-500 tabular-nums">
+            {schedules.length} total configured
+          </p>
         </div>
         <div className="rounded-lg border border-slate-200 bg-white p-4">
           <p className="text-xs font-medium text-slate-500">Signed Scan Jobs</p>
@@ -631,7 +635,11 @@ export function AgentlessSection() {
 
       {/* Tab Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-        <div role="tablist" aria-label="Agentless scanning sections" className="flex flex-wrap gap-1.5">
+        <div
+          role="tablist"
+          aria-label="Agentless scanning sections"
+          className="flex flex-wrap gap-1.5"
+        >
           {(
             [
               { id: 'scopes', label: 'Scopes & Approvals' },
@@ -1093,7 +1101,8 @@ export function AgentlessSection() {
               </h2>
               <p className="mt-0.5 text-xs text-slate-600">
                 Kavach orchestrates established open-source engines cleanly without writing custom
-                exploit or intrusive probing code. See <code className="font-mono">docs/scanner-licensing.md</code>.
+                exploit or intrusive probing code. See{' '}
+                <code className="font-mono">docs/scanner-licensing.md</code>.
               </p>
             </div>
             <div className="overflow-x-auto">
@@ -1176,7 +1185,10 @@ export function AgentlessSection() {
                           </td>
                           <td className="px-4 py-3.5 whitespace-nowrap">
                             <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-800">
-                              <KeyRound className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                              <KeyRound
+                                className="h-3.5 w-3.5 text-emerald-700"
+                                aria-hidden="true"
+                              />
                               <span>{job.job_nonce}</span>
                             </div>
                             <p className="mt-0.5 text-[11px] text-slate-500">
@@ -1272,7 +1284,7 @@ export function AgentlessSection() {
                                 <span>
                                   {src === 'kavach_matcher'
                                     ? 'Endpoint Agent'
-                                    : SOURCE_DISPLAY_NAMES[src] ?? src}
+                                    : (SOURCE_DISPLAY_NAMES[src] ?? src)}
                                 </span>
                               </span>
                             ))}

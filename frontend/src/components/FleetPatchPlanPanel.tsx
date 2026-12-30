@@ -1,23 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  AlertTriangle,
-  Check,
-  Copy,
-  RefreshCw,
-  RotateCw,
-  ShieldAlert,
-  Wrench,
-} from 'lucide-react';
+import { AlertTriangle, Check, Copy, RefreshCw, RotateCw, ShieldAlert, Wrench } from 'lucide-react';
 import { getFleetPatchPlanApi } from '../api/patchPlanApi';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import { buildFleetPatchPlanClient, formatFixStatusLabel } from '../lib/patchPlanDomain';
 import type { KavachApiClient } from '../api/client';
 import type { FindingListItem } from '../types/api';
-import type {
-  FixStatus,
-  FleetPatchPlanResponse,
-  FleetPatchSortKey,
-} from '../types/patchPlan';
+import type { FixStatus, FleetPatchPlanResponse, FleetPatchSortKey } from '../types/patchPlan';
 
 interface FleetPatchPlanPanelProps {
   apiClient: KavachApiClient;
@@ -86,7 +74,9 @@ export function FleetPatchPlanPanel({
         <div className="flex items-start gap-2.5">
           <Wrench className="mt-0.5 h-4 w-4 shrink-0 text-slate-700" aria-hidden="true" />
           <div className="space-y-0.5">
-            <h2 className="text-sm font-semibold text-slate-900">Fleet-Level Suggested Patch Plan</h2>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Fleet-Level Suggested Patch Plan
+            </h2>
             <p className="text-xs text-slate-600">
               Aggregated package upgrades across scoped hosts. All commands are suggestions — test
               in staging before production rollout.
@@ -132,7 +122,10 @@ export function FleetPatchPlanPanel({
             onClick={() => void loadFleetPlan()}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
             <span>Refresh</span>
           </button>
         </div>
