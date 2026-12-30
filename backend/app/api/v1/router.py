@@ -6,6 +6,7 @@ from app.api.agent_downloads import agent_downloads_v1_router
 from app.api.agentless import agentless_v1_router
 from app.api.agents_admin import agents_admin_v1_router
 from app.api.assessments import assessments_v1_router
+from app.api.assistant import assistant_v1_router
 from app.api.assets import assets_v1_router
 from app.api.auth import auth_v1_router
 from app.api.collectors import collectors_v1_router
@@ -61,6 +62,7 @@ api_v1_router.include_router(reporting_v1_router)
 api_v1_router.include_router(retention_v1_router)
 api_v1_router.include_router(sbom_vex_v1_router)
 api_v1_router.include_router(assessments_v1_router)
+api_v1_router.include_router(assistant_v1_router)
 api_v1_router.include_router(vulnerabilities_v1_router)
 api_v1_router.include_router(webhooks_v1_router)
 api_v1_router.include_router(system_v1_router)

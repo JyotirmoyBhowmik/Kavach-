@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
   BarChart3,
+  Bot,
   Building2,
   ClipboardList,
   Code2,
@@ -38,6 +39,7 @@ import { ActingTenantBanner } from './components/ActingTenantBanner';
 import { AnalystDashboardSection } from './components/AnalystDashboardSection';
 import { ArchitectureSection } from './components/ArchitectureSection';
 import { AssessmentsSection } from './components/AssessmentsSection';
+import { AssistantSection } from './components/AssistantSection';
 import { AssetsSection } from './components/AssetsSection';
 import { AuditLogsSection } from './components/AuditLogsSection';
 import { CollectorsSection } from './components/CollectorsSection';
@@ -104,6 +106,7 @@ const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
   'access-control': ShieldCheck,
   'mfa-security': KeyRound,
   'developer-portal': Code2,
+  assistant: Bot,
   architecture: Layers,
 };
 
@@ -413,6 +416,7 @@ export default function App() {
                 {resolvedSection === 'access-control' && <AccessControlSection />}
                 {resolvedSection === 'mfa-security' && <MfaSetupSection />}
                 {resolvedSection === 'developer-portal' && <DeveloperPortalSection />}
+                {resolvedSection === 'assistant' && <AssistantSection />}
                 {resolvedSection === 'architecture' && <ArchitectureSection />}
               </ProtectedRoute>
             </div>

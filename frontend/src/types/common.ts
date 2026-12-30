@@ -25,6 +25,7 @@ export type AppRouteId =
   | 'access-control'
   | 'mfa-security'
   | 'developer-portal'
+  | 'assistant'
   | 'architecture';
 
 export type AssetType = 'host' | 'application' | 'container' | 'cloud_resource';

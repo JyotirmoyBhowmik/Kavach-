@@ -44,6 +44,7 @@ export const NAV_GROUP_DEFINITIONS: readonly NavGroupDefinition[] = [
       'audit-logs',
       'mfa-security',
       'developer-portal',
+      'assistant',
       'architecture',
     ],
   },

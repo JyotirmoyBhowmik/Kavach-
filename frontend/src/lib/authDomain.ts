@@ -130,6 +130,11 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     allowedRoles: ['admin', 'analyst', 'auditor'],
   },
   {
+    id: 'assistant',
+    label: 'AI Assistant',
+    allowedRoles: ['admin', 'analyst', 'auditor', 'executive'],
+  },
+  {
     id: 'architecture',
     label: 'Architecture',
     allowedRoles: ['admin', 'auditor'],

@@ -60508,6 +60508,22 @@
         "tags": ["programmable"]
       }
     },
+    "/api/v1/assistant/ask": {
+      "post": {
+        "operationId": "askSecurityAssistant",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "Ask a natural-language question using fixed read-only tenant-scoped tools",
+        "tags": ["assistant"]
+      }
+    },
+    "/api/v1/assistant/tools": {
+      "get": {
+        "operationId": "listAssistantTools",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "List fixed read-only, tenant-scoped tools available to the AI Assistant",
+        "tags": ["assistant"]
+      }
+    },
     "/api/v1/vex-suppressions": {
       "get": {
         "operationId": "listVexSuppressions",

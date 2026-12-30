@@ -161,6 +161,8 @@ jobs:
         run: pytest -v app/tests/test_vulnerability_matching_comparators.py app/tests/test_known_answer_matching.py
       - name: Accuracy Lab Gate (precision, recall & FPR thresholds)
         run: python -m app.tests.accuracy.harness --check-thresholds
+      - name: AI Assistant Eval Gate (105 questions)
+        run: python -m app.services.assistant.eval_runner
       - name: Upload accuracy scorecard artifact
         if: always()
         uses: actions/upload-artifact@v4
