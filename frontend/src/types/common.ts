@@ -3,6 +3,7 @@ export type Role = 'admin' | 'analyst' | 'remediator' | 'auditor' | 'executive';
 export type AppRouteId =
   | 'platform-console'
   | 'overview'
+  | 'onboarding'
   | 'executive'
   | 'analyst-dashboard'
   | 'assets'
@@ -10,6 +11,9 @@ export type AppRouteId =
   | 'findings'
   | 'vulnerabilities'
   | 'assessments'
+  | 'fix-first'
+  | 'accuracy'
+  | 'compliance'
   | 'connectors'
   | 'collectors'
   | 'agentless'

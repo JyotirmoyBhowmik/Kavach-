@@ -12,10 +12,15 @@ from app.core.database import get_tenant_db_session
 from app.core.errors import ErrorEnvelope
 from app.core.rate_limit import extract_client_ip, rate_limit_tenant
 from app.core.security import Principal, Role, require_role
-from app.models.matching import MatchTriggerType
+from app.models.matching import AccuracyFeedbackStatus, MatchTriggerType
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.matching_repository import MatchingRepository
 from app.schemas.matching import (
+    AccuracyFeedbackListResponse,
+    AccuracyFeedbackResponse,
+    AccuracyFeedbackReviewRequest,
+    AccuracyScorecardResponse,
+    FalsePositiveReportRequest,
     MatchJobStatusResponse,
     MatchRunRequest,
     MatchRunSummaryResponse,
@@ -235,3 +240,149 @@ async def revoke_vex_suppression(
     )
     await session.commit()
     return revoked
+
+
+@matching_v1_router.post(
+    "/findings/{finding_id}/false-positive",
+    operation_id="reportFindingFalsePositive",
+    response_model=AccuracyFeedbackResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_tenant("findings_write"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
+    summary=(
+        "Mark a finding as a false positive, record a tenant-scoped VEX statement, "
+        "and queue it for accuracy review"
+    ),
+)
+async def report_finding_false_positive(
+    finding_id: UUID,
+    payload: FalsePositiveReportRequest,
+    request: Request,
+    principal: Principal = Depends(
+        require_role(
+            Role.PLATFORM_ADMIN,
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            required_scopes=("findings:write",),
+        )
+    ),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
+    service: MatchingService = Depends(get_matching_service),
+) -> AccuracyFeedbackResponse:
+    client_ip = extract_client_ip(request, settings)
+    created = await service.report_false_positive(
+        tenant_id=principal.tenant_id,
+        finding_id=finding_id,
+        request=payload,
+        actor_user_id=principal.user_id,
+        actor_email=principal.email,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return created
+
+
+@matching_v1_router.get(
+    "/accuracy/feedback",
+    operation_id="listAccuracyFeedback",
+    response_model=AccuracyFeedbackListResponse,
+    dependencies=[Depends(rate_limit_tenant("findings_read"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
+    summary="List tenant-scoped false-positive feedback items in the admin review queue",
+)
+async def list_accuracy_feedback(
+    feedback_status: AccuracyFeedbackStatus | None = Query(default=None, alias="status"),
+    limit: int = Query(default=100, ge=1, le=250),
+    principal: Principal = Depends(
+        require_role(
+            Role.PLATFORM_ADMIN,
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.AUDITOR,
+            required_scopes=("findings:read",),
+        )
+    ),
+    service: MatchingService = Depends(get_matching_service),
+) -> AccuracyFeedbackListResponse:
+    return await service.list_accuracy_feedback(
+        tenant_id=principal.tenant_id,
+        status=feedback_status,
+        limit=limit,
+    )
+
+
+@matching_v1_router.post(
+    "/accuracy/feedback/{feedback_id}/review",
+    operation_id="reviewAccuracyFeedback",
+    response_model=AccuracyFeedbackResponse,
+    dependencies=[Depends(rate_limit_tenant("findings_write"))],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
+    summary=(
+        "Confirm or reject a reported false positive; confirmed errors generate a "
+        "ready-to-merge accuracy corpus case"
+    ),
+)
+async def review_accuracy_feedback(
+    feedback_id: UUID,
+    payload: AccuracyFeedbackReviewRequest,
+    request: Request,
+    principal: Principal = Depends(
+        require_role(
+            Role.PLATFORM_ADMIN,
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            required_scopes=("findings:write",),
+        )
+    ),
+    session: AsyncSession = Depends(get_tenant_db_session),
+    settings: Settings = Depends(get_settings),
+    service: MatchingService = Depends(get_matching_service),
+) -> AccuracyFeedbackResponse:
+    client_ip = extract_client_ip(request, settings)
+    reviewed = await service.review_accuracy_feedback(
+        tenant_id=principal.tenant_id,
+        feedback_id=feedback_id,
+        request=payload,
+        actor_user_id=principal.user_id,
+        actor_email=principal.email,
+        ip_address=client_ip,
+    )
+    await session.commit()
+    return reviewed
+
+
+@matching_v1_router.get(
+    "/accuracy/scorecard",
+    operation_id="getAccuracyScorecard",
+    response_model=AccuracyScorecardResponse,
+    dependencies=[Depends(rate_limit_tenant("findings_read"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
+    summary="Return the latest vulnerability-matching accuracy lab scorecard report",
+)
+async def get_accuracy_scorecard(
+    _principal: Principal = Depends(
+        require_role(
+            Role.PLATFORM_ADMIN,
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            Role.EXECUTIVE,
+            required_scopes=("findings:read",),
+        )
+    ),
+    service: MatchingService = Depends(get_matching_service),
+) -> AccuracyScorecardResponse:
+    return service.get_accuracy_scorecard()

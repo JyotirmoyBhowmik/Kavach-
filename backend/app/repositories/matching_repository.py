@@ -18,6 +18,7 @@ from app.models.connector import FindingSource, FindingSourceState, TenantSource
 from app.models.iam import Tenant
 from app.models.knowledge_base import KbAdvisory, KbAffectedPackage
 from app.models.matching import (
+    FindingAccuracyFeedback,
     MatchJobStatus,
     MatchTriggerType,
     VexSuppression,
@@ -616,3 +617,59 @@ class MatchingRepository(TenantScopedRepository):
         self._session.add(source_row)
         await self._session.flush()
         return source_row
+
+    async def get_finding_with_vuln(
+        self,
+        *,
+        tenant_id: UUID,
+        finding_id: UUID,
+    ) -> tuple[Finding, Vulnerability] | None:
+        tid = self._require_tenant_id(tenant_id)
+        stmt = (
+            select(Finding, Vulnerability)
+            .join(
+                Vulnerability,
+                and_(
+                    Vulnerability.tenant_id == Finding.tenant_id,
+                    Vulnerability.id == Finding.vulnerability_id,
+                ),
+            )
+            .where(Finding.tenant_id == tid, Finding.id == finding_id)
+        )
+        row = (await self._session.execute(stmt)).first()
+        if row is None:
+            return None
+        return (row[0], row[1])
+
+    async def save_accuracy_feedback(
+        self, feedback: FindingAccuracyFeedback
+    ) -> FindingAccuracyFeedback:
+        self._session.add(feedback)
+        await self._session.flush()
+        return feedback
+
+    async def get_accuracy_feedback(
+        self,
+        *,
+        tenant_id: UUID,
+        feedback_id: UUID,
+    ) -> FindingAccuracyFeedback | None:
+        tid = self._require_tenant_id(tenant_id)
+        stmt = self._scoped_select(FindingAccuracyFeedback, tid).where(
+            FindingAccuracyFeedback.id == feedback_id
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def list_accuracy_feedback(
+        self,
+        *,
+        tenant_id: UUID,
+        status: str | None = None,
+        limit: int = 100,
+    ) -> list[FindingAccuracyFeedback]:
+        tid = self._require_tenant_id(tenant_id)
+        stmt = self._scoped_select(FindingAccuracyFeedback, tid)
+        if status:
+            stmt = stmt.where(FindingAccuracyFeedback.status == status)
+        stmt = stmt.order_by(FindingAccuracyFeedback.created_at.desc()).limit(limit)
+        return list((await self._session.execute(stmt)).scalars().all())

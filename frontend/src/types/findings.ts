@@ -143,6 +143,7 @@ export interface MatchAffectedPackageEvidence {
   introduced_version: string | null;
   fixed_version: string | null;
   last_affected_version: string | null;
+  comparison_result?: string | null;
   range_type: string;
   status_from_source: string;
   matched_on: string;
@@ -167,6 +168,7 @@ export interface MatchEvidence {
   installed_version?: string | null;
   fixed_version?: string | null;
   last_affected_version?: string | null;
+  comparison_result?: string | null;
   package_name?: string | null;
   source_package?: string | null;
   ecosystem?: string | null;
@@ -449,4 +451,89 @@ export interface DemoFindingWorkflowStateSeed {
   verification_completed_at?: string | null;
   verification_scan_job_id?: string | null;
   verification_evidence?: Record<string, unknown> | null;
+}
+
+export type AccuracyFeedbackStatus = 'pending_review' | 'confirmed_error' | 'rejected';
+
+export interface FalsePositiveReportPayload {
+  reason: string;
+  justification: VexJustification;
+  scope_asset_only: boolean;
+  expires_at?: string | null;
+}
+
+export interface AccuracyFeedbackItem {
+  id: string;
+  tenant_id: string;
+  finding_id: string;
+  asset_id: string | null;
+  vex_suppression_id: string | null;
+  cve_or_advisory_id: string;
+  package_name: string | null;
+  installed_version: string | null;
+  fixed_version: string | null;
+  distro: string | null;
+  ecosystem: string | null;
+  reason: string;
+  status: AccuracyFeedbackStatus;
+  reported_by_user_id: string | null;
+  reported_by_email: string | null;
+  reviewed_by_user_id: string | null;
+  reviewed_by_email: string | null;
+  review_note: string | null;
+  reviewed_at: string | null;
+  corpus_case: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AccuracyFeedbackListResponse {
+  items: AccuracyFeedbackItem[];
+  total: number;
+}
+
+export interface AccuracyMetricsBucket {
+  cases: number;
+  true_positives: number;
+  false_positives: number;
+  false_negatives: number;
+  true_negatives: number;
+  precision: number;
+  recall: number;
+  false_positive_rate: number;
+}
+
+export interface AccuracyMismatchItem {
+  case_id: string;
+  distro: string;
+  package_class: string;
+  kind: 'false_positive' | 'false_negative';
+  cve_id: string;
+  expected: string[];
+  predicted: string[];
+  source_url?: string | null;
+  accepted_reason?: string | null;
+}
+
+export interface AccuracyScorecard {
+  schema_version: number;
+  status: string;
+  generated_at: string | null;
+  corpus_date: string | null;
+  feed_versions: Record<string, string>;
+  thresholds: {
+    overall?: {
+      min_precision?: number;
+      min_recall?: number;
+      max_false_positive_rate?: number;
+    };
+    per_distro?: Record<string, { min_precision?: number; min_recall?: number }>;
+  };
+  overall: AccuracyMetricsBucket;
+  per_distro: Record<string, AccuracyMetricsBucket>;
+  per_package_class: Record<string, AccuracyMetricsBucket>;
+  mismatches: AccuracyMismatchItem[];
+  accepted_mismatches: AccuracyMismatchItem[];
+  gate_passed: boolean | null;
+  gate_failures: string[];
 }

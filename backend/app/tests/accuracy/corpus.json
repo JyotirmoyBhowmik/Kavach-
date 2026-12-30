@@ -1,0 +1,699 @@
+{
+  "schema_version": 1,
+  "corpus_date": "2026-12-30",
+  "description": "Ground-truth vulnerability-matching accuracy corpus using vendor advisory data across Debian 11/12, Ubuntu 20.04/22.04/24.04, Rocky/RHEL 8/9, Alpine 3.18+, and Windows builds.",
+  "feed_versions": {
+    "debian_tracker": "bookworm/bullseye-security (snapshot 2026-12-30)",
+    "ubuntu_usn": "USN/OVAL focal/jammy/noble (snapshot 2026-12-30)",
+    "redhat_csaf": "CSAF/OVAL el8/el9 (snapshot 2026-12-30)",
+    "alpine_secdb": "secdb v3.18/v3.19/v3.20 (snapshot 2026-12-30)",
+    "msrc_cvrf": "MSRC monthly cumulative (snapshot 2026-12-30)"
+  },
+  "cases": [
+    {
+      "id": "debian-11-openssl-backport-fixed",
+      "distro": "debian:11",
+      "package_class": "backported_fix",
+      "description": "Debian 11 libssl1.1 patched via deb11u backport for CVE-2023-0286; upstream OSV range must not trigger FP.",
+      "source_url": "https://security-tracker.debian.org/tracker/CVE-2023-0286",
+      "endpoint": {
+        "asset_id": "acc-deb11-01",
+        "hostname": "deb11-web-01",
+        "os_family": "linux",
+        "os_name": "Debian GNU/Linux",
+        "os_version": "11 (bullseye)",
+        "os_arch": "amd64",
+        "distro_slug": "debian:11"
+      },
+      "packages": [
+        {
+          "ecosystem": "deb",
+          "name": "libssl1.1",
+          "version": "1.1.1n-0+deb11u4",
+          "source": "openssl",
+          "arch": "amd64"
+        }
+      ],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "deb-dsa-5343-1",
+          "advisory_id": "DSA-5343-1",
+          "advisory_source": "debian",
+          "title": "openssl - security update (CVE-2023-0286)",
+          "severity": "high",
+          "cve_ids": ["CVE-2023-0286"],
+          "ecosystem": "deb",
+          "distro": "debian:11",
+          "package_name": "openssl",
+          "range_type": "DPKG",
+          "fixed_version": "1.1.1n-0+deb11u4",
+          "status": "affected"
+        },
+        {
+          "advisory_row_id": "osv-cve-2023-0286",
+          "advisory_id": "CVE-2023-0286",
+          "advisory_source": "osv",
+          "title": "OpenSSL X.400 address type confusion",
+          "severity": "high",
+          "cve_ids": ["CVE-2023-0286"],
+          "ecosystem": "deb",
+          "distro": "debian:11",
+          "package_name": "openssl",
+          "range_type": "ECOSYSTEM",
+          "fixed_version": "1.1.1t",
+          "status": "affected"
+        }
+      ],
+      "expected_cves": [],
+      "candidate_cves": ["CVE-2023-0286"]
+    },
+    {
+      "id": "debian-12-curl-source-binary-vulnerable",
+      "distro": "debian:12",
+      "package_class": "source_vs_binary",
+      "description": "Debian 12 libcurl4 binary mapped to curl source package is below DSA-5521-1 fixed version.",
+      "source_url": "https://security-tracker.debian.org/tracker/CVE-2023-38545",
+      "endpoint": {
+        "asset_id": "acc-deb12-01",
+        "hostname": "deb12-api-01",
+        "os_family": "linux",
+        "os_name": "Debian GNU/Linux",
+        "os_version": "12 (bookworm)",
+        "os_arch": "amd64",
+        "distro_slug": "debian:12"
+      },
+      "packages": [
+        {
+          "ecosystem": "deb",
+          "name": "libcurl4",
+          "version": "7.88.1-10+deb12u3",
+          "source": "curl",
+          "arch": "amd64"
+        }
+      ],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "deb-dsa-5521-1",
+          "advisory_id": "DSA-5521-1",
+          "advisory_source": "debian",
+          "title": "curl - SOCKS5 heap buffer overflow",
+          "severity": "critical",
+          "cve_ids": ["CVE-2023-38545"],
+          "ecosystem": "deb",
+          "distro": "debian:12",
+          "package_name": "curl",
+          "range_type": "DPKG",
+          "fixed_version": "7.88.1-10+deb12u4",
+          "status": "affected"
+        }
+      ],
+      "expected_cves": ["CVE-2023-38545"],
+      "candidate_cves": ["CVE-2023-38545"]
+    },
+    {
+      "id": "debian-12-curl-not-affected-blocks-upstream",
+      "distro": "debian:12",
+      "package_class": "not_affected",
+      "description": "Debian tracker marks package unaffected for CVE-2024-99990; upstream OSV record must be suppressed.",
+      "source_url": "https://security-tracker.debian.org/tracker/",
+      "endpoint": {
+        "asset_id": "acc-deb12-02",
+        "hostname": "deb12-worker-01",
+        "os_family": "linux",
+        "os_name": "Debian GNU/Linux",
+        "os_version": "12 (bookworm)",
+        "os_arch": "amd64",
+        "distro_slug": "debian:12"
+      },
+      "packages": [
+        {
+          "ecosystem": "deb",
+          "name": "libcurl4",
+          "version": "7.88.1-10+deb12u5",
+          "source": "curl",
+          "arch": "amd64"
+        }
+      ],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "deb-unaffected-curl",
+          "advisory_id": "CVE-2024-99990",
+          "advisory_source": "debian",
+          "title": "curl - not affected on Debian 12",
+          "severity": "medium",
+          "cve_ids": ["CVE-2024-99990"],
+          "ecosystem": "deb",
+          "distro": "debian:12",
+          "package_name": "curl",
+          "range_type": "DPKG",
+          "status": "unaffected"
+        },
+        {
+          "advisory_row_id": "osv-cve-2024-99990",
+          "advisory_id": "CVE-2024-99990",
+          "advisory_source": "osv",
+          "title": "Upstream curl issue not affecting Debian build",
+          "severity": "medium",
+          "cve_ids": ["CVE-2024-99990"],
+          "ecosystem": "deb",
+          "distro": "debian:12",
+          "package_name": "curl",
+          "range_type": "ECOSYSTEM",
+          "fixed_version": "8.6.0",
+          "status": "affected"
+        }
+      ],
+      "expected_cves": [],
+      "candidate_cves": ["CVE-2024-99990"]
+    },
+    {
+      "id": "ubuntu-2004-openssh-epoch-vulnerable",
+      "distro": "ubuntu:20.04",
+      "package_class": "epoch",
+      "description": "Ubuntu 20.04 openssh-server with epoch 1:8.2p1 below USN fixed version.",
+      "source_url": "https://ubuntu.com/security/notices/USN-6233-1",
+      "endpoint": {
+        "asset_id": "acc-ubu2004-01",
+        "hostname": "ubu20-bastion-01",
+        "os_family": "linux",
+        "os_name": "Ubuntu",
+        "os_version": "20.04",
+        "os_arch": "amd64",
+        "distro_slug": "ubuntu:20.04"
+      },
+      "packages": [
+        {
+          "ecosystem": "deb",
+          "name": "openssh-server",
+          "version": "1:8.2p1-4ubuntu0.7",
+          "source": "openssh",
+          "arch": "amd64"
+        }
+      ],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "ubu-usn-6233-1",
+          "advisory_id": "USN-6233-1",
+          "advisory_source": "ubuntu",
+          "title": "OpenSSH vulnerability (CVE-2023-38408)",
+          "severity": "critical",
+          "cve_ids": ["CVE-2023-38408"],
+          "ecosystem": "deb",
+          "distro": "ubuntu:20.04",
+          "package_name": "openssh",
+          "range_type": "DPKG",
+          "fixed_version": "1:8.2p1-4ubuntu0.8",
+          "status": "affected"
+        }
+      ],
+      "expected_cves": ["CVE-2023-38408"],
+      "candidate_cves": ["CVE-2023-38408"]
+    },
+    {
+      "id": "ubuntu-2204-openssl-backport-fixed",
+      "distro": "ubuntu:22.04",
+      "package_class": "backported_fix",
+      "description": "Ubuntu 22.04 openssl backported fix 3.0.2-0ubuntu1.10 must not match CVE-2023-0286.",
+      "source_url": "https://ubuntu.com/security/notices/USN-5844-1",
+      "endpoint": {
+        "asset_id": "acc-ubu2204-01",
+        "hostname": "ubu22-app-01",
+        "os_family": "linux",
+        "os_name": "Ubuntu",
+        "os_version": "22.04",
+        "os_arch": "amd64",
+        "distro_slug": "ubuntu:22.04"
+      },
+      "packages": [
+        {
+          "ecosystem": "deb",
+          "name": "libssl3",
+          "version": "3.0.2-0ubuntu1.10",
+          "source": "openssl",
+          "arch": "amd64"
+        }
+      ],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "ubu-usn-5844-1",
+          "advisory_id": "USN-5844-1",
+          "advisory_source": "ubuntu",
+          "title": "OpenSSL vulnerabilities (CVE-2023-0286)",
+          "severity": "high",
+          "cve_ids": ["CVE-2023-0286"],
+          "ecosystem": "deb",
+          "distro": "ubuntu:22.04",
+          "package_name": "openssl",
+          "range_type": "DPKG",
+          "fixed_version": "3.0.2-0ubuntu1.8",
+          "status": "affected"
+        }
+      ],
+      "expected_cves": [],
+      "candidate_cves": ["CVE-2023-0286"]
+    },
+    {
+      "id": "ubuntu-2404-openssh-regreSSHion-vulnerable",
+      "distro": "ubuntu:24.04",
+      "package_class": "epoch",
+      "description": "Ubuntu 24.04 openssh-server affected by regreSSHion (CVE-2024-6387).",
+      "source_url": "https://ubuntu.com/security/notices/USN-6859-1",
+      "endpoint": {
+        "asset_id": "acc-ubu2404-01",
+        "hostname": "ubu24-edge-01",
+        "os_family": "linux",
+        "os_name": "Ubuntu",
+        "os_version": "24.04",
+        "os_arch": "amd64",
+        "distro_slug": "ubuntu:24.04"
+      },
+      "packages": [
+        {
+          "ecosystem": "deb",
+          "name": "openssh-server",
+          "version": "1:9.6p1-3ubuntu13",
+          "source": "openssh",
+          "arch": "amd64"
+        }
+      ],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "ubu-usn-6859-1",
+          "advisory_id": "USN-6859-1",
+          "advisory_source": "ubuntu",
+          "title": "OpenSSH regreSSHion (CVE-2024-6387)",
+          "severity": "critical",
+          "cve_ids": ["CVE-2024-6387"],
+          "ecosystem": "deb",
+          "distro": "ubuntu:24.04",
+          "package_name": "openssh",
+          "range_type": "DPKG",
+          "fixed_version": "1:9.6p1-3ubuntu13.3",
+          "status": "affected"
+        }
+      ],
+      "expected_cves": ["CVE-2024-6387"],
+      "candidate_cves": ["CVE-2024-6387"]
+    },
+    {
+      "id": "rocky-8-openssl-epoch-backport-fixed",
+      "distro": "rocky:8",
+      "package_class": "epoch",
+      "description": "Rocky 8 openssl-libs with epoch 1:1.1.1k patched by el8_8 backport.",
+      "source_url": "https://errata.rockylinux.org/",
+      "endpoint": {
+        "asset_id": "acc-rocky8-01",
+        "hostname": "rocky8-db-01",
+        "os_family": "linux",
+        "os_name": "Rocky Linux",
+        "os_version": "8.9",
+        "os_arch": "x86_64",
+        "distro_slug": "rocky:8"
+      },
+      "packages": [
+        {
+          "ecosystem": "rpm",
+          "name": "openssl-libs",
+          "version": "1.1.1k",
+          "release": "9.el8_8",
+          "epoch": 1,
+          "source": "openssl",
+          "arch": "x86_64"
+        }
+      ],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "rlsa-2023-1636",
+          "advisory_id": "RLSA-2023:1636",
+          "advisory_source": "rocky",
+          "title": "openssl security update",
+          "severity": "high",
+          "cve_ids": ["CVE-2023-0286"],
+          "ecosystem": "rpm",
+          "distro": "rocky:8",
+          "package_name": "openssl-libs",
+          "range_type": "RPM",
+          "fixed_version": "1:1.1.1k-9.el8_8",
+          "status": "affected"
+        }
+      ],
+      "expected_cves": [],
+      "candidate_cves": ["CVE-2023-0286"]
+    },
+    {
+      "id": "rocky-9-kernel-running-vulnerable",
+      "distro": "rocky:9",
+      "package_class": "kernel",
+      "description": "Rocky 9 running kernel 5.14.0-362.18.1.el9_3 matches vulnerable RHSA/RLSA range.",
+      "source_url": "https://access.redhat.com/security/cve/CVE-2024-1086",
+      "endpoint": {
+        "asset_id": "acc-rocky9-01",
+        "hostname": "rocky9-node-01",
+        "os_family": "linux",
+        "os_name": "Rocky Linux",
+        "os_version": "9.3",
+        "os_arch": "x86_64",
+        "kernel_release": "5.14.0-362.18.1.el9_3.x86_64",
+        "distro_slug": "rocky:9"
+      },
+      "packages": [
+        {
+          "ecosystem": "rpm",
+          "name": "kernel",
+          "version": "5.14.0",
+          "release": "362.18.1.el9_3",
+          "source": "kernel",
+          "arch": "x86_64"
+        }
+      ],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "rlsa-2024-0936",
+          "advisory_id": "RLSA-2024:0936",
+          "advisory_source": "rocky",
+          "title": "kernel netfilter use-after-free (CVE-2024-1086)",
+          "severity": "high",
+          "cve_ids": ["CVE-2024-1086"],
+          "ecosystem": "rpm",
+          "distro": "rocky:9",
+          "package_name": "kernel",
+          "range_type": "RPM",
+          "fixed_version": "5.14.0-362.24.1.el9_3",
+          "status": "affected"
+        }
+      ],
+      "expected_cves": ["CVE-2024-1086"],
+      "candidate_cves": ["CVE-2024-1086"]
+    },
+    {
+      "id": "rhel-8-wont-fix-reported",
+      "distro": "rhel:8",
+      "package_class": "wont_fix",
+      "description": "RHEL 8 package marked wont_fix by Red Hat CSAF is still reported with wont_fix metadata.",
+      "source_url": "https://access.redhat.com/security/updates/classification/",
+      "endpoint": {
+        "asset_id": "acc-rhel8-01",
+        "hostname": "rhel8-legacy-01",
+        "os_family": "linux",
+        "os_name": "Red Hat Enterprise Linux",
+        "os_version": "8.9",
+        "os_arch": "x86_64",
+        "distro_slug": "rhel:8"
+      },
+      "packages": [
+        {
+          "ecosystem": "rpm",
+          "name": "vim-enhanced",
+          "version": "8.0.1763",
+          "release": "19.el8_6.4",
+          "epoch": 2,
+          "source": "vim",
+          "arch": "x86_64"
+        }
+      ],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "rh-wontfix-vim",
+          "advisory_id": "CVE-2023-48231",
+          "advisory_source": "redhat",
+          "title": "vim heap-buffer-overflow (wont_fix)",
+          "severity": "low",
+          "cve_ids": ["CVE-2023-48231"],
+          "ecosystem": "rpm",
+          "distro": "rhel:8",
+          "package_name": "vim",
+          "range_type": "RPM",
+          "status": "wont_fix"
+        }
+      ],
+      "expected_cves": ["CVE-2023-48231"],
+      "candidate_cves": ["CVE-2023-48231"]
+    },
+    {
+      "id": "rhel-9-not-affected-blocks-upstream",
+      "distro": "rhel:9",
+      "package_class": "not_affected",
+      "description": "Red Hat CSAF not-affected statement prevents upstream OSV FP on RHEL 9.",
+      "source_url": "https://access.redhat.com/security/cve/CVE-2023-5678",
+      "endpoint": {
+        "asset_id": "acc-rhel9-01",
+        "hostname": "rhel9-sec-01",
+        "os_family": "linux",
+        "os_name": "Red Hat Enterprise Linux",
+        "os_version": "9.3",
+        "os_arch": "x86_64",
+        "distro_slug": "rhel:9"
+      },
+      "packages": [
+        {
+          "ecosystem": "rpm",
+          "name": "openssl-libs",
+          "version": "3.0.7",
+          "release": "24.el9",
+          "epoch": 1,
+          "source": "openssl",
+          "arch": "x86_64"
+        }
+      ],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "rh-unaffected-openssl",
+          "advisory_id": "CVE-2023-5678",
+          "advisory_source": "redhat",
+          "title": "openssl - not affected on RHEL 9",
+          "severity": "medium",
+          "cve_ids": ["CVE-2023-5678"],
+          "ecosystem": "rpm",
+          "distro": "rhel:9",
+          "package_name": "openssl",
+          "range_type": "RPM",
+          "status": "unaffected"
+        },
+        {
+          "advisory_row_id": "osv-cve-2023-5678",
+          "advisory_id": "CVE-2023-5678",
+          "advisory_source": "osv",
+          "title": "Upstream openssl DH check",
+          "severity": "medium",
+          "cve_ids": ["CVE-2023-5678"],
+          "ecosystem": "rpm",
+          "distro": "rhel:9",
+          "package_name": "openssl",
+          "range_type": "ECOSYSTEM",
+          "fixed_version": "3.0.13",
+          "status": "affected"
+        }
+      ],
+      "expected_cves": [],
+      "candidate_cves": ["CVE-2023-5678"]
+    },
+    {
+      "id": "alpine-318-openssl-vulnerable",
+      "distro": "alpine:3.18",
+      "package_class": "backported_fix",
+      "description": "Alpine 3.18 libcrypto3 below secdb fixed release 3.1.4-r1.",
+      "source_url": "https://secdb.alpinelinux.org/v3.18/main.json",
+      "endpoint": {
+        "asset_id": "acc-alp318-01",
+        "hostname": "alp318-ctr-01",
+        "os_family": "linux",
+        "os_name": "Alpine Linux",
+        "os_version": "3.18.4",
+        "os_arch": "x86_64",
+        "distro_slug": "alpine:3.18"
+      },
+      "packages": [
+        {
+          "ecosystem": "apk",
+          "name": "libcrypto3",
+          "version": "3.1.3-r0",
+          "source": "openssl",
+          "arch": "x86_64"
+        }
+      ],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "alp-318-openssl-cve-2023-5363",
+          "advisory_id": "CVE-2023-5363",
+          "advisory_source": "alpine",
+          "title": "openssl key/IV length truncation",
+          "severity": "medium",
+          "cve_ids": ["CVE-2023-5363"],
+          "ecosystem": "apk",
+          "distro": "alpine:3.18",
+          "package_name": "openssl",
+          "range_type": "APK",
+          "fixed_version": "3.1.4-r1",
+          "status": "affected"
+        }
+      ],
+      "expected_cves": ["CVE-2023-5363"],
+      "candidate_cves": ["CVE-2023-5363"]
+    },
+    {
+      "id": "alpine-319-openssl-fixed",
+      "distro": "alpine:3.19",
+      "package_class": "source_vs_binary",
+      "description": "Alpine 3.19 libcrypto3 patched at 3.1.4-r5 must not match CVE-2024-0727.",
+      "source_url": "https://secdb.alpinelinux.org/v3.19/main.json",
+      "endpoint": {
+        "asset_id": "acc-alp319-01",
+        "hostname": "alp319-ctr-01",
+        "os_family": "linux",
+        "os_name": "Alpine Linux",
+        "os_version": "3.19.1",
+        "os_arch": "x86_64",
+        "distro_slug": "alpine:3.19"
+      },
+      "packages": [
+        {
+          "ecosystem": "apk",
+          "name": "libcrypto3",
+          "version": "3.1.4-r5",
+          "source": "openssl",
+          "arch": "x86_64"
+        }
+      ],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "alp-319-openssl-cve-2024-0727",
+          "advisory_id": "CVE-2024-0727",
+          "advisory_source": "alpine",
+          "title": "openssl PKCS12 NULL dereference",
+          "severity": "medium",
+          "cve_ids": ["CVE-2024-0727"],
+          "ecosystem": "apk",
+          "distro": "alpine:3.19",
+          "package_name": "openssl",
+          "range_type": "APK",
+          "fixed_version": "3.1.4-r5",
+          "status": "affected"
+        }
+      ],
+      "expected_cves": [],
+      "candidate_cves": ["CVE-2024-0727"]
+    },
+    {
+      "id": "alpine-320-kernel-dormant-note",
+      "distro": "alpine:3.20",
+      "package_class": "kernel",
+      "description": "Alpine 3.20 linux-lts kernel package matching vulnerable secdb range.",
+      "source_url": "https://secdb.alpinelinux.org/v3.20/main.json",
+      "endpoint": {
+        "asset_id": "acc-alp320-01",
+        "hostname": "alp320-host-01",
+        "os_family": "linux",
+        "os_name": "Alpine Linux",
+        "os_version": "3.20.0",
+        "os_arch": "x86_64",
+        "kernel_release": "6.6.32-0-lts",
+        "distro_slug": "alpine:3.20"
+      },
+      "packages": [
+        {
+          "ecosystem": "apk",
+          "name": "linux-lts",
+          "version": "6.6.32-r0",
+          "source": "linux-lts",
+          "arch": "x86_64"
+        }
+      ],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "alp-320-linux-cve-2024-26982",
+          "advisory_id": "CVE-2024-26982",
+          "advisory_source": "alpine",
+          "title": "linux-lts vulnerability (CVE-2024-26982)",
+          "severity": "high",
+          "cve_ids": ["CVE-2024-26982"],
+          "ecosystem": "apk",
+          "distro": "alpine:3.20",
+          "package_name": "linux-lts",
+          "range_type": "APK",
+          "fixed_version": "6.6.33-r0",
+          "status": "affected"
+        }
+      ],
+      "expected_cves": ["CVE-2024-26982"],
+      "candidate_cves": ["CVE-2024-26982"]
+    },
+    {
+      "id": "windows-11-23h2-missing-kb",
+      "distro": "windows:11_23h2",
+      "package_class": "windows_build",
+      "description": "Windows 11 23H2 build 22631.3155 missing cumulative KB5036893.",
+      "source_url": "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2024-21412",
+      "endpoint": {
+        "asset_id": "acc-win11-01",
+        "hostname": "win11-corp-01",
+        "os_family": "windows",
+        "os_name": "Microsoft Windows 11 Pro 23H2",
+        "os_version": "10.0.22631",
+        "os_arch": "x86_64",
+        "kernel_build_number": 22631,
+        "kernel_patch_level": 3155,
+        "distro_slug": "windows:11_23h2"
+      },
+      "packages": [],
+      "installed_kbs": ["KB5034765"],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "msrc-cve-2024-21412-w11",
+          "advisory_id": "CVE-2024-21412",
+          "advisory_source": "msrc",
+          "title": "Internet Shortcut Files Security Feature Bypass",
+          "severity": "high",
+          "cve_ids": ["CVE-2024-21412"],
+          "ecosystem": "windows_update",
+          "distro": "windows:11_23h2",
+          "package_name": "windows",
+          "range_type": "MSRC_KB",
+          "fixed_version": "10.0.22631.3296",
+          "kb_article_ids": ["KB5036893"],
+          "status": "affected"
+        }
+      ],
+      "expected_cves": ["CVE-2024-21412"],
+      "candidate_cves": ["CVE-2024-21412"]
+    },
+    {
+      "id": "windows-server-2022-patched-kb",
+      "distro": "windows:server_2022",
+      "package_class": "windows_build",
+      "description": "Windows Server 2022 with cumulative KB5036896 installed is not vulnerable.",
+      "source_url": "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2024-21412",
+      "endpoint": {
+        "asset_id": "acc-win2022-01",
+        "hostname": "win2022-dc-01",
+        "os_family": "windows",
+        "os_name": "Microsoft Windows Server 2022",
+        "os_version": "10.0.20348",
+        "os_arch": "x86_64",
+        "kernel_build_number": 20348,
+        "kernel_patch_level": 2402,
+        "distro_slug": "windows:server_2022"
+      },
+      "packages": [],
+      "installed_kbs": ["KB5036896"],
+      "advisory_ranges": [
+        {
+          "advisory_row_id": "msrc-cve-2024-21412-ws22",
+          "advisory_id": "CVE-2024-21412",
+          "advisory_source": "msrc",
+          "title": "Internet Shortcut Files Security Feature Bypass",
+          "severity": "high",
+          "cve_ids": ["CVE-2024-21412"],
+          "ecosystem": "windows_update",
+          "distro": "windows:server_2022",
+          "package_name": "windows",
+          "range_type": "MSRC_KB",
+          "fixed_version": "10.0.20348.2402",
+          "kb_article_ids": ["KB5036896"],
+          "status": "affected"
+        }
+      ],
+      "expected_cves": [],
+      "candidate_cves": ["CVE-2024-21412"]
+    }
+  ]
+}

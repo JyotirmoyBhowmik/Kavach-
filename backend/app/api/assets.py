@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_tenant_db_session
@@ -10,7 +12,8 @@ from app.core.errors import ErrorEnvelope, KavachError
 from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import rate_limit_tenant
 from app.core.security import Principal, Role, require_role
-from app.models.asset import AssetType, Environment
+from app.models.agent import Agent
+from app.models.asset import Asset, AssetType, Environment
 from app.repositories.agent_repository import AgentRepository
 from app.repositories.agent_snapshot_repository import AgentSnapshotRepository
 from app.repositories.asset_repository import AssetRepository
@@ -34,6 +37,7 @@ from app.schemas.asset import (
 from app.schemas.patch_plan import AssetPatchPlanResponse
 from app.services.agent_inventory_read_service import AgentInventoryReadService
 from app.services.asset_service import MAX_CSV_BYTES, AssetService
+from app.services.coverage_report import build_coverage_report
 from app.services.patch_plan_service import PatchPlanService
 
 assets_v1_router = APIRouter(prefix="/assets", tags=["assets"])
@@ -57,6 +61,53 @@ def get_asset_inventory_service(
         asset_repo=AssetRepository(session),
         audit_repo=AuditRepository(session),
     )
+
+
+@assets_v1_router.get(
+    "/coverage-report",
+    operation_id="getAssetsCoverageReport",
+    dependencies=[Depends(rate_limit_tenant("assets_read"))],
+    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
+    summary="Fleet asset coverage by collection method, freshness, and visibility matrix",
+)
+async def get_assets_coverage_report(
+    principal: Principal = Depends(
+        require_role(
+            Role.PLATFORM_ADMIN,
+            Role.TENANT_ADMIN,
+            Role.ANALYST,
+            Role.REMEDIATOR,
+            Role.AUDITOR,
+            Role.EXECUTIVE,
+        )
+    ),
+    session: AsyncSession = Depends(get_tenant_db_session),
+) -> dict[str, Any]:
+    assets = (
+        await session.execute(
+            select(Asset).where(
+                Asset.tenant_id == principal.tenant_id,
+                Asset.deleted_at.is_(None),
+            )
+        )
+    ).scalars().all()
+    agent_asset_ids = set(
+        (
+            await session.execute(
+                select(Agent.asset_id).where(Agent.tenant_id == principal.tenant_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    items = [
+        {
+            "collection_method": "agent" if a.id in agent_asset_ids else "imported",
+            "last_inventory_at": a.last_inventory_at,
+        }
+        for a in assets
+    ]
+    return build_coverage_report(items)
 
 
 @assets_v1_router.get(

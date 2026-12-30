@@ -168,6 +168,18 @@ class Vulnerability(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     cwe: Mapped[str | None] = mapped_column(String(64), nullable=True)
     epss_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     epss_percentile: Mapped[float | None] = mapped_column(Float, nullable=True)
+    epss_trend_30d: Mapped[float | None] = mapped_column(Float, nullable=True)
+    epss_retrieved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    public_exploit_indicators: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    adjusted_cvss_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    adjusted_cvss_vector: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    adjusted_cvss_provenance: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB, nullable=True
+    )
     is_kev: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     kev_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     kev_date_added: Mapped[date | None] = mapped_column(Date, nullable=True)

@@ -442,6 +442,8 @@ def iter_assessment_csv_chunks(
             "status",
             "risk_score",
             "cvss_score",
+            "adjusted_cvss_score",
+            "adjusted_cvss_vector",
             "cvss_vector",
             "cvss_source",
             "epss_score",
@@ -473,6 +475,12 @@ def iter_assessment_csv_chunks(
                 item.get("status"),
                 item.get("risk_score"),
                 item.get("cvss_score") if item.get("cvss_score") is not None else "",
+                (
+                    item.get("adjusted_cvss_score")
+                    if item.get("adjusted_cvss_score") is not None
+                    else ""
+                ),
+                item.get("adjusted_cvss_vector") or "",
                 item.get("cvss_vector") or "",
                 item.get("cvss_source") or "",
                 item.get("epss_score") if item.get("epss_score") is not None else "",

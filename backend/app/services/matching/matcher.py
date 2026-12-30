@@ -396,6 +396,30 @@ def _all_cve_keys(rng: AffectedRangeInput) -> tuple[str, ...]:
     return tuple(keys)
 
 
+def _format_comparison_result(
+    *,
+    installed_version: str,
+    fixed_version: str | None,
+    last_affected_version: str | None,
+    status_from_source: str,
+    range_type: str,
+    missing_kbs: tuple[str, ...],
+) -> str:
+    """Build a human-readable version comparison verdict for finding evidence."""
+    if missing_kbs:
+        return (
+            f"{installed_version} missing required KB(s) {', '.join(missing_kbs)} "
+            f"[{range_type}]"
+        )
+    if fixed_version:
+        return f"{installed_version} < {fixed_version} (vulnerable, {range_type})"
+    if last_affected_version:
+        return f"{installed_version} <= {last_affected_version} (vulnerable, {range_type})"
+    if status_from_source == "wont_fix":
+        return f"{installed_version} affected (no vendor fix planned, wont_fix)"
+    return f"{installed_version} matches affected range ({status_from_source}, {range_type})"
+
+
 def is_kernel_package(pkg: InstalledPackageInput) -> bool:
     """Return True if an installed Linux package represents a kernel binary/image package."""
     name = (pkg.name or "").strip().lower()
@@ -779,6 +803,14 @@ def _format_decision(
                 "source_package": h.pkg.source if h.pkg else None,
                 "installed_version": pkg_ver,
                 "fixed_version": h.rng.fixed_version,
+                "comparison_result": _format_comparison_result(
+                    installed_version=pkg_ver,
+                    fixed_version=h.rng.fixed_version,
+                    last_affected_version=h.rng.last_affected_version,
+                    status_from_source=h.rng.status,
+                    range_type=h.rng.range_type,
+                    missing_kbs=h.missing_kbs,
+                ),
                 "advisory_id": h.rng.advisory_id,
                 "data_source": h.rng.advisory_source,
                 "range_type": h.rng.range_type,
@@ -815,6 +847,14 @@ def _format_decision(
         "installed_version": primary.installed_version,
         "fixed_version": rng.fixed_version,
         "last_affected_version": rng.last_affected_version,
+        "comparison_result": _format_comparison_result(
+            installed_version=primary.installed_version,
+            fixed_version=rng.fixed_version,
+            last_affected_version=rng.last_affected_version,
+            status_from_source=rng.status,
+            range_type=rng.range_type,
+            missing_kbs=primary.missing_kbs,
+        ),
         "package_name": primary.pkg.name if primary.pkg else rng.package_name,
         "source_package": primary.pkg.source if primary.pkg else None,
         "ecosystem": primary.pkg.ecosystem if primary.pkg else rng.ecosystem,

@@ -104,6 +104,10 @@ class Asset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     environment: Mapped[str] = mapped_column(String(16), nullable=False)
     criticality: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=3)
     internet_exposed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    edr_active: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    firewall_active: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    host_role_tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    cvss_context: Mapped[dict[str, str] | None] = mapped_column(JSONB, nullable=True)
     tags: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     merged_into_asset_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), nullable=True

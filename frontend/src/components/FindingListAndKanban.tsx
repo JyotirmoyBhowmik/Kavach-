@@ -1,3 +1,4 @@
+import { confidenceBadgeClasses } from '../lib/accuracyDomain';
 import { formatInventoryFreshness, freshnessTextClass } from '../lib/agentOperations';
 import {
   allowedTransitionsForRole,
@@ -221,6 +222,17 @@ export function FindingListView({
                           <>
                             {' · '}
                             <span className="font-semibold text-red-700">KEV</span>
+                          </>
+                        )}
+                        {item.match_confidence && (
+                          <>
+                            {' · '}
+                            <span
+                              className={`rounded-xs border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${confidenceBadgeClasses(item.match_confidence)}`}
+                              title={`Match confidence: ${item.match_confidence}`}
+                            >
+                              {item.match_confidence} conf
+                            </span>
                           </>
                         )}
                         {item.fix_status === 'wont_fix' && (

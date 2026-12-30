@@ -60057,6 +60057,327 @@
         ]
       }
     },
+    "/api/v1/accuracy/feedback": {
+      "get": {
+        "operationId": "listAccuracyFeedback",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": ["pending_review", "confirmed_error", "rejected"],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 250,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "summary": "List tenant-scoped false-positive feedback items in the admin review queue",
+        "tags": ["findings"]
+      }
+    },
+    "/api/v1/accuracy/feedback/{feedback_id}/review": {
+      "post": {
+        "operationId": "reviewAccuracyFeedback",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "feedback_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Feedback Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm or reject a reported false positive; confirmed errors generate a ready-to-merge accuracy corpus case",
+        "tags": ["findings"]
+      }
+    },
+    "/api/v1/accuracy/scorecard": {
+      "get": {
+        "operationId": "getAccuracyScorecard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Return the latest vulnerability-matching accuracy lab scorecard report",
+        "tags": ["findings"]
+      }
+    },
+    "/api/v1/findings/{finding_id}/false-positive": {
+      "post": {
+        "operationId": "reportFindingFalsePositive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Finding Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark a finding as a false positive, record a tenant-scoped VEX statement, and queue it for accuracy review",
+        "tags": ["findings"]
+      }
+    },
+    "/api/v1/onboarding/demo-tenant": {
+      "post": {
+        "operationId": "createDemoTenant",
+        "responses": {
+          "201": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "Create an isolated, clearly labelled synthetic demo tenant for sales calls",
+        "tags": ["onboarding"]
+      }
+    },
+    "/api/v1/onboarding/demo-tenant/{tenant_id}": {
+      "delete": {
+        "operationId": "deleteDemoTenant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": { "format": "uuid", "type": "string" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "No Content" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" },
+          "404": { "description": "Not Found" },
+          "409": { "description": "Conflict" }
+        },
+        "summary": "Delete a synthetic demo tenant (refuses to delete real customer tenants)",
+        "tags": ["onboarding"]
+      }
+    },
+    "/api/v1/onboarding/status": {
+      "get": {
+        "operationId": "getOnboardingStatus",
+        "responses": {
+          "200": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "Return live onboarding wizard steps, KB readiness gate, and agent install commands",
+        "tags": ["onboarding"]
+      }
+    },
+    "/api/v1/platform/onboarding-metrics": {
+      "get": {
+        "operationId": "getPlatformOnboardingMetrics",
+        "responses": {
+          "200": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "Privacy-respecting per-tenant time-to-first-agent/finding/closed-finding metrics",
+        "tags": ["onboarding"]
+      }
+    },
+    "/api/v1/sbom/export": {
+      "post": {
+        "operationId": "exportSbomDocument",
+        "responses": {
+          "200": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "Export normalized package dicts as CycloneDX 1.5 or SPDX 2.3 JSON SBOM",
+        "tags": ["sbom-vex"]
+      }
+    },
+    "/api/v1/sbom/import": {
+      "post": {
+        "operationId": "importSbomDocument",
+        "responses": {
+          "200": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "Parse and normalize a CycloneDX 1.5/1.6 or SPDX 2.3 JSON SBOM",
+        "tags": ["sbom-vex"]
+      }
+    },
+    "/api/v1/vex/export": {
+      "get": {
+        "operationId": "exportVexDocument",
+        "responses": {
+          "200": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "Export active tenant VEX statements as OpenVEX v0.2 or CSAF 2.0 JSON",
+        "tags": ["sbom-vex"]
+      }
+    },
+    "/api/v1/vex/import": {
+      "post": {
+        "operationId": "importVexDocument",
+        "responses": {
+          "200": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "Import OpenVEX v0.2 or CSAF 2.0 VEX statements into the active tenant",
+        "tags": ["sbom-vex"]
+      }
+    },
+    "/api/v1/assets/coverage-report": {
+      "get": {
+        "operationId": "getAssetsCoverageReport",
+        "responses": {
+          "200": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "Fleet asset coverage by collection method, freshness, and visibility matrix",
+        "tags": ["assets"]
+      }
+    },
+    "/api/v1/compliance/catalog": {
+      "get": {
+        "operationId": "getComplianceCatalog",
+        "responses": {
+          "200": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "List openly licensed configuration checks and framework mappings",
+        "tags": ["compliance"]
+      }
+    },
+    "/api/v1/compliance/dashboard": {
+      "get": {
+        "operationId": "getComplianceDashboard",
+        "responses": {
+          "200": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "Per-framework compliance pass rates, drift alerts, and check results",
+        "tags": ["compliance"]
+      }
+    },
+    "/api/v1/compliance/export": {
+      "get": {
+        "operationId": "exportComplianceEvidence",
+        "responses": {
+          "200": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "Export auditor-ready compliance evidence as CSV or JSON",
+        "tags": ["compliance"]
+      }
+    },
     "/api/v1/vex-suppressions": {
       "get": {
         "operationId": "listVexSuppressions",

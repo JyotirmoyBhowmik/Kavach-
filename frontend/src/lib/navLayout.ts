@@ -13,12 +13,12 @@ export const NAV_GROUP_DEFINITIONS: readonly NavGroupDefinition[] = [
   {
     id: 'command',
     label: 'Command & Overview',
-    defaultRouteIds: ['platform-console', 'executive', 'analyst-dashboard', 'overview'],
+    defaultRouteIds: ['platform-console', 'onboarding', 'executive', 'analyst-dashboard', 'overview'],
   },
   {
     id: 'exposure',
     label: 'Vulnerability & Exposure',
-    defaultRouteIds: ['assets', 'scans', 'findings', 'vulnerabilities', 'assessments'],
+    defaultRouteIds: ['assets', 'scans', 'findings', 'fix-first', 'vulnerabilities', 'assessments', 'accuracy'],
   },
   {
     id: 'collection',
@@ -30,6 +30,7 @@ export const NAV_GROUP_DEFINITIONS: readonly NavGroupDefinition[] = [
     label: 'Identity & Governance',
     defaultRouteIds: [
       'users-teams',
+      'compliance',
       'access-control',
       'audit-logs',
       'mfa-security',

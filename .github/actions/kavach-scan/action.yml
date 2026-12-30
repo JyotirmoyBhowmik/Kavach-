@@ -1,0 +1,42 @@
+name: Kavach Vulnerability Scan
+description: Scan a repository or container image, enforce severity policy, and upload to Kavach.
+
+inputs:
+  target:
+    description: Filesystem path or container image reference to scan.
+    required: true
+  mode:
+    description: Scan mode (fs or image).
+    required: false
+    default: fs
+  fail-on:
+    description: Fail build when findings meet or exceed severity (none/low/medium/high/critical).
+    required: false
+    default: high
+  kavach-api-url:
+    description: Base URL of your Kavach API (optional).
+    required: false
+    default: ''
+  kavach-api-key:
+    description: Scoped Kavach API key (optional, pass via GitHub Secrets).
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python 3.12
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Run Trivy scan & Kavach policy gate
+      shell: bash
+      env:
+        KAVACH_API_URL: ${{ inputs.kavach-api-url }}
+        KAVACH_API_KEY: ${{ inputs.kavach-api-key }}
+      run: |
+        python "${{ github.action_path }}/../../../cli/kavach_scan.py" \
+          --target "${{ inputs.target }}" \
+          --mode "${{ inputs.mode }}" \
+          --fail-on "${{ inputs.fail-on }}"

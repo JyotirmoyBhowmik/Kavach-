@@ -2541,6 +2541,74 @@ export interface paths {
     patch: operations['updateUserStatus'];
     trace?: never;
   };
+  '/api/v1/accuracy/feedback': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List tenant-scoped false-positive feedback items in the admin review queue */
+    get: operations['listAccuracyFeedback'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/accuracy/feedback/{feedback_id}/review': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm or reject a reported false positive */
+    post: operations['reviewAccuracyFeedback'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/accuracy/scorecard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Return the latest vulnerability-matching accuracy lab scorecard report */
+    get: operations['getAccuracyScorecard'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/findings/{finding_id}/false-positive': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Mark a finding as a false positive and queue it for accuracy review */
+    post: operations['reportFindingFalsePositive'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/vex-suppressions': {
     parameters: {
       query?: never;
@@ -16475,6 +16543,123 @@ export interface operations {
           'application/problem+json': components['schemas']['ProblemDetails'];
         };
       };
+    };
+  };
+  listAccuracyFeedback: {
+    parameters: {
+      query?: {
+        status?: 'pending_review' | 'confirmed_error' | 'rejected' | null;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': Record<string, unknown>;
+        };
+      };
+      401: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+      403: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+    };
+  };
+  reviewAccuracyFeedback: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        feedback_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          decision: 'confirmed_error' | 'rejected';
+          review_note?: string | null;
+        };
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': Record<string, unknown>;
+        };
+      };
+      401: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+      403: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+      404: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+      422: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+    };
+  };
+  getAccuracyScorecard: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': Record<string, unknown>;
+        };
+      };
+      401: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+      403: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+    };
+  };
+  reportFindingFalsePositive: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        finding_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          reason: string;
+          justification:
+            | 'component_not_present'
+            | 'vulnerable_code_not_present'
+            | 'vulnerable_code_not_in_execute_path'
+            | 'vulnerable_code_cannot_be_controlled_by_adversary'
+            | 'inline_mitigations_already_exist'
+            | 'wont_fix';
+          scope_asset_only: boolean;
+          expires_at?: string | null;
+        };
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': Record<string, unknown>;
+        };
+      };
+      401: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+      403: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+      404: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+      422: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
     };
   };
   listVexSuppressions: {

@@ -7,6 +7,7 @@ import {
   ClipboardList,
   FileCheck2,
   FileClock,
+  Flame,
   HardDrive,
   KeyRound,
   Laptop,
@@ -16,16 +17,19 @@ import {
   Menu,
   Plug,
   Radar,
+  Rocket,
   ScanSearch,
   Server,
   ShieldAlert,
   ShieldCheck,
+  Target,
   Users,
   Webhook,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import { AccessControlSection } from './components/AccessControlSection';
+import { AccuracyScorecardSection } from './components/AccuracyScorecardSection';
 import { AgentlessSection } from './components/AgentlessSection';
 import { AgentsSection } from './components/AgentsSection';
 import { ActingTenantBanner } from './components/ActingTenantBanner';
@@ -35,13 +39,16 @@ import { AssessmentsSection } from './components/AssessmentsSection';
 import { AssetsSection } from './components/AssetsSection';
 import { AuditLogsSection } from './components/AuditLogsSection';
 import { CollectorsSection } from './components/CollectorsSection';
+import { ComplianceSection } from './components/ComplianceSection';
 import { ConnectorsSection } from './components/ConnectorsSection';
 import { ExecutiveDashboardSection } from './components/ExecutiveDashboardSection';
 import { FindingsSection } from './components/FindingsSection';
+import { FixFirstSection } from './components/FixFirstSection';
 import { IntegrationsSection } from './components/IntegrationsSection';
 import { LoginPage } from './components/LoginPage';
 import { MfaSetupSection } from './components/MfaSetupSection';
 import { MfaVerifyStep } from './components/MfaVerifyStep';
+import { OnboardingWizardSection } from './components/OnboardingWizardSection';
 import { OverviewSection } from './components/OverviewSection';
 import { PlatformConsoleSection } from './components/PlatformConsoleSection';
 import { ProtectedRoute } from './components/ProtectedRoute';
@@ -73,11 +80,15 @@ const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
   executive: BarChart3,
   'analyst-dashboard': LineChart,
   overview: Activity,
+  onboarding: Rocket,
   assets: Server,
   scans: ScanSearch,
   findings: ClipboardList,
   vulnerabilities: ShieldAlert,
   assessments: FileCheck2,
+  'fix-first': Flame,
+  accuracy: Target,
+  compliance: ShieldCheck,
   connectors: Plug,
   collectors: HardDrive,
   agentless: Radar,
@@ -363,6 +374,7 @@ export default function App() {
                   />
                 )}
                 {resolvedSection === 'executive' && <ExecutiveDashboardSection />}
+                {resolvedSection === 'onboarding' && <OnboardingWizardSection />}
                 {resolvedSection === 'analyst-dashboard' && <AnalystDashboardSection />}
                 {resolvedSection === 'overview' && (
                   <OverviewSection
@@ -381,6 +393,9 @@ export default function App() {
                 {resolvedSection === 'findings' && <FindingsSection />}
                 {resolvedSection === 'vulnerabilities' && <VulnerabilitiesSection />}
                 {resolvedSection === 'assessments' && <AssessmentsSection />}
+                {resolvedSection === 'fix-first' && <FixFirstSection />}
+                {resolvedSection === 'accuracy' && <AccuracyScorecardSection />}
+                {resolvedSection === 'compliance' && <ComplianceSection />}
                 {resolvedSection === 'connectors' && <ConnectorsSection />}
                 {resolvedSection === 'collectors' && <CollectorsSection />}
                 {resolvedSection === 'agentless' && <AgentlessSection />}

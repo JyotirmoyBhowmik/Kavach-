@@ -8,7 +8,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.models.matching import MatchJobStatus, MatchTriggerType, VexJustification, VexState
+from app.models.matching import (
+    AccuracyFeedbackStatus,
+    MatchJobStatus,
+    MatchTriggerType,
+    VexJustification,
+    VexState,
+)
 
 
 class MatchRunRequest(BaseModel):
@@ -103,3 +109,88 @@ class VexSuppressionResponse(BaseModel):
 class VexSuppressionListResponse(BaseModel):
     items: list[VexSuppressionResponse]
     total: int
+
+
+class FalsePositiveReportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=5, max_length=4000)
+    justification: VexJustification = VexJustification.VULNERABLE_CODE_NOT_PRESENT
+    scope_asset_only: bool = True
+    expires_at: datetime | None = None
+
+    @field_validator("reason")
+    @classmethod
+    def _strip_reason(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 5:
+            raise ValueError("Reason must be at least 5 characters.")
+        return cleaned
+
+
+class AccuracyFeedbackReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: AccuracyFeedbackStatus
+    review_note: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("decision")
+    @classmethod
+    def _validate_decision(cls, value: AccuracyFeedbackStatus) -> AccuracyFeedbackStatus:
+        if value == AccuracyFeedbackStatus.PENDING_REVIEW:
+            raise ValueError("Review decision must be confirmed_error or rejected.")
+        return value
+
+    @field_validator("review_note")
+    @classmethod
+    def _strip_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class AccuracyFeedbackResponse(BaseModel):
+    id: UUID
+    tenant_id: UUID
+    finding_id: UUID
+    asset_id: UUID | None = None
+    vex_suppression_id: UUID | None = None
+    cve_or_advisory_id: str
+    package_name: str | None = None
+    installed_version: str | None = None
+    fixed_version: str | None = None
+    distro: str | None = None
+    ecosystem: str | None = None
+    reason: str
+    status: AccuracyFeedbackStatus
+    reported_by_user_id: UUID | None = None
+    reported_by_email: str | None = None
+    reviewed_by_user_id: UUID | None = None
+    reviewed_by_email: str | None = None
+    review_note: str | None = None
+    reviewed_at: datetime | None = None
+    corpus_case: dict[str, Any] | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AccuracyFeedbackListResponse(BaseModel):
+    items: list[AccuracyFeedbackResponse]
+    total: int
+
+
+class AccuracyScorecardResponse(BaseModel):
+    schema_version: int = 1
+    status: str
+    generated_at: str | None = None
+    corpus_date: str | None = None
+    feed_versions: dict[str, str] = Field(default_factory=dict)
+    thresholds: dict[str, Any] = Field(default_factory=dict)
+    overall: dict[str, Any] = Field(default_factory=dict)
+    per_distro: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    per_package_class: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    mismatches: list[dict[str, Any]] = Field(default_factory=list)
+    accepted_mismatches: list[dict[str, Any]] = Field(default_factory=list)
+    gate_passed: bool | None = None
+    gate_failures: list[str] = Field(default_factory=list)

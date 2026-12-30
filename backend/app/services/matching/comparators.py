@@ -627,14 +627,18 @@ def _select_comparator(range_type: str, ecosystem: str) -> str:
         return "windows"
     if eco in ("pypi", "pip", "python"):
         return "pep440"
+    if eco in ("maven", "java"):
+        return "maven"
     if rt == "SEMVER" or eco in (
         "npm",
         "go",
         "golang",
         "cargo",
         "crates.io",
-        "maven",
         "nuget",
+        "dotnet",
+        "composer",
+        "packagist",
         "gem",
         "rubygems",
         "windows_msi",
@@ -642,6 +646,51 @@ def _select_comparator(range_type: str, ecosystem: str) -> str:
     ):
         return "semver"
     return "semver"
+
+
+_MAVEN_QUAL_ORDER: dict[str, int] = {
+    "alpha": 1,
+    "a": 1,
+    "beta": 2,
+    "b": 2,
+    "milestone": 3,
+    "m": 3,
+    "rc": 4,
+    "cr": 4,
+    "snapshot": 5,
+    "": 6,
+    "ga": 6,
+    "final": 6,
+    "release": 6,
+    "sp": 7,
+}
+
+
+def compare_maven(v1: str, v2: str) -> int:
+    """Compare Maven artifact versions honoring alpha/beta/rc/snapshot < GA < sp ordering."""
+    def _parts(raw: str) -> tuple[list[int], int, int]:
+        s = (raw or "").strip().lower()
+        nums_str, sep, qual = s.partition("-")
+        nums = [int(t) for t in re.findall(r"\d+", nums_str)]
+        if not sep:
+            return nums, _MAVEN_QUAL_ORDER[""], 0
+        m = re.match(r"([a-z]+)[._-]?(\d*)", qual)
+        if m:
+            q_rank = _MAVEN_QUAL_ORDER.get(m.group(1), 6)
+            q_num = int(m.group(2)) if m.group(2) else 0
+            return nums, q_rank, q_num
+        return nums, 6, 0
+
+    n1, q1, qn1 = _parts(v1)
+    n2, q2, qn2 = _parts(v2)
+    max_len = max(len(n1), len(n2))
+    n1.extend([0] * (max_len - len(n1)))
+    n2.extend([0] * (max_len - len(n2)))
+    if n1 != n2:
+        return (n1 > n2) - (n1 < n2)
+    if q1 != q2:
+        return (q1 > q2) - (q1 < q2)
+    return (qn1 > qn2) - (qn1 < qn2)
 
 
 def compare_ecosystem_version(
@@ -660,6 +709,8 @@ def compare_ecosystem_version(
         return compare_apk(v1, v2)
     if kind == "pep440":
         return compare_pep440(v1, v2)
+    if kind == "maven":
+        return compare_maven(v1, v2)
     if kind == "windows":
         return compare_windows_build(v1, v2)
     return compare_semver(v1, v2)

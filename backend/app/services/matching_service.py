@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -14,6 +16,8 @@ from app.core.errors import NotFoundError
 from app.core.logging import request_id_ctx
 from app.models.connector import FindingSource, FindingSourceState
 from app.models.matching import (
+    AccuracyFeedbackStatus,
+    FindingAccuracyFeedback,
     MatchJobStatus,
     MatchTriggerType,
     VexState,
@@ -25,6 +29,11 @@ from app.models.scan import Finding, FindingStatus, TenantRiskScoringConfig
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.matching_repository import MatchingRepository
 from app.schemas.matching import (
+    AccuracyFeedbackListResponse,
+    AccuracyFeedbackResponse,
+    AccuracyFeedbackReviewRequest,
+    AccuracyScorecardResponse,
+    FalsePositiveReportRequest,
     MatchJobStatusResponse,
     MatchRunRequest,
     MatchRunSummaryResponse,
@@ -309,6 +318,15 @@ class MatchingService:
                 "has_more_work": has_more,
             }
             await self._repo.save_match_job(job)
+            if created_total > 0:
+                from app.services.onboarding_service import record_onboarding_milestone
+
+                await record_onboarding_milestone(
+                    session=self._repo._session,
+                    tenant_id=tenant_id,
+                    milestone="first_finding_at",
+                    at=ts,
+                )
 
             await self._audit.create_event(
                 tenant_id=tenant_id,
@@ -1177,3 +1195,219 @@ class MatchingService:
             details={"cve_or_advisory_id": saved.cve_or_advisory_id},
         )
         return _vex_to_response(saved)
+
+    async def report_false_positive(
+        self,
+        *,
+        tenant_id: UUID,
+        finding_id: UUID,
+        request: FalsePositiveReportRequest,
+        actor_user_id: UUID,
+        actor_email: str,
+        ip_address: str | None = None,
+    ) -> AccuracyFeedbackResponse:
+        pair = await self._repo.get_finding_with_vuln(tenant_id=tenant_id, finding_id=finding_id)
+        if pair is None:
+            raise NotFoundError("Finding was not found in the active tenant.")
+        finding, vuln = pair
+        evidence = finding.match_evidence if isinstance(finding.match_evidence, dict) else {}
+        cve_or_adv = str(
+            evidence.get("cve_id")
+            or vuln.cve_id
+            or evidence.get("advisory_id")
+            or vuln.external_id
+        ).strip().upper()[:96]
+        pkg_name = str(evidence.get("package_name") or "").strip().lower()[:255] or None
+        installed_ver = str(evidence.get("installed_version") or "").strip()[:128] or None
+        fixed_ver = str(evidence.get("fixed_version") or "").strip()[:128] or None
+        distro = str(evidence.get("distro") or "").strip()[:96] or None
+        ecosystem = str(evidence.get("ecosystem") or "").strip().lower()[:64] or None
+
+        vex_row = VexSuppression(
+            tenant_id=tenant_id,
+            cve_or_advisory_id=cve_or_adv,
+            state=VexState.NOT_AFFECTED.value,
+            justification=request.justification.value,
+            impact_statement=request.reason,
+            asset_id=finding.asset_id if request.scope_asset_only else None,
+            package_name=pkg_name,
+            ecosystem=ecosystem,
+            active=True,
+            expires_at=request.expires_at,
+            created_by_user_id=actor_user_id,
+            created_by_email=actor_email,
+        )
+        saved_vex = await self._repo.save_vex_suppression(vex_row)
+
+        feedback_row = FindingAccuracyFeedback(
+            tenant_id=tenant_id,
+            finding_id=finding.id,
+            asset_id=finding.asset_id,
+            vex_suppression_id=saved_vex.id,
+            cve_or_advisory_id=cve_or_adv,
+            package_name=pkg_name,
+            installed_version=installed_ver,
+            fixed_version=fixed_ver,
+            distro=distro,
+            ecosystem=ecosystem,
+            reason=request.reason,
+            status=AccuracyFeedbackStatus.PENDING_REVIEW.value,
+            reported_by_user_id=actor_user_id,
+            reported_by_email=actor_email,
+        )
+        saved_fb = await self._repo.save_accuracy_feedback(feedback_row)
+        await self._repo.enqueue_tenant_rematch(
+            tenant_id=tenant_id,
+            trigger_type=MatchTriggerType.VEX_CHANGE.value,
+            asset_id=finding.asset_id if request.scope_asset_only else None,
+        )
+        await self._audit.create_event(
+            tenant_id=tenant_id,
+            actor_user_id=actor_user_id,
+            actor_email=actor_email,
+            action="accuracy.false_positive_reported",
+            target_type="finding_accuracy_feedback",
+            target_id=str(saved_fb.id),
+            outcome="success",
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            details={
+                "finding_id": str(finding.id),
+                "cve_or_advisory_id": cve_or_adv,
+                "vex_suppression_id": str(saved_vex.id),
+                "justification": request.justification.value,
+                "scope_asset_only": request.scope_asset_only,
+            },
+        )
+        return _feedback_to_response(saved_fb)
+
+    async def list_accuracy_feedback(
+        self,
+        *,
+        tenant_id: UUID,
+        status: AccuracyFeedbackStatus | None = None,
+        limit: int = 100,
+    ) -> AccuracyFeedbackListResponse:
+        rows = await self._repo.list_accuracy_feedback(
+            tenant_id=tenant_id,
+            status=status.value if status is not None else None,
+            limit=limit,
+        )
+        return AccuracyFeedbackListResponse(
+            items=[_feedback_to_response(r) for r in rows],
+            total=len(rows),
+        )
+
+    async def review_accuracy_feedback(
+        self,
+        *,
+        tenant_id: UUID,
+        feedback_id: UUID,
+        request: AccuracyFeedbackReviewRequest,
+        actor_user_id: UUID,
+        actor_email: str,
+        ip_address: str | None = None,
+    ) -> AccuracyFeedbackResponse:
+        row = await self._repo.get_accuracy_feedback(
+            tenant_id=tenant_id,
+            feedback_id=feedback_id,
+        )
+        if row is None:
+            raise NotFoundError("Accuracy feedback item was not found in the active tenant.")
+        now = datetime.now(UTC)
+        row.status = request.decision.value
+        row.review_note = request.review_note
+        row.reviewed_by_user_id = actor_user_id
+        row.reviewed_by_email = actor_email
+        row.reviewed_at = now
+        row.updated_at = now
+        if request.decision == AccuracyFeedbackStatus.CONFIRMED_ERROR:
+            distro_slug = row.distro or "unknown"
+            eco = row.ecosystem or "deb"
+            row.corpus_case = {
+                "id": f"fp-{str(row.id)[:8]}-{row.cve_or_advisory_id.lower()}",
+                "distro": distro_slug,
+                "package_class": "user_confirmed_fp",
+                "description": row.reason,
+                "endpoint": {
+                    "asset_id": f"acc-{str(row.id)[:8]}",
+                    "distro_slug": distro_slug,
+                },
+                "packages": (
+                    [
+                        {
+                            "ecosystem": eco,
+                            "name": row.package_name or "unknown",
+                            "version": row.installed_version or "0",
+                        }
+                    ]
+                    if row.package_name
+                    else []
+                ),
+                "expected_cves": [],
+                "candidate_cves": [row.cve_or_advisory_id],
+            }
+            # Optionally open a GitHub PR when GITHUB_TOKEN + GITHUB_REPOSITORY are set.
+            from app.tests.accuracy.open_corpus_pr import open_corpus_case_pr
+
+            pr_url = open_corpus_case_pr(row.corpus_case)
+            if pr_url:
+                row.review_note = (
+                    f"{row.review_note}\nPR: {pr_url}" if row.review_note else f"PR: {pr_url}"
+                )
+        saved = await self._repo.save_accuracy_feedback(row)
+        await self._audit.create_event(
+            tenant_id=tenant_id,
+            actor_user_id=actor_user_id,
+            actor_email=actor_email,
+            action="accuracy.feedback_reviewed",
+            target_type="finding_accuracy_feedback",
+            target_id=str(saved.id),
+            outcome="success",
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            details={
+                "decision": saved.status,
+                "cve_or_advisory_id": saved.cve_or_advisory_id,
+            },
+        )
+        return _feedback_to_response(saved)
+
+    def get_accuracy_scorecard(self) -> AccuracyScorecardResponse:
+        report_path = (
+            Path(__file__).resolve().parents[1]
+            / "tests"
+            / "accuracy"
+            / "latest_report.json"
+        )
+        if not report_path.exists():
+            return AccuracyScorecardResponse(status="not_generated")
+        raw = json.loads(report_path.read_text(encoding="utf-8"))
+        return AccuracyScorecardResponse.model_validate(raw)
+
+
+def _feedback_to_response(row: FindingAccuracyFeedback) -> AccuracyFeedbackResponse:
+    return AccuracyFeedbackResponse(
+        id=row.id,
+        tenant_id=row.tenant_id,
+        finding_id=row.finding_id,
+        asset_id=row.asset_id,
+        vex_suppression_id=row.vex_suppression_id,
+        cve_or_advisory_id=row.cve_or_advisory_id,
+        package_name=row.package_name,
+        installed_version=row.installed_version,
+        fixed_version=row.fixed_version,
+        distro=row.distro,
+        ecosystem=row.ecosystem,
+        reason=row.reason,
+        status=AccuracyFeedbackStatus(row.status),
+        reported_by_user_id=row.reported_by_user_id,
+        reported_by_email=row.reported_by_email,
+        reviewed_by_user_id=row.reviewed_by_user_id,
+        reviewed_by_email=row.reviewed_by_email,
+        review_note=row.review_note,
+        reviewed_at=row.reviewed_at,
+        corpus_case=row.corpus_case,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )

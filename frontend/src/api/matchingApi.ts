@@ -1,5 +1,10 @@
 import { KavachProblemError, type KavachApiClient, type ProblemDetails } from './client';
 import type {
+  AccuracyFeedbackItem,
+  AccuracyFeedbackListResponse,
+  AccuracyFeedbackStatus,
+  AccuracyScorecard,
+  FalsePositiveReportPayload,
   MatchJobStatus,
   MatchRunRequest,
   MatchRunSummary,
@@ -106,4 +111,69 @@ export async function revokeVexSuppressionApi(
     throwIfError(error, response, 'Unable to revoke VEX statement');
   }
   return data as unknown as VexSuppression;
+}
+
+export async function reportFindingFalsePositiveApi(
+  client: KavachApiClient,
+  findingId: string,
+  payload: FalsePositiveReportPayload,
+): Promise<AccuracyFeedbackItem> {
+  const { data, error, response } = await client.POST(
+    '/api/v1/findings/{finding_id}/false-positive',
+    {
+      params: { path: { finding_id: findingId } },
+      body: {
+        reason: payload.reason,
+        justification: payload.justification,
+        scope_asset_only: payload.scope_asset_only,
+        expires_at: payload.expires_at ?? null,
+      },
+    },
+  );
+  if (!data) {
+    throwIfError(error, response, 'Unable to report false positive');
+  }
+  return data as unknown as AccuracyFeedbackItem;
+}
+
+export async function listAccuracyFeedbackApi(
+  client: KavachApiClient,
+  status?: AccuracyFeedbackStatus | null,
+): Promise<AccuracyFeedbackListResponse> {
+  const { data, error, response } = await client.GET('/api/v1/accuracy/feedback', {
+    params: status ? { query: { status } } : undefined,
+  });
+  if (!data) {
+    throwIfError(error, response, 'Unable to load false-positive review queue');
+  }
+  return data as unknown as AccuracyFeedbackListResponse;
+}
+
+export async function reviewAccuracyFeedbackApi(
+  client: KavachApiClient,
+  feedbackId: string,
+  payload: { decision: 'confirmed_error' | 'rejected'; review_note?: string | null },
+): Promise<AccuracyFeedbackItem> {
+  const { data, error, response } = await client.POST(
+    '/api/v1/accuracy/feedback/{feedback_id}/review',
+    {
+      params: { path: { feedback_id: feedbackId } },
+      body: {
+        decision: payload.decision,
+        review_note: payload.review_note ?? null,
+      },
+    },
+  );
+  if (!data) {
+    throwIfError(error, response, 'Unable to submit feedback review decision');
+  }
+  return data as unknown as AccuracyFeedbackItem;
+}
+
+export async function getAccuracyScorecardApi(client: KavachApiClient): Promise<AccuracyScorecard> {
+  const { data, error, response } = await client.GET('/api/v1/accuracy/scorecard');
+  if (!data) {
+    throwIfError(error, response, 'Unable to load accuracy scorecard');
+  }
+  return data as unknown as AccuracyScorecard;
 }

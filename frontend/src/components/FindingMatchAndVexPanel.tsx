@@ -3,8 +3,10 @@ import { FileCheck2, GitCompare, Plus, ShieldOff, X } from 'lucide-react';
 import {
   createVexSuppressionApi,
   listVexSuppressionsApi,
+  reportFindingFalsePositiveApi,
   revokeVexSuppressionApi,
 } from '../api/matchingApi';
+import { validateFalsePositiveReason } from '../lib/accuracyDomain';
 import type { KavachApiClient } from '../api/client';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import {
@@ -71,6 +73,13 @@ export function FindingMatchAndVexPanel({
   const [packageName, setPackageName] = useState(evidence?.package_name ?? '');
   const [expiresAt, setExpiresAt] = useState('');
   const [impactStatement, setImpactStatement] = useState('');
+  const [showFpForm, setShowFpForm] = useState(false);
+  const [fpReason, setFpReason] = useState('');
+  const [fpJustification, setFpJustification] = useState<VexJustification>(
+    'vulnerable_code_not_present',
+  );
+  const [fpScopeAssetOnly, setFpScopeAssetOnly] = useState(true);
+  const [isSubmittingFp, setIsSubmittingFp] = useState(false);
 
   useEffect(() => {
     setCveOrAdvId(detail.cve_id ?? detail.external_id);
@@ -154,6 +163,35 @@ export function FindingMatchAndVexPanel({
       setVexError(extractApiErrorMessage(err));
     } finally {
       setRevokingId(null);
+    }
+  };
+
+  const handleReportFalsePositive = async (event: FormEvent) => {
+    event.preventDefault();
+    setVexError(null);
+    setVexFeedback(null);
+    const errMsg = validateFalsePositiveReason(fpReason);
+    if (errMsg) {
+      setVexError(errMsg);
+      return;
+    }
+    setIsSubmittingFp(true);
+    try {
+      await reportFindingFalsePositiveApi(apiClient, detail.id, {
+        reason: fpReason.trim(),
+        justification: fpJustification,
+        scope_asset_only: fpScopeAssetOnly,
+      });
+      setShowFpForm(false);
+      setFpReason('');
+      setVexFeedback(
+        'Marked as false positive, VEX statement created, and queued for Accuracy Lab review.',
+      );
+      await Promise.all([loadVexStatements(), onVexChanged()]);
+    } catch (err) {
+      setVexError(extractApiErrorMessage(err));
+    } finally {
+      setIsSubmittingFp(false);
     }
   };
 
@@ -261,6 +299,15 @@ export function FindingMatchAndVexPanel({
                   )}
                 </div>
 
+                {evidence.comparison_result && (
+                  <div className="sm:col-span-2">
+                    <dt className="text-slate-500">Version Comparison Result</dt>
+                    <dd className="mt-0.5 rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-900">
+                      {evidence.comparison_result}
+                    </dd>
+                  </div>
+                )}
+
                 {((evidence.kb_article_ids && evidence.kb_article_ids.length > 0) ||
                   (evidence.missing_kbs && evidence.missing_kbs.length > 0)) && (
                   <div className="sm:col-span-2">
@@ -308,6 +355,89 @@ export function FindingMatchAndVexPanel({
             This finding originated from an external scanner or manual import (
             {detail.seen_by_label}) rather than package-version KB matching.
           </p>
+        )}
+
+        {isLiveBackend && (
+          <div className="border-t border-slate-200 pt-4">
+            {!showFpForm ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowFpForm(true);
+                  setVexError(null);
+                  setVexFeedback(null);
+                }}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100"
+              >
+                <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Mark as False Positive</span>
+              </button>
+            ) : (
+              <form
+                onSubmit={(e) => void handleReportFalsePositive(e)}
+                className="space-y-3 rounded-md border border-amber-200 bg-amber-50/50 p-3"
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold text-amber-900">
+                    Report False Positive &amp; Create VEX Statement
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowFpForm(false);
+                    }}
+                    className="text-slate-500 hover:text-slate-800"
+                    aria-label="Cancel false positive form"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+                <textarea
+                  value={fpReason}
+                  onChange={(e) => {
+                    setFpReason(e.target.value);
+                  }}
+                  rows={2}
+                  placeholder="Explain why this match is a false positive (e.g. backported fix, unreachable code)..."
+                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  required
+                />
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <select
+                    value={fpJustification}
+                    onChange={(e) => {
+                      setFpJustification(e.target.value as VexJustification);
+                    }}
+                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
+                    aria-label="VEX justification"
+                  >
+                    {VEX_JUSTIFICATION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="inline-flex items-center gap-1.5 text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={fpScopeAssetOnly}
+                      onChange={(e) => {
+                        setFpScopeAssetOnly(e.target.checked);
+                      }}
+                    />
+                    <span>This asset only</span>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={isSubmittingFp}
+                    className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+                  >
+                    {isSubmittingFp ? 'Submitting...' : 'Submit False Positive'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         )}
       </section>
 

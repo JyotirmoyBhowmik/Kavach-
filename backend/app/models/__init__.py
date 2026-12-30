@@ -107,6 +107,7 @@ from app.models.knowledge_base import (
     TenantKbConfig,
 )
 from app.models.matching import (
+    FindingAccuracyFeedback,
     MatchConfidence,
     MatchJobStatus,
     MatchTriggerType,
@@ -115,6 +116,7 @@ from app.models.matching import (
     VexSuppression,
     VulnerabilityMatchJob,
 )
+from app.models.onboarding import TenantOnboardingMetrics
 from app.models.mobile import (
     ClientType,
     DeviceSession,
@@ -222,6 +224,7 @@ __all__ = [
     "ExceptionStatus",
     "ExceptionType",
     "Finding",
+    "FindingAccuracyFeedback",
     "FindingActivity",
     "FindingAttachment",
     "FindingComment",
@@ -295,6 +298,7 @@ __all__ = [
     "TenantStatus",
     "TenantKbConfig",
     "TenantNotificationChannel",
+    "TenantOnboardingMetrics",
     "TenantRatingConfig",
     "TenantRetentionPolicy",
     "TenantRiskScoringConfig",

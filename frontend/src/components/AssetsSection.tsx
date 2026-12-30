@@ -21,6 +21,7 @@ import { AssetsFilterBar } from './AssetsFilterBar';
 import { AssetsHeaderBar } from './AssetsHeaderBar';
 import { AssetsSummaryCards } from './AssetsSummaryCards';
 import { AssetsTable } from './AssetsTable';
+import { FleetCoverageCard } from './FleetCoverageCard';
 
 export function AssetsSection() {
   const {
@@ -299,6 +300,8 @@ export function AssetsSection() {
         exposedCount={exposedCount}
         highCritCount={highCritCount}
       />
+
+      <FleetCoverageCard />
 
       <AssetsFilterBar
         search={search}

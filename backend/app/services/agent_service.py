@@ -194,6 +194,13 @@ class AgentService:
             config=default_cfg,
         )
         await self._repo.create_agent(agent)
+        from app.services.onboarding_service import record_onboarding_milestone
+
+        await record_onboarding_milestone(
+            session=self._repo._session,
+            tenant_id=agent.tenant_id,
+            milestone="first_agent_at",
+        )
         await self._audit(
             tenant_id=agent.tenant_id,
             actor_id=agent.id,

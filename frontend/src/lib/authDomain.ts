@@ -30,6 +30,11 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     allowedRoles: ['admin', 'analyst', 'auditor'],
   },
   {
+    id: 'onboarding',
+    label: 'Onboarding Wizard',
+    allowedRoles: ['admin', 'analyst', 'auditor'],
+  },
+  {
     id: 'assets',
     label: 'Assets',
     allowedRoles: ['admin', 'analyst', 'remediator', 'auditor'],
@@ -52,6 +57,21 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
   {
     id: 'assessments',
     label: 'Assessments & Reports',
+    allowedRoles: ['admin', 'analyst', 'remediator', 'auditor', 'executive'],
+  },
+  {
+    id: 'fix-first',
+    label: 'Fix First',
+    allowedRoles: ['admin', 'analyst', 'remediator', 'auditor', 'executive'],
+  },
+  {
+    id: 'accuracy',
+    label: 'Accuracy Lab',
+    allowedRoles: ['admin', 'analyst', 'remediator', 'auditor', 'executive'],
+  },
+  {
+    id: 'compliance',
+    label: 'Compliance',
     allowedRoles: ['admin', 'analyst', 'remediator', 'auditor', 'executive'],
   },
   {

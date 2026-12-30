@@ -159,6 +159,17 @@ jobs:
           pytest -m pg -v
       - name: Run known-answer vulnerability matching suite (>=50 fixtures)
         run: pytest -v app/tests/test_vulnerability_matching_comparators.py app/tests/test_known_answer_matching.py
+      - name: Accuracy Lab Gate (precision, recall & FPR thresholds)
+        run: python -m app.tests.accuracy.harness --check-thresholds
+      - name: Upload accuracy scorecard artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: accuracy-scorecard
+          path: |
+            backend/app/tests/accuracy/latest_report.json
+            docs/accuracy-scorecard.md
+          if-no-files-found: warn
       - name: Run Pytest suite in parallel (xdist) against PostgreSQL service container
         run: |
           pytest -m "not pg" -n auto --junitxml=/tmp/pytest-junit.xml --durations=20 -q

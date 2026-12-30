@@ -20,6 +20,9 @@ interface CvssBreakdownCardProps {
   cvssV4Score?: number | null;
   cvssV4Vector?: string | null;
   cvssBreakdown?: CvssMetricBreakdownItem[];
+  adjustedCvssScore?: number | null;
+  adjustedCvssVector?: string | null;
+  adjustedCvssProvenance?: Record<string, unknown> | null;
   distroSeverity?: string | null;
   distroSeveritySource?: string | null;
 }
@@ -48,6 +51,9 @@ export function CvssBreakdownCard({
   cvssV4Score,
   cvssV4Vector,
   cvssBreakdown,
+  adjustedCvssScore,
+  adjustedCvssVector,
+  adjustedCvssProvenance,
   distroSeverity,
   distroSeveritySource,
 }: CvssBreakdownCardProps) {
@@ -90,6 +96,22 @@ export function CvssBreakdownCard({
             </div>
           </div>
 
+          {adjustedCvssScore !== null && adjustedCvssScore !== undefined && (
+            <div className="border-l border-slate-200 pl-4 text-right">
+              <div className="text-[11px] uppercase tracking-wide text-slate-500">
+                Adjusted Score
+              </div>
+              <div className="font-mono text-lg font-bold tabular-nums text-sky-900">
+                {adjustedCvssScore.toFixed(1)}
+              </div>
+              <div className="font-mono text-[11px] text-slate-500">
+                {typeof adjustedCvssProvenance?.base_source === 'string'
+                  ? `ctx · ${adjustedCvssProvenance.base_source}`
+                  : 'Asset context'}
+              </div>
+            </div>
+          )}
+
           {distroSeverity && (
             <div className="border-l border-slate-200 pl-4 text-right">
               <div className="text-[11px] uppercase tracking-wide text-slate-500">
@@ -108,8 +130,8 @@ export function CvssBreakdownCard({
         <div className="mt-3 flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
           <span>
-            Vector/score mismatch detected: reported {display} differs from calculated CVSS v3.1
-            base score{' '}
+            Vector/score mismatch detected: reported {display} differs from calculated CVSS{' '}
+            {resolvedVersion ? `v${resolvedVersion}` : ''} base score{' '}
             {cvssCalculatedScore !== null && cvssCalculatedScore !== undefined
               ? cvssCalculatedScore.toFixed(1)
               : '—'}
@@ -152,6 +174,15 @@ export function CvssBreakdownCard({
             ? 'CVSS pending — excluded explicitly from the risk score breakdown until NVD or CNA analysis arrives.'
             : 'No CVSS vector string available for metric breakdown.'}
         </p>
+      )}
+
+      {adjustedCvssVector && adjustedCvssVector !== cvssVector && (
+        <div className="mt-3 border-t border-slate-100 pt-2.5 text-xs text-slate-600">
+          <span className="font-semibold text-slate-800">Adjusted vector:</span>{' '}
+          <span className="break-all font-mono text-[11px] text-slate-700">
+            {adjustedCvssVector}
+          </span>
+        </div>
       )}
 
       {cvssV4Score !== null &&
