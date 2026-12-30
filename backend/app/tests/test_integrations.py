@@ -403,7 +403,7 @@ async def test_user_slack_and_email_preferences_enforced_on_assignment(
 
     # Enable tenant Slack & Email channels
     ch_res = await client.put(
-        "/api/v1/findings/settings/notifications",
+        "/api/v1/notifications/channels",
         json={
             "in_app_enabled": True,
             "email_enabled": True,

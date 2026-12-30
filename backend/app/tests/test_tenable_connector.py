@@ -212,11 +212,11 @@ async def test_tenable_validate_credentials_and_ssrf_allowlist() -> None:
             {"base_url": "https://169.254.169.254"},
         )
 
-    http_res = await connector.validate_credentials(
-        {"access_key": "good_ak", "secret_key": "good_sk"},
-        {"base_url": "http://cloud.tenable.com"},
-    )
-    assert http_res.ok is False
+    with pytest.raises(ConnectorHostNotAllowedError):
+        await connector.validate_credentials(
+            {"access_key": "good_ak", "secret_key": "good_sk"},
+            {"base_url": "http://cloud.tenable.com"},
+        )
 
 
 # ---------------------------------------------------------------------------

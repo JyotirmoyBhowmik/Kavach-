@@ -484,16 +484,27 @@ async def test_tampered_expired_acting_token_and_rate_limit_rejected(
             "/api/v1/assets", headers={**other_hdrs, "X-Kavach-Acting-Token": good_tok}
         )
     ).status_code == 403
-    # Expired -> 401
-    exp_tok, _, _ = create_acting_token(
-        acting_session_id=rec.id,
-        actor_user_id=p_admin.id,
-        actor_tenant_id=home_t.id,
-        target_tenant_id=cust_t.id,
-        read_only=True,
-        reason="Expired",
-        settings=test_settings,
-        ttl_minutes=-1,
+    # Expired -> 401 (create_acting_token clamps TTL >= 1m, so sign an expired JWT directly)
+    import jwt as _jwt
+
+    past = datetime.now(UTC) - timedelta(minutes=2)
+    exp_tok = _jwt.encode(
+        {
+            "iss": test_settings.jwt_issuer,
+            "sub": str(p_admin.id),
+            "tenant_id": str(cust_t.id),
+            "actor_tenant_id": str(home_t.id),
+            "target_tenant_id": str(cust_t.id),
+            "acting_session_id": str(rec.id),
+            "read_only": True,
+            "reason": "Expired",
+            "type": "platform_acting",
+            "jti": str(uuid4()),
+            "iat": int((past - timedelta(minutes=1)).timestamp()),
+            "exp": int(past.timestamp()),
+        },
+        test_settings.secret_key.get_secret_value(),
+        algorithm="HS256",
     )
     assert (
         await client.get("/api/v1/assets", headers={**p_hdrs, "X-Kavach-Acting-Token": exp_tok})
@@ -579,7 +590,16 @@ async def test_suspension_blocks_user_login_refresh_and_agent_checkins_while_ret
     )
     with pytest.raises(AuthorizationError, match="suspended"):
         await agent_svc.enroll(
-            payload=AgentEnrollRequest(enrollment_token="tok-1234567890", hostname="web-1")
+            payload=AgentEnrollRequest(
+                schema_version="1.0",
+                enrollment_token="tok-1234567890-abcdef123456",
+                csr_pem="-----BEGIN CERTIFICATE REQUEST-----\n"
+                + ("A" * 100)
+                + "\n-----END CERTIFICATE REQUEST-----",
+                agent_version="1.0.0",
+                os={"family": "linux", "name": "Ubuntu", "version": "24.04", "arch": "x86_64"},
+                identity_signals={"hostname": "web-1"},
+            )
         )
     with pytest.raises(AuthorizationError, match="suspended"):
         await agent_svc._ensure_tenant_not_suspended(

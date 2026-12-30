@@ -529,10 +529,14 @@ async def test_within_tenant_domain_group_hierarchy_and_per_membership_roles(
     assert login_resp.status_code == 200
     token = login_resp.json()["access_token"]
     claims = decode_jwt_token(token, settings=test_settings, expected_type="access")
-    assert claims.tenant_id == org_id
-    assert set(claims.group_ids) == {grp_pay_api.id, grp_pay_ledger.id, grp_hr_portal.id}
-    assert claims.domain_roles[bu_payments.id] == "analyst"
-    assert claims.group_roles[grp_hr_portal.id] == "remediator"
+    assert claims["tenant_id"] == str(org_id)
+    assert set(claims["group_ids"]) == {
+        str(grp_pay_api.id),
+        str(grp_pay_ledger.id),
+        str(grp_hr_portal.id),
+    }
+    assert claims["domain_roles"][str(bu_payments.id)] == "analyst"
+    assert claims["group_roles"][str(grp_hr_portal.id)] == "remediator"
 
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -641,7 +645,7 @@ async def test_platform_admin_tenant_onboarding_invite_link_and_redemption(
             "slug": "globex",
             "admin_email": "ciso@globex.io",
             "admin_full_name": "Globex CISO",
-            "settings": {"sla_critical_days": 5, "mfa_required_all": True},
+            "settings": {"mfa_required_for_admins": True, "session_timeout_minutes": 15},
         },
     )
     assert onboard_resp.status_code == 201

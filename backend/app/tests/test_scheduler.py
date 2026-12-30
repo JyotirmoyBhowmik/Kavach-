@@ -191,7 +191,9 @@ def _seed_connector(
     next_retry_at: datetime | None = None,
 ) -> FakeConnectorRecord:
     enc = CredentialEncryptionService.from_settings(settings)
-    encrypted = enc.encrypt_dict({"api_token": "stub-secret-token"}, tenant_id=str(tenant_id))
+    encrypted, key_id = enc.encrypt_dict(
+        {"api_token": "stub-secret-token"}, tenant_id=str(tenant_id)
+    )
     connector = FakeConnectorRecord(
         id=uuid4(),
         tenant_id=tenant_id,
@@ -200,6 +202,7 @@ def _seed_connector(
         name=name,
         config=dict(config or {}),
         credentials_encrypted=encrypted,
+        credentials_key_id=key_id,
         status=status,
         schedule=schedule,
         last_success_at=last_success_at,
@@ -230,8 +233,9 @@ async def test_internal_job_signature_failures_and_replay_protection(
     assert resp_bad.status_code == 401
     assert resp_bad.json()["code"] == "INTERNAL_JOB_SIGNATURE_INVALID"
 
+    job_secret = test_settings.internal_job_secret.get_secret_value()
     # 3. Tampered payload after signing -> 401
-    headers_for_empty = _signed_headers(body)
+    headers_for_empty = _signed_headers(body, secret=job_secret)
     resp_tampered = await client.post(
         "/internal/jobs/run",
         content=b'{"max_connectors": 1}',
@@ -242,13 +246,15 @@ async def test_internal_job_signature_failures_and_replay_protection(
 
     # 4. Stale timestamp outside replay window (>300s) -> 401
     stale_ts = int((datetime.now(UTC) - timedelta(seconds=600)).timestamp())
-    stale_headers = _signed_headers(body, timestamp=stale_ts)
+    stale_headers = _signed_headers(body, secret=job_secret, timestamp=stale_ts)
     resp_stale = await client.post("/internal/jobs/run", content=body, headers=stale_headers)
     assert resp_stale.status_code == 401
     assert resp_stale.json()["code"] == "INTERNAL_JOB_SIGNATURE_INVALID"
 
     # 5. Valid signed call succeeds -> 200, then exact replay with same nonce -> 401 REPLAY_DETECTED
-    replay_headers = _signed_headers(body, nonce="unique-replay-test-nonce-0001")
+    replay_headers = _signed_headers(
+        body, secret=job_secret, nonce="unique-replay-test-nonce-0001"
+    )
     resp_ok = await client.post("/internal/jobs/run", content=body, headers=replay_headers)
     assert resp_ok.status_code == 200
 
@@ -270,7 +276,7 @@ async def test_internal_job_signature_failures_and_replay_protection(
     resp_unconfigured = await client.post(
         "/internal/jobs/run",
         content=body,
-        headers=_signed_headers(body),
+        headers=_signed_headers(body, secret=job_secret),
     )
     assert resp_unconfigured.status_code == 503
     assert resp_unconfigured.json()["code"] == "INTERNAL_JOB_NOT_CONFIGURED"
@@ -300,8 +306,11 @@ async def test_postgres_advisory_locking_skips_locked_connector_without_blocking
     # Simulate another concurrent invocation holding the Postgres advisory lock for locked_conn
     store.held_advisory_locks.add(lock_key)
 
+    job_secret = test_settings.internal_job_secret.get_secret_value()
     body = json.dumps({"max_connectors": 5}).encode("utf-8")
-    resp = await client.post("/internal/jobs/run", content=body, headers=_signed_headers(body))
+    resp = await client.post(
+        "/internal/jobs/run", content=body, headers=_signed_headers(body, secret=job_secret)
+    )
     assert resp.status_code == 200
     data = resp.json()
 
@@ -315,7 +324,9 @@ async def test_postgres_advisory_locking_skips_locked_connector_without_blocking
 
     # Release the advisory lock -> next tick picks up locked_conn cleanly
     store.held_advisory_locks.remove(lock_key)
-    resp2 = await client.post("/internal/jobs/run", content=body, headers=_signed_headers(body))
+    resp2 = await client.post(
+        "/internal/jobs/run", content=body, headers=_signed_headers(body, secret=job_secret)
+    )
     assert resp2.status_code == 200
     data2 = resp2.json()
     assert data2["skipped_locked"] == 0
@@ -344,8 +355,11 @@ async def test_scheduler_resumes_unfinished_partial_run_across_calls(
     )
 
     # Call 1: capped to 1 batch -> saves cursor {"page": 1} and marks run PARTIAL
+    job_secret = test_settings.internal_job_secret.get_secret_value()
     body = json.dumps({"max_batches_per_connector": 1}).encode("utf-8")
-    resp1 = await client.post("/internal/jobs/run", content=body, headers=_signed_headers(body))
+    resp1 = await client.post(
+        "/internal/jobs/run", content=body, headers=_signed_headers(body, secret=job_secret)
+    )
     assert resp1.status_code == 200
     data1 = resp1.json()
 
@@ -364,7 +378,9 @@ async def test_scheduler_resumes_unfinished_partial_run_across_calls(
     assert store.connectors[connector.id].consecutive_failures == 0
 
     # Call 2: immediately picks up unfinished partial run and completes page 2
-    resp2 = await client.post("/internal/jobs/run", content=body, headers=_signed_headers(body))
+    resp2 = await client.post(
+        "/internal/jobs/run", content=body, headers=_signed_headers(body, secret=job_secret)
+    )
     assert resp2.status_code == 200
     data2 = resp2.json()
 
@@ -433,8 +449,11 @@ async def test_stuck_run_reaper_reaps_stale_runs_preserves_cursor_and_alerts_adm
     store.sync_runs[stale_run.id] = stale_run
     store.sync_runs[fresh_run.id] = fresh_run
 
+    job_secret = test_settings.internal_job_secret.get_secret_value()
     body = b"{}"
-    resp = await client.post("/internal/jobs/run", content=body, headers=_signed_headers(body))
+    resp = await client.post(
+        "/internal/jobs/run", content=body, headers=_signed_headers(body, secret=job_secret)
+    )
     assert resp.status_code == 200
     data = resp.json()
 

@@ -632,7 +632,7 @@ async def test_agent_ingest_preauth_dos_tenant_and_memory_bounds() -> None:
         rate_limiter=limiter,
         settings=settings,
     )
-    for _ in range(10):
+    for _ in range(200):
         ag = SimpleNamespace(id=uuid4(), tenant_id=tenant_a)
         await svc._enforce_agent_rate_limits(
             agent=ag, rate_limit_scope="heartbeat", max_requests=10, window_seconds=60  # type: ignore[arg-type]

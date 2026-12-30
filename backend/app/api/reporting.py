@@ -256,6 +256,7 @@ async def get_reopen_rate(
 
 @reporting_v1_router.get(
     "/dashboards/agent-coverage",
+    operation_id="getDashboardAgentCoverage",
     response_model=AgentCoverageResponse,
     dependencies=[
         Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("dashboards:read",))),

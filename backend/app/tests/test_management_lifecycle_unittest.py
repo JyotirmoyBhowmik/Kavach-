@@ -363,13 +363,14 @@ class ManagementLifecycleUnittest(unittest.TestCase):
                 "app.services.platform_tenant_lifecycle",
                 BACKEND_DIR / "app" / "services" / "platform_tenant_lifecycle.py",
             )
+            ConflictError = sys.modules["app.core.errors"].ConflictError
+            Principal = sys.modules["app.core.security"].Principal
+            Role = sys.modules["app.core.security"].Role
         finally:
             for _m in list(sys.modules):
                 if _m not in _saved_modules:
                     sys.modules.pop(_m, None)
             sys.modules.update(_saved_modules)
-        from app.core.errors import ConflictError
-        from app.core.security import Principal, Role
 
         home_id, cust_id, admin_id = uuid4(), uuid4(), uuid4()
         principal = Principal(
@@ -470,17 +471,18 @@ class ManagementLifecycleUnittest(unittest.TestCase):
                 "app.services.org_hierarchy_lifecycle",
                 BACKEND_DIR / "app" / "services" / "org_hierarchy_lifecycle.py",
             )
+            grp_mod = _load_mod(
+                "app.services.org_group_lifecycle",
+                BACKEND_DIR / "app" / "services" / "org_group_lifecycle.py",
+            )
+            ConflictError = sys.modules["app.core.errors"].ConflictError
+            Principal = sys.modules["app.core.security"].Principal
+            Role = sys.modules["app.core.security"].Role
         finally:
             for _m in list(sys.modules):
                 if _m not in _saved_modules:
                     sys.modules.pop(_m, None)
             sys.modules.update(_saved_modules)
-        grp_mod = _load_mod(
-            "app.services.org_group_lifecycle",
-            BACKEND_DIR / "app" / "services" / "org_group_lifecycle.py",
-        )
-        from app.core.errors import ConflictError
-        from app.core.security import Principal, Role
 
         tid = uuid4()
         dom_a, dom_b = uuid4(), uuid4()

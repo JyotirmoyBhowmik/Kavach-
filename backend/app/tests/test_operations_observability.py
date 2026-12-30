@@ -125,7 +125,7 @@ def test_metrics_registry_normalizes_routes_and_renders_prometheus() -> None:
         in text
     )
     assert 'kavach_ingest_events_total{kind="heartbeat",outcome="accepted"} 1.0' in text
-    assert 'kavach_matching_runs_total{outcome="success",trigger="inline_ingest"} 1.0' in text
+    assert 'kavach_matching_runs_total{trigger="inline_ingest",outcome="success"} 1.0' in text
     assert 'kavach_matching_findings_processed_total{outcome="created"} 3.0' in text
     assert 'kavach_sync_runs_total{connector_type="tenable",outcome="failed"} 1.0' in text
     assert 'kavach_queue_depth{queue="matching"} 12.0' in text

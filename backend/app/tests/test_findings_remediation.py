@@ -1058,7 +1058,7 @@ async def test_fixed_schedules_targeted_verification_auto_verifies_and_reopens_o
 ) -> None:
     from types import SimpleNamespace
 
-    from app.tests.conftest import FakeFindingRepository
+    from app.tests.conftest import FakeScanRepository
 
     grp = seed_group(store, tenant_id=org_id, name="SecOps", slug="secops")
     admin = seed_user(
@@ -1126,7 +1126,7 @@ async def test_fixed_schedules_targeted_verification_auto_verifies_and_reopens_o
     assert r_recheck.json()["verification_status"] == "scheduled"
 
     # When clean inventory/scan shows finding gone -> auto-verified with evidence
-    repo = FakeFindingRepository(store)
+    repo = FakeScanRepository(store)
     verified_cnt = await repo.reconcile_fixed_findings_after_scan(
         tenant_id=org_id,
         asset_ids={asset_agent.id},
