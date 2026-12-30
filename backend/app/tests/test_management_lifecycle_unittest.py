@@ -363,9 +363,8 @@ class ManagementLifecycleUnittest(unittest.TestCase):
                 "app.services.platform_tenant_lifecycle",
                 BACKEND_DIR / "app" / "services" / "platform_tenant_lifecycle.py",
             )
-            ConflictError = sys.modules["app.core.errors"].ConflictError
-            Principal = sys.modules["app.core.security"].Principal
-            Role = sys.modules["app.core.security"].Role
+            from app.core.errors import ConflictError
+            from app.core.security import Principal, Role
         finally:
             for _m in list(sys.modules):
                 if _m not in _saved_modules:
@@ -475,9 +474,8 @@ class ManagementLifecycleUnittest(unittest.TestCase):
                 "app.services.org_group_lifecycle",
                 BACKEND_DIR / "app" / "services" / "org_group_lifecycle.py",
             )
-            ConflictError = sys.modules["app.core.errors"].ConflictError
-            Principal = sys.modules["app.core.security"].Principal
-            Role = sys.modules["app.core.security"].Role
+            from app.core.errors import ConflictError
+            from app.core.security import Principal, Role
         finally:
             for _m in list(sys.modules):
                 if _m not in _saved_modules:
