@@ -360,7 +360,7 @@ def _is_range_distro_authoritative(rng: AffectedRangeInput) -> bool:
     if src in DISTRO_AUTHORITATIVE_SOURCES:
         return True
     rt = (rng.range_type or "").strip().upper()
-    return bool(rng.distro and (src == "osv" or rt in ("DPKG", "RPM", "APK", "MSRC_KB")))
+    return bool(rng.distro and rt in ("DPKG", "RPM", "APK", "MSRC_KB"))
 
 
 def _canonical_vuln_key(rng: AffectedRangeInput) -> tuple[str, str | None]:
