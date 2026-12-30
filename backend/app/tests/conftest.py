@@ -2477,7 +2477,8 @@ class FakeTenantRepository:
             role=role,
         )
         domain.memberships.append(membership)
-        user.domain_memberships.append(membership)
+        if not hasattr(user, "_sa_instance_state"):
+            user.domain_memberships.append(membership)
         return membership
 
     async def list_groups(
@@ -2557,7 +2558,8 @@ class FakeTenantRepository:
             role=role,
         )
         group.memberships.append(membership)
-        user.group_memberships.append(membership)
+        if not hasattr(user, "_sa_instance_state"):
+            user.group_memberships.append(membership)
         return membership
 
     async def resolve_effective_group_ids(
@@ -3061,7 +3063,8 @@ class FakeIamRepository:
             role=role,
         )
         group.memberships.append(membership)
-        user.group_memberships.append(membership)
+        if not hasattr(user, "_sa_instance_state"):
+            user.group_memberships.append(membership)
         return membership
 
     async def add_team_member(

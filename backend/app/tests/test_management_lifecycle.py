@@ -364,6 +364,8 @@ async def test_user_agent_asset_apikey_and_connector_lifecycle_and_cross_tenant_
         credential_expires_at=datetime.now(UTC) + timedelta(days=30),
         pop_public_key_jwk=None,
         enrolled_at=datetime.now(UTC),
+        created_at=datetime.now(UTC),
+        last_seen=datetime.now(UTC),
         last_heartbeat_at=datetime.now(UTC),
         last_inventory_at=None,
         last_ip="10.0.0.1",
