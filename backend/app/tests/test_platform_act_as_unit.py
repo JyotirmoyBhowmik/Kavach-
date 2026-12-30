@@ -216,6 +216,63 @@ def _wire_platform(
             return False, True
         return True, bool(rec.read_only)
 
+    async def _record_acting_audit(
+        *,
+        principal: Any,
+        method: str,
+        path: str,
+        status_code: int,
+        ip_address: str | None,
+        req_id: str | None,
+    ) -> None:
+        outcome = (
+            "success"
+            if status_code < 400
+            else ("denied" if status_code in (401, 403) else "failure")
+        )
+        target_id = f"{method} {path}"[:64]
+        await audit_repo.create_event(
+            tenant_id=principal.tenant_id,
+            actor_user_id=None,
+            actor_email=principal.email,
+            action="platform.act_as.request",
+            target_type="acting_session",
+            target_id=target_id,
+            request_id=req_id,
+            ip_address=ip_address,
+            outcome=outcome,
+            details={
+                "acting_actor_user_id": str(principal.user_id),
+                "acting_session_id": str(principal.acting_session_id),
+                "target_tenant_id": str(principal.tenant_id),
+                "reason": principal.acting_reason,
+                "read_only": principal.acting_read_only,
+                "http_method": method,
+                "http_path": path,
+                "status_code": status_code,
+            },
+        )
+        await plat_repo.create_platform_audit_log(
+            actor_user_id=principal.user_id,
+            actor_email=principal.email,
+            action="platform.act_as.request",
+            target_tenant_id=principal.tenant_id,
+            target_type="acting_session",
+            target_id=target_id,
+            acting_session_id=principal.acting_session_id,
+            reason=principal.acting_reason,
+            outcome=outcome,
+            request_id=req_id,
+            ip_address=ip_address,
+            details={
+                "read_only": principal.acting_read_only,
+                "http_method": method,
+                "http_path": path,
+                "status_code": status_code,
+            },
+        )
+
+    app.state.acting_audit_recorder = _record_acting_audit
     app.dependency_overrides[get_platform_console_service] = lambda: svc
     app.dependency_overrides[get_acting_session_verifier] = lambda: _verify_acting
     return plat_repo

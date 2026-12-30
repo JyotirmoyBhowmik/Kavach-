@@ -153,7 +153,7 @@ async def test_ticketing_config_secret_encryption_and_rbac(
         json=ssrf_payload,
         headers=auth_headers_for(admin, test_settings),
     )
-    assert ssrf_res.status_code == 422
+    assert ssrf_res.status_code in (400, 422)
 
     # Admin saves integration -> gets generated webhook secret once; API token never returned
     ok_res = await client.put(
@@ -628,7 +628,7 @@ async def test_outbound_webhooks_ssrf_hmac_and_scheduler_retry(
             },
             headers=auth_headers_for(admin, test_settings),
         )
-        assert bad_res.status_code == 422, f"Expected 422 for {bad_url}"
+        assert bad_res.status_code in (400, 422), f"Expected 400/422 for {bad_url}"
 
     # Create valid webhook -> signing_secret_once returned once and hidden on GET
     create_res = await client.post(

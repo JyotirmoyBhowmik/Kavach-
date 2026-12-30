@@ -293,7 +293,12 @@ async def test_user_jwt_rejected_revoked_agent_and_cross_tenant_isolation(
         "config_version": 1,
         "last_inventory_sequence": 0,
         "health": {"status": "healthy"},
-        "resource_use": {"cpu_pct": 1.2, "memory_rss_bytes": 12_000_000, "spool_bytes": 0},
+        "resource_use": {
+            "cpu_percent_avg": 1.2,
+            "memory_rss_bytes": 12_000_000,
+            "spool_queue_depth": 0,
+            "spool_bytes_used": 0,
+        },
     }
     for _ in range(4):
         assert (

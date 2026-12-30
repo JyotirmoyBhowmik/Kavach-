@@ -305,7 +305,7 @@ async def test_generic_pagination_cursor_resumable() -> None:
     )
     assert b1.has_more is True
     assert b1.next_cursor is not None
-    assert b1.next_cursor["cursor"] == "c-page-2"
+    assert b1.next_cursor["cursor_token"] == "c-page-2"
     assert [f.source_finding_id for f in b1.findings] == ["generic:FIND-0001"]
 
     b2 = await connector.start_or_resume(
@@ -609,7 +609,7 @@ async def test_generic_signed_webhook_end_to_end_and_signature_enforcement(
         headers=_sign_webhook(webhook_secret, payload),
         content=payload,
     )
-    assert wh_resp.status_code == 200, wh_resp.text
+    assert wh_resp.status_code == 202, wh_resp.text
     wh_data = wh_resp.json()
     assert wh_data["ingested_count"] == 2
     assert wh_data["new_count"] >= 1

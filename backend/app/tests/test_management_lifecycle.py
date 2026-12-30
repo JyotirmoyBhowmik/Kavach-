@@ -100,6 +100,9 @@ class _InMemoryAgentRepo:
         ag = self.agents.get(agent_id)
         return ag if ag is not None and ag.tenant_id == tenant_id else None
 
+    async def get_agent_by_id(self, *, tenant_id: UUID, agent_id: UUID):
+        return await self.get_by_id(tenant_id=tenant_id, agent_id=agent_id)
+
     async def save_agent(self, agent):
         self.agents[agent.id] = agent
         return agent

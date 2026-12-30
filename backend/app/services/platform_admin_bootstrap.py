@@ -74,7 +74,6 @@ async def execute_create_first_tenant_admin(
     user = User(
         tenant_id=tenant_id,
         role_id=role_record.id,
-        role_record=role_record,
         email=str(payload.email).strip().lower(),
         full_name=payload.full_name.strip(),
         password_hash=hash_password(payload.password),
@@ -83,6 +82,8 @@ async def execute_create_first_tenant_admin(
         mfa_enrollment_required=bool((tenant.settings or {}).get("mfa_required_for_admins", True)),
         must_change_password=payload.must_change_password,
     )
+    if hasattr(role_record, "_sa_instance_state"):
+        user.role_record = role_record
     saved = await iam_repo.save_user(user)
     await tenant_repo.upsert_domain_member(
         tenant_id=tenant_id,

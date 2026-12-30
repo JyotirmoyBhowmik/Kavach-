@@ -56,6 +56,10 @@ async def test_refresh_token_rotation_and_reuse_detection_revokes_family(
     )
     assert login_resp.status_code == 200
     first_cookie = login_resp.cookies["kavach_refresh_token"]
+    csrf_cookie = login_resp.cookies.get("kavach_csrf_token")
+    csrf_headers = {"X-Requested-With": "XMLHttpRequest"}
+    if csrf_cookie:
+        csrf_headers["X-CSRF-Token"] = csrf_cookie
 
     # Missing CSRF header/origin must be rejected with 403
     csrf_resp = await client.post(
@@ -67,18 +71,21 @@ async def test_refresh_token_rotation_and_reuse_detection_revokes_family(
     # Valid refresh rotates the cookie
     rot_resp = await client.post(
         "/api/v1/auth/refresh",
-        cookies={"kavach_refresh_token": first_cookie},
-        headers={"X-Requested-With": "XMLHttpRequest"},
+        cookies=dict(login_resp.cookies),
+        headers=csrf_headers,
     )
     assert rot_resp.status_code == 200
     second_cookie = rot_resp.cookies["kavach_refresh_token"]
     assert second_cookie != first_cookie
 
     # Replaying the rotated first cookie must fail (401) and revoke the entire token family
+    replay_cookies = {"kavach_refresh_token": first_cookie}
+    if csrf_cookie:
+        replay_cookies["kavach_csrf_token"] = csrf_cookie
     replay_resp = await client.post(
         "/api/v1/auth/refresh",
-        cookies={"kavach_refresh_token": first_cookie},
-        headers={"X-Requested-With": "XMLHttpRequest"},
+        cookies=replay_cookies,
+        headers=csrf_headers,
     )
     assert replay_resp.status_code == 401
     assert any(ev.action == "auth.refresh.reuse_detected" for ev in store.audit_logs)

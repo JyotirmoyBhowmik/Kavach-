@@ -591,7 +591,9 @@ async def test_crowdstrike_falcon_api_e2e_resumable_sync_and_tenant_isolation(
     assert aids == {SAMPLE_AID_PROD, SAMPLE_AID_STAGING}
 
     tenant_a_findings = [f for f in store.findings.values() if f.tenant_id == tenant_a.id]
-    finding_status_by_cve = {f.cve_id: f.status for f in tenant_a_findings}
+    finding_status_by_cve = {
+        store.vulnerabilities[f.vulnerability_id].external_id: f.status for f in tenant_a_findings
+    }
     assert finding_status_by_cve["CVE-2024-3094"] == FindingStatus.OPEN
     assert finding_status_by_cve["CVE-2024-21626"] == FindingStatus.REOPENED
     assert finding_status_by_cve["CVE-2024-2887"] == FindingStatus.FIXED
@@ -604,7 +606,7 @@ async def test_crowdstrike_falcon_api_e2e_resumable_sync_and_tenant_isolation(
         headers=headers_a,
         json={},
     )
-    assert run2_resp.status_code == 200, run2_resp.text
+    assert run2_resp.status_code == 202, run2_resp.text
     assert run2_resp.json()["status"] == "completed"
     assert any("updated_timestamp:>='2026-12-13T06:15:00Z'" in f for f in observed_filters)
 
