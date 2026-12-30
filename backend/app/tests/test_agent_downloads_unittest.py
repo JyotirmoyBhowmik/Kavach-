@@ -61,6 +61,7 @@ class AgentDownloadsServiceTests(unittest.TestCase):
             [{"tag_name": "v1.0.0", "draft": False, "assets": []}],
             [{"tag_name": "agent-v1.0.0", "draft": True, "assets": []}],
         ):
+
             def _fetch(
                 _u: str,
                 _h: dict[str, str],
