@@ -1,10 +1,15 @@
-name: Supply Chain (SBOM, Cosign & Provenance)
+name: Supply Chain (SBOM, Cosign, Authenticode & Provenance)
 
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      container_image:
+        description: Optional container image ref (e.g. ghcr.io/org/kavach-api:v1.0.0) to sign
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -31,8 +36,70 @@ jobs:
         with:
           subject-path: artifacts/kavach-sbom.cdx.json
 
+      - name: Install Cosign (keyless OIDC image signing)
+        if: ${{ github.event.inputs.container_image != '' }}
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign container image with Cosign (keyless Sigstore OIDC)
+        if: ${{ github.event.inputs.container_image != '' }}
+        env:
+          IMAGE_REF: ${{ github.event.inputs.container_image }}
+        run: cosign sign --yes "${IMAGE_REF}"
+
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@v4
         with:
           name: kavach-supply-chain-sbom
           path: artifacts/kavach-sbom.cdx.json
+
+  sign-windows-agent:
+    runs-on: windows-latest
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Windows Authenticode secrets
+        id: check
+        shell: pwsh
+        env:
+          CERT_B64: ${{ secrets.WINDOWS_SIGN_CERT_BASE64 }}
+          CERT_PW: ${{ secrets.WINDOWS_SIGN_CERT_PASSWORD }}
+        run: |
+          if ($env:CERT_B64 -and $env:CERT_PW) {
+            "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            Write-Host "Skipping Authenticode signing: WINDOWS_SIGN_CERT_BASE64 / PASSWORD not set."
+            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
+      - name: Set up Go
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Build and Authenticode-sign Windows agent binary
+        if: steps.check.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          CERT_B64: ${{ secrets.WINDOWS_SIGN_CERT_BASE64 }}
+          CERT_PW: ${{ secrets.WINDOWS_SIGN_CERT_PASSWORD }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Push-Location agent
+          go build -trimpath -o ..\dist\kavach-agent-windows-amd64.exe .\cmd\kavach-agent
+          Pop-Location
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_B64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          & $signtool sign /f $pfx /p $env:CERT_PW /fd SHA256 `
+            /tr http://timestamp.digicert.com /td SHA256 dist\kavach-agent-windows-amd64.exe
+          Remove-Item -Force $pfx
+
+      - name: Upload signed Windows agent artifact
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kavach-agent-windows-signed
+          path: dist/kavach-agent-windows-amd64.exe
