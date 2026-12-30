@@ -11,21 +11,21 @@ export interface E2ECredentials {
 
 export const E2E_ACCOUNTS: Record<string, E2ECredentials> = {
   tenantAAdmin: {
-    email: process.env.E2E_TENANT_A_ADMIN_EMAIL || 'admin@acme-fintech.kavach.test',
+    email: process.env.E2E_TENANT_A_ADMIN_EMAIL || 'admin@acme-fintech.kavach.example.com',
     password: process.env.E2E_TENANT_A_ADMIN_PASSWORD || 'KavachE2E!Admin#2026',
     totpSecret: process.env.E2E_TENANT_A_ADMIN_TOTP || 'JBSWY3DPEHPK3PXP',
     tenantSlug: 'acme-fintech',
     role: 'admin',
   },
   tenantAAnalyst: {
-    email: process.env.E2E_TENANT_A_ANALYST_EMAIL || 'analyst@acme-fintech.kavach.test',
+    email: process.env.E2E_TENANT_A_ANALYST_EMAIL || 'analyst@acme-fintech.kavach.example.com',
     password: process.env.E2E_TENANT_A_ANALYST_PASSWORD || 'KavachE2E!Analyst#2026',
     totpSecret: process.env.E2E_TENANT_A_ANALYST_TOTP || 'KRSXG5CTMVRXEZLU',
     tenantSlug: 'acme-fintech',
     role: 'analyst',
   },
   tenantBAdmin: {
-    email: process.env.E2E_TENANT_B_ADMIN_EMAIL || 'admin@meridian-health.kavach.test',
+    email: process.env.E2E_TENANT_B_ADMIN_EMAIL || 'admin@meridian-health.kavach.example.com',
     password: process.env.E2E_TENANT_B_ADMIN_PASSWORD || 'KavachE2E!TenantB#2026',
     totpSecret: process.env.E2E_TENANT_B_ADMIN_TOTP || 'MFRGGZDFMZTWQ2LK',
     tenantSlug: 'meridian-health',

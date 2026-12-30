@@ -81,14 +81,14 @@ def main() -> int:
         run_cmd(["docker", "compose", "exec", "-T", "api", "python", "scripts/seed_e2e.py"])
         tok_a, user_a = login_with_mfa(
             API_BASE,
-            email="admin@acme-fintech.kavach.test",
+            email="admin@acme-fintech.kavach.example.com",
             password=os.environ.get("E2E_TENANT_A_ADMIN_PASSWORD", "KavachE2E!Admin#2026"),
             tenant_slug="acme-fintech",
             totp_secret=os.environ.get("E2E_TENANT_A_ADMIN_TOTP", "JBSWY3DPEHPK3PXP"),
         )
         tok_b, _ = login_with_mfa(
             API_BASE,
-            email="admin@meridian-health.kavach.test",
+            email="admin@meridian-health.kavach.example.com",
             password=os.environ.get("E2E_TENANT_B_ADMIN_PASSWORD", "KavachE2E!TenantB#2026"),
             tenant_slug="meridian-health",
             totp_secret=os.environ.get("E2E_TENANT_B_ADMIN_TOTP", "MFRGGZDFMZTWQ2LK"),

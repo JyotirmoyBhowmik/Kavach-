@@ -117,7 +117,7 @@ func copyDirTree(t *testing.T, src, dst string) {
 
 func TestDockerComposeEndToEndAgentLifecycle(t *testing.T) {
 	baseURL := strings.TrimRight(envOrDefault("KAVACH_INTEGRATION_API_URL", "http://localhost:8000"), "/")
-	email := envOrDefault("KAVACH_INTEGRATION_EMAIL", "admin@acme-fintech.kavach.test")
+	email := envOrDefault("KAVACH_INTEGRATION_EMAIL", "admin@acme-fintech.kavach.example.com")
 	password := envOrDefault("KAVACH_INTEGRATION_PASSWORD", "KavachE2E!Admin#2026")
 	totpSecret := envOrDefault("KAVACH_INTEGRATION_TOTP_SECRET", "JBSWY3DPEHPK3PXP")
 	tenantSlug := envOrDefault("KAVACH_INTEGRATION_TENANT", "acme-fintech")
