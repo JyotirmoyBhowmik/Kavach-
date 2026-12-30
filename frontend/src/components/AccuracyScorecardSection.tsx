@@ -85,7 +85,7 @@ export function AccuracyScorecardSection() {
   };
 
   const overall = scorecard?.overall;
-  const ovTh = scorecard?.thresholds?.overall;
+  const ovTh = scorecard?.thresholds.overall;
 
   return (
     <div className="space-y-6">
@@ -265,7 +265,7 @@ export function AccuracyScorecardSection() {
 
           <section className="rounded-lg border border-slate-200 bg-white p-5">
             <h2 className="text-sm font-semibold text-slate-900">
-              Mismatch Diff ({scorecard?.mismatches?.length ?? 0})
+              Mismatch Diff ({scorecard?.mismatches.length ?? 0})
             </h2>
             {(scorecard?.mismatches ?? []).length === 0 ? (
               <p className="mt-2 text-xs text-slate-500">
@@ -388,7 +388,10 @@ export function AccuracyScorecardSection() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => void handleCopyCorpusCase(item.corpus_case!)}
+                          onClick={() => {
+                            const cc = item.corpus_case;
+                            if (cc) void handleCopyCorpusCase(cc);
+                          }}
                           className="inline-flex items-center gap-1 text-slate-700 hover:text-slate-900"
                         >
                           <Copy className="h-3 w-3" aria-hidden="true" />

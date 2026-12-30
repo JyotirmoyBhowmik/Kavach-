@@ -116,7 +116,6 @@ from app.models.matching import (
     VexSuppression,
     VulnerabilityMatchJob,
 )
-from app.models.onboarding import TenantOnboardingMetrics
 from app.models.mobile import (
     ClientType,
     DeviceSession,
@@ -126,6 +125,7 @@ from app.models.mobile import (
     PushProvider,
     PushToken,
 )
+from app.models.onboarding import TenantOnboardingMetrics
 from app.models.platform import (
     PlatformActingSession,
     PlatformAlert,

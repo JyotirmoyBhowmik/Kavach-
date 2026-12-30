@@ -420,10 +420,11 @@ def _parse_max_vector(encoded: str) -> dict[str, str]:
 
 
 def _v4_max_vectors(eq: str, val: int, sub_val: int = 0) -> list[dict[str, str]]:
-    if eq == "eq3":
-        raw = MAX_COMPOSED["eq3"][val][sub_val]  # type: ignore[index]
-    else:
-        raw = MAX_COMPOSED[eq][val]
+    raw = (
+        MAX_COMPOSED["eq3"][val][sub_val]  # type: ignore[index]
+        if eq == "eq3"
+        else MAX_COMPOSED[eq][val]
+    )
     return [_parse_max_vector(s) for s in raw]
 
 

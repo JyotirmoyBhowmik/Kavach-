@@ -19,8 +19,8 @@ export function DeveloperPortalSection() {
         event_types: string[];
         retry_backoff_seconds: number[];
       }>('/api/v1/webhooks/event-types');
-      setEventTypes(res.event_types ?? []);
-      setBackoffs(res.retry_backoff_seconds ?? []);
+      setEventTypes(res.event_types);
+      setBackoffs(res.retry_backoff_seconds);
     } catch (err) {
       setError(extractApiErrorMessage(err));
     }

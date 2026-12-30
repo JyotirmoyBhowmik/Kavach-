@@ -58,7 +58,7 @@ export function ComplianceSection() {
         apiClient.requestJson<{ checks: ComplianceCheck[] }>('/api/v1/compliance/catalog'),
       ]);
       setDashboard(dash);
-      setChecks(cat.checks ?? []);
+      setChecks(cat.checks);
     } catch (err) {
       setError(extractApiErrorMessage(err));
     } finally {
@@ -143,7 +143,7 @@ export function ComplianceSection() {
         ))}
       </div>
 
-      {(dashboard?.drift_alerts?.length ?? 0) > 0 && (
+      {(dashboard?.drift_alerts.length ?? 0) > 0 && (
         <section className="rounded-lg border border-amber-300 bg-amber-50 p-4">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-amber-900">
             <AlertTriangle className="h-4 w-4" aria-hidden="true" />

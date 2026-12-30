@@ -13,6 +13,7 @@ import (
 // Fixed allowlist of read-only binaries the agent is permitted to look up and invoke
 // via Env.RunReadCmd. No server-supplied binary names or command strings are permitted.
 var allowedCollectorBinaries = map[string]bool{
+	"brew":           true,
 	"firewall-cmd":   true,
 	"snap":           true,
 	"flatpak":        true,

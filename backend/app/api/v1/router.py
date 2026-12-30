@@ -6,8 +6,8 @@ from app.api.agent_downloads import agent_downloads_v1_router
 from app.api.agentless import agentless_v1_router
 from app.api.agents_admin import agents_admin_v1_router
 from app.api.assessments import assessments_v1_router
-from app.api.assistant import assistant_v1_router
 from app.api.assets import assets_v1_router
+from app.api.assistant import assistant_v1_router
 from app.api.auth import auth_v1_router
 from app.api.collectors import collectors_v1_router
 from app.api.compliance import compliance_v1_router

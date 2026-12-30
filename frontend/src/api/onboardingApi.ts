@@ -69,7 +69,7 @@ export async function deleteDemoTenantApi(
   client: KavachApiClient,
   tenantId: string,
 ): Promise<void> {
-  await client.requestJson<void>(
+  await client.requestJson<unknown>(
     `/api/v1/onboarding/demo-tenant/${encodeURIComponent(tenantId)}`,
     { method: 'DELETE' },
   );

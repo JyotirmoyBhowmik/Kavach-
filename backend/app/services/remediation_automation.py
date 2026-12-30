@@ -145,15 +145,16 @@ class OwnershipRule:
 def resolve_owner_team(
     *,
     rules: list[OwnershipRule],
-    asset_tags: dict[str, str] = {},
+    asset_tags: dict[str, str] | None = None,
     group: str | None = None,
     domain: str | None = None,
     software_type: str | None = None,
     fallback_team: str = "security-triage",
 ) -> str:
     """Route remediation work by asset tag, group, domain, or software type."""
+    tags = asset_tags or {}
     for rule in sorted(rules, key=lambda r: r.priority):
-        if rule.match_tag_key and asset_tags.get(rule.match_tag_key) != rule.match_tag_value:
+        if rule.match_tag_key and tags.get(rule.match_tag_key) != rule.match_tag_value:
             continue
         if rule.match_group and (group or "").lower() != rule.match_group.lower():
             continue

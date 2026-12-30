@@ -43,25 +43,28 @@ def compute_minutes_between(start: datetime | None, end: datetime | None) -> flo
     return round(max(0.0, (e - s).total_seconds() / 60.0), 1)
 
 
-def build_install_commands(*, api_origin: str, enrollment_token: str = "<TOKEN>") -> dict[str, str]:
+def build_install_commands(
+    *, api_origin: str, enrollment_token: str | None = None
+) -> dict[str, str]:
     """Return OS-specific one-line agent install commands using the real download endpoints."""
     base = api_origin.rstrip("/")
+    token = enrollment_token or "<TOKEN>"
     return {
         "linux": (
             f"curl -fsSL {base}/api/v1/agents/downloads/linux-amd64 -o /tmp/kavach-agent "
             f"&& chmod +x /tmp/kavach-agent "
-            f"&& sudo /tmp/kavach-agent install --server {base} --token {enrollment_token}"
+            f"&& sudo /tmp/kavach-agent install --server {base} --token {token}"
         ),
         "macos": (
             f"curl -fsSL {base}/api/v1/agents/downloads/darwin-arm64 -o /tmp/kavach-agent "
             f"&& chmod +x /tmp/kavach-agent "
-            f"&& sudo /tmp/kavach-agent install --server {base} --token {enrollment_token}"
+            f"&& sudo /tmp/kavach-agent install --server {base} --token {token}"
         ),
         "windows": (
             f"Invoke-WebRequest -Uri '{base}/api/v1/agents/downloads/windows-amd64.exe' "
             f"-OutFile '$env:TEMP\\kavach-agent.exe'; "
             f"& '$env:TEMP\\kavach-agent.exe' install "
-            f"--server '{base}' --token '{enrollment_token}'"
+            f"--server '{base}' --token '{token}'"
         ),
     }
 

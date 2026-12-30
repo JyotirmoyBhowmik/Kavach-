@@ -55,7 +55,7 @@ export function OnboardingWizardSection() {
     void loadAll();
   }, [loadAll]);
 
-  const rawCommand = status?.install_commands?.[osChoice] ?? '';
+  const rawCommand = status?.install_commands[osChoice] ?? '';
   const installCommand = tokenInput.trim()
     ? rawCommand.replace(/<TOKEN>/g, tokenInput.trim())
     : rawCommand;
