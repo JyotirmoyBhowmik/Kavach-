@@ -136,9 +136,7 @@ class _StubResumableConnector:
                     name="srv-sched-01",
                     hostname="srv-sched-01.prod.internal",
                     ip_address="10.42.0.10",
-                    identifiers=(
-                        NormalizedAssetIdentifier(kind="hostname", value="srv-sched-01"),
-                    ),
+                    identifiers=(NormalizedAssetIdentifier(kind="hostname", value="srv-sched-01"),),
                 ),
             )
             return ConnectorBatch(

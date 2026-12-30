@@ -19,7 +19,7 @@ RUN_PG_TESTS = os.environ.get("RUN_PG_TESTS") == "1"
 def test_app_main_import_smoke() -> None:
     """Smoke-test that FastAPI app imports and mounts v1 + probe routes."""
     assert app.title
-    route_paths = {getattr(route, "path", "") for route in app.routes}
+    route_paths = set(app.openapi().get("paths", {}).keys())
     assert "/live" in route_paths
     assert "/health" in route_paths
     assert "/ready" in route_paths

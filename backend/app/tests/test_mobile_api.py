@@ -708,7 +708,7 @@ def test_openapi_spec_is_deterministic_and_sdk_ready(app: FastAPI) -> None:
     assert "ErrorCode" in schemas
     assert "TOKEN_REUSE_DETECTED" in schemas["ErrorCode"]["enum"]
     assert "INVALID_CURSOR" in schemas["ErrorCode"]["enum"]
-    assert "ErrorEnvelope" in schemas
+    assert "ProblemDetails" in schemas
     assert "BearerAuth" in schema_a["components"]["securitySchemes"]
 
 
