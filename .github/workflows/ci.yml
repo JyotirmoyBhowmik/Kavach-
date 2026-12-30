@@ -575,31 +575,28 @@ jobs:
         run: npm install --global vercel@latest
       - name: Deploy Backend Preview to Vercel (bound to Neon PR branch)
         id: vercel_backend
-        working-directory: backend
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_BACKEND_PROJECT_ID }}
           PREVIEW_DB_URL_POOLED: ${{ steps.neon_branch.outputs.db_url_pooled }}
         run: |
-          vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
-          vercel build --token="$VERCEL_TOKEN"
-          API_URL=$(vercel deploy --prebuilt --token="$VERCEL_TOKEN" \
+          rm -rf .vercel
+          API_URL=$(vercel deploy --yes --token="$VERCEL_TOKEN" \
             -e DATABASE_URL="$PREVIEW_DB_URL_POOLED" -e APP_ENV="staging" \
-            -e SENTRY_ENVIRONMENT="preview-pr-${{ github.event.number }}" -e SENTRY_RELEASE="${{ github.sha }}")
+            -e SENTRY_ENVIRONMENT="preview-pr-${{ github.event.number }}" -e SENTRY_RELEASE="${{ github.sha }}" | tail -n 1)
           echo "preview_api_url=$API_URL" >> "$GITHUB_OUTPUT"
       - name: Deploy Frontend Preview to Vercel
         id: vercel_frontend
-        working-directory: frontend
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_FRONTEND_PROJECT_ID }}
           VITE_API_BASE_URL: ${{ steps.vercel_backend.outputs.preview_api_url }}
         run: |
-          vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
-          vercel build --token="$VERCEL_TOKEN" -b VITE_API_BASE_URL="$VITE_API_BASE_URL"
-          echo "preview_url=$(vercel deploy --prebuilt --token="$VERCEL_TOKEN")" >> "$GITHUB_OUTPUT"
+          rm -rf .vercel
+          WEB_URL=$(vercel deploy --yes --token="$VERCEL_TOKEN" -b VITE_API_BASE_URL="$VITE_API_BASE_URL" | tail -n 1)
+          echo "preview_url=$WEB_URL" >> "$GITHUB_OUTPUT"
       - name: Smoke test preview /live and /health endpoints
         env:
           PREVIEW_API_URL: ${{ steps.vercel_backend.outputs.preview_api_url }}
@@ -653,26 +650,24 @@ jobs:
         run: npm install --global vercel@latest
       - name: Deploy Backend Production to Vercel
         id: vercel_prod_backend
-        working-directory: backend
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_BACKEND_PROJECT_ID }}
         run: |
-          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-          vercel build --prod --token="$VERCEL_TOKEN"
-          echo "api_url=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN" -e SENTRY_RELEASE="${{ github.sha }}")" >> "$GITHUB_OUTPUT"
+          rm -rf .vercel
+          API_URL=$(vercel deploy --prod --yes --token="$VERCEL_TOKEN" -e SENTRY_RELEASE="${{ github.sha }}" | tail -n 1)
+          echo "api_url=$API_URL" >> "$GITHUB_OUTPUT"
       - name: Deploy Frontend Production to Vercel
         id: vercel_prod_frontend
-        working-directory: frontend
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_FRONTEND_PROJECT_ID }}
         run: |
-          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-          vercel build --prod --token="$VERCEL_TOKEN"
-          echo "web_url=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")" >> "$GITHUB_OUTPUT"
+          rm -rf .vercel
+          WEB_URL=$(vercel deploy --prod --yes --token="$VERCEL_TOKEN" | tail -n 1)
+          echo "web_url=$WEB_URL" >> "$GITHUB_OUTPUT"
       - name: Post-deploy production health & readiness verification
         env:
           PROD_API_URL: ${{ vars.PRODUCTION_API_URL || steps.vercel_prod_backend.outputs.api_url }}
