@@ -18,7 +18,7 @@ def normalize_severity(raw: str | int | float | None) -> Severity:
     """Normalize scanner-specific severity labels or numeric ranks into canonical Severity."""
     if raw is None:
         return Severity.INFO
-    if isinstance(raw, (int, float)):
+    if isinstance(raw, int | float):
         num = float(raw)
         if num >= 4.0:
             return Severity.CRITICAL

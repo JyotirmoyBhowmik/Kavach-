@@ -142,7 +142,10 @@ class CredentialEncryptionService:
     @classmethod
     def from_settings(cls, settings: Settings) -> CredentialEncryptionService:
         """Instantiate from Settings. Production requires ENCRYPTION_KEY; dev/test falls back safely."""
-        if settings.encryption_key is not None and settings.encryption_key.get_secret_value().strip():
+        if (
+            settings.encryption_key is not None
+            and settings.encryption_key.get_secret_value().strip()
+        ):
             primary_spec = settings.encryption_key.get_secret_value().strip()
         elif settings.app_env == "production":
             raise EncryptionError("ENCRYPTION_KEY environment variable is required in production.")

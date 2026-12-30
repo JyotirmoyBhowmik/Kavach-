@@ -383,9 +383,7 @@ async def seed_database(
                     now,
                 )
                 # Resolve actual tenant_id in case slug already existed
-                tenant_id = await conn.fetchval(
-                    "SELECT id FROM tenants WHERE slug = $1", spec.slug
-                )
+                tenant_id = await conn.fetchval("SELECT id FROM tenants WHERE slug = $1", spec.slug)
                 summary_counts["tenants"] += 1
 
                 # Upsert SLA policy per severity
@@ -557,8 +555,8 @@ async def seed_database(
                     )
                     epss_pct = round(min(0.999, epss_score + rng.uniform(0.02, 0.25)), 4)
                     kev_due = (
-                        date.today() + timedelta(days=rng.randint(-15, 21))
-                    ) if is_kev else None
+                        (date.today() + timedelta(days=rng.randint(-15, 21))) if is_kev else None
+                    )
                     title = f"{family_title} ({external_id})"
                     refs = json.dumps(
                         [f"https://nvd.nist.gov/vuln/detail/{cve_id}"] if cve_id else []
@@ -873,9 +871,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--database-url",
         type=str,
-        default=(
-            os.environ.get("MIGRATION_DATABASE_URL") or os.environ.get("DATABASE_URL") or ""
-        ),
+        default=(os.environ.get("MIGRATION_DATABASE_URL") or os.environ.get("DATABASE_URL") or ""),
         help="PostgreSQL connection URL (defaults to MIGRATION_DATABASE_URL or DATABASE_URL).",
     )
     parser.add_argument(

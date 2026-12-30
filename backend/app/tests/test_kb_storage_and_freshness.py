@@ -46,7 +46,18 @@ def _load_json(name: str) -> object:
 class KbStorageAndFreshnessTests(unittest.TestCase):
     def test_scoping_defaults_to_inventory_and_supports_admin_override(self) -> None:
         base_scope = resolve_effective_kb_scope(
-            enabled_sources=["osv", "nvd", "cisa_kev", "epss", "debian", "ubuntu", "rocky", "alpine", "redhat", "msrc"],
+            enabled_sources=[
+                "osv",
+                "nvd",
+                "cisa_kev",
+                "epss",
+                "debian",
+                "ubuntu",
+                "rocky",
+                "alpine",
+                "redhat",
+                "msrc",
+            ],
             inventory_ecosystems=["pypi"],
             inventory_os_tuples=[("linux", "Debian", "12")],
             auto_discover=True,
@@ -126,7 +137,9 @@ class KbStorageAndFreshnessTests(unittest.TestCase):
         by_feed = estimate_storage_by_feed([compacted])
         self.assertEqual(by_feed["nvd:cve2"], compact_bytes)
 
-    def test_pruning_with_fixture_feeds_keeps_active_scope_and_kev_drops_rejected_superseded_and_unused(self) -> None:
+    def test_pruning_with_fixture_feeds_keeps_active_scope_and_kev_drops_rejected_superseded_and_unused(
+        self,
+    ) -> None:
         deb_advs = parse_debian_tracker_payload(
             _load_json("debian_tracker_sample.json"),
             allowed_codenames=frozenset({"bookworm"}),
@@ -157,7 +170,14 @@ class KbStorageAndFreshnessTests(unittest.TestCase):
         advisory_rows: list[dict[str, object]] = []
         range_rows: list[dict[str, object]] = []
 
-        def _add(row_id: str, adv: object, *, cvss_status: str = "scored", is_kev: bool = False, modified_at: datetime = now) -> None:
+        def _add(
+            row_id: str,
+            adv: object,
+            *,
+            cvss_status: str = "scored",
+            is_kev: bool = False,
+            modified_at: datetime = now,
+        ) -> None:
             advisory_rows.append(
                 {
                     "id": row_id,

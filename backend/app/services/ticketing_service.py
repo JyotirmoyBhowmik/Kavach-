@@ -128,11 +128,7 @@ def compute_ticketing_webhook_signature(
     timestamp: str | None = None,
 ) -> str:
     """Compute ``sha256=<hex>`` over raw body or ``f'{timestamp}.' + raw_body``."""
-    signed = (
-        f"{timestamp}.".encode("utf-8") + raw_body
-        if timestamp
-        else raw_body
-    )
+    signed = f"{timestamp}.".encode() + raw_body if timestamp else raw_body
     digest = hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
     return f"sha256={digest}"
 
@@ -304,7 +300,9 @@ class TicketingIntegrationService:
                 ip_address=ip_address,
                 details={"reason": "tenant_admin_required"},
             )
-            raise AuthorizationError("Only tenant_admin users can configure Jira or ServiceNow integrations.")
+            raise AuthorizationError(
+                "Only tenant_admin users can configure Jira or ServiceNow integrations."
+            )
 
         safe_base_url = validate_webhook_target_url(
             payload.base_url,
@@ -675,7 +673,9 @@ class TicketingIntegrationService:
             api_token = str(secrets_dict.get("api_token") or "").strip()
             if not api_token:
                 continue
-            auth_user = str((integration.config or {}).get("auth_email_or_username") or "kavach").strip()
+            auth_user = str(
+                (integration.config or {}).get("auth_email_or_username") or "kavach"
+            ).strip()
 
             try:
                 await self._dispatch_remote_ticket_status_update(
@@ -721,7 +721,9 @@ class TicketingIntegrationService:
             integration_id=integration_id,
         )
         if integration is None or integration.provider != provider.value:
-            raise NotFoundError(f"{provider.value.title()} integration was not found for this tenant.")
+            raise NotFoundError(
+                f"{provider.value.title()} integration was not found for this tenant."
+            )
 
         if not integration.is_enabled or not integration.two_way_sync_enabled:
             raise KavachError(
@@ -926,16 +928,16 @@ class TicketingIntegrationService:
         # ServiceNow
         result = payload.get("result") if isinstance(payload.get("result"), dict) else payload
         key = str(result.get("number") or result.get("ticket_key") or "").strip() or None
-        status_val = str(
-            result.get("state_label")
-            or result.get("state")
-            or result.get("status")
-            or ""
-        ).strip() or None
+        status_val = (
+            str(
+                result.get("state_label") or result.get("state") or result.get("status") or ""
+            ).strip()
+            or None
+        )
         return key, status_val
 
     def _basic_auth_header(self, username: str, token: str) -> str:
-        encoded = base64.b64encode(f"{username}:{token}".encode("utf-8")).decode("ascii")
+        encoded = base64.b64encode(f"{username}:{token}".encode()).decode("ascii")
         return f"Basic {encoded}"
 
     async def _dispatch_remote_ticket_create(
@@ -1048,7 +1050,9 @@ class TicketingIntegrationService:
             "Content-Type": "application/json",
         }
         if integration.provider == TicketingProvider.JIRA.value:
-            endpoint = f"{safe_base}/rest/api/3/issue/{quote(ticket.external_ticket_key)}/transitions"
+            endpoint = (
+                f"{safe_base}/rest/api/3/issue/{quote(ticket.external_ticket_key)}/transitions"
+            )
             resp = await self._send_http(
                 "POST",
                 endpoint,

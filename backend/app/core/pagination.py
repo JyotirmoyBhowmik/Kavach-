@@ -76,9 +76,7 @@ def decode_cursor(
     raw_val = parsed.get("v")
 
     if sort_by != expected_sort_by or sort_dir != expected_sort_dir:
-        raise InvalidCursorError(
-            "Pagination cursor does not match the requested sort order."
-        )
+        raise InvalidCursorError("Pagination cursor does not match the requested sort order.")
 
     try:
         item_id = UUID(str(raw_id))

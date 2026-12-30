@@ -456,7 +456,12 @@ class AssetMatchCandidate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="ck_asset_match_candidates_distinct_assets",
         ),
         Index("ix_asset_match_candidates_tenant_status", "tenant_id", "status"),
-        Index("ix_asset_match_candidates_tenant_assets", "tenant_id", "source_asset_id", "target_asset_id"),
+        Index(
+            "ix_asset_match_candidates_tenant_assets",
+            "tenant_id",
+            "source_asset_id",
+            "target_asset_id",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -554,6 +559,3 @@ class TenantSourcePriority(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), nullable=True
     )
-
-
-

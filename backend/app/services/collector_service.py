@@ -39,6 +39,11 @@ from app.repositories.audit_repository import AuditRepository
 from app.repositories.collector_repository import CollectorRepository
 from app.repositories.connector_repository import ConnectorRepository
 from app.repositories.iam_repository import IamRepository
+from app.schemas.agentless import (
+    CollectorJobResultRequest,
+    CollectorJobResultResponse,
+    CollectorPollJobsResponse,
+)
 from app.schemas.collector import (
     CollectorAlertListResponse,
     CollectorBatchIngestRequest,
@@ -58,11 +63,6 @@ from app.schemas.collector import (
     CollectorUpdateRequest,
     SignedCollectorConfigEnvelope,
     validate_idempotency_key,
-)
-from app.schemas.agentless import (
-    CollectorJobResultRequest,
-    CollectorJobResultResponse,
-    CollectorPollJobsResponse,
 )
 from app.services.scan_service import ScanService
 
@@ -84,7 +84,7 @@ def compute_collector_request_signature(
     raw_body: bytes,
 ) -> str:
     """Compute ``sha256=<hex>`` HMAC over ``f"{timestamp}.{idempotency_key}." + raw_body``."""
-    prefix = f"{timestamp}.{idempotency_key}.".encode("utf-8")
+    prefix = f"{timestamp}.{idempotency_key}.".encode()
     digest = hmac.new(signing_secret.encode("utf-8"), prefix + raw_body, hashlib.sha256).hexdigest()
     return f"sha256={digest}"
 
@@ -98,7 +98,7 @@ def derive_collector_config_key(
     """Derive a per-collector HMAC key so compromising one collector never exposes the server master key."""
     return hmac.new(
         master_key.encode("utf-8"),
-        f"kavach-collector-config-v1:{tenant_id}:{collector_id}".encode("utf-8"),
+        f"kavach-collector-config-v1:{tenant_id}:{collector_id}".encode(),
         hashlib.sha256,
     ).hexdigest()
 
@@ -270,7 +270,9 @@ class CollectorService:
 
         existing = await self._repo.get_by_name(tenant_id=principal.tenant_id, name=payload.name)
         if existing is not None:
-            raise ConflictError(f"A collector named '{payload.name}' already exists in this tenant.")
+            raise ConflictError(
+                f"A collector named '{payload.name}' already exists in this tenant."
+            )
 
         now = datetime.now(UTC)
         enrollment_token = f"kvc_enroll_{secrets.token_urlsafe(36)}"
@@ -662,7 +664,10 @@ class CollectorService:
             ) from exc
 
         now = datetime.now(UTC)
-        was_offline = collector.status == CollectorStatus.OFFLINE.value or collector.offline_alerted_at is not None
+        was_offline = (
+            collector.status == CollectorStatus.OFFLINE.value
+            or collector.offline_alerted_at is not None
+        )
         collector.status = CollectorStatus.ACTIVE.value
         collector.version = payload.version.strip()[:64]
         collector.host_info = _sanitize_host_info(payload.host_info)
@@ -683,7 +688,8 @@ class CollectorService:
 
         rotation_recommended = bool(
             collector.credential_expires_at is not None
-            and collector.credential_expires_at - now <= timedelta(days=COLLECTOR_ROTATION_WINDOW_DAYS)
+            and collector.credential_expires_at - now
+            <= timedelta(days=COLLECTOR_ROTATION_WINDOW_DAYS)
         )
         signed_config = sign_collector_config(
             config_verification_key=self._config_key_for(collector),
@@ -1221,7 +1227,10 @@ class CollectorService:
         matched_secret_encrypted: str | None = None
 
         if collector.credential_hash and hmac.compare_digest(collector.credential_hash, token_hash):
-            if collector.credential_expires_at is not None and collector.credential_expires_at <= now:
+            if (
+                collector.credential_expires_at is not None
+                and collector.credential_expires_at <= now
+            ):
                 raise AuthenticationError(
                     "Collector credential has expired; re-enroll or rotate credentials.",
                     code=ErrorCode.TOKEN_EXPIRED,
@@ -1367,28 +1376,30 @@ class CollectorService:
         return elapsed > self._settings.collector_offline_threshold_seconds
 
     async def _sync_offline_state_if_needed(self, collector: Collector, *, now: datetime) -> None:
-        if self._is_collector_offline(collector, now=now):
-            if collector.status != CollectorStatus.OFFLINE.value or collector.offline_alerted_at is None:
-                collector.status = CollectorStatus.OFFLINE.value
-                if collector.offline_alerted_at is None:
-                    collector.offline_alerted_at = now
-                    await self._audit_collector(
-                        tenant_id=collector.tenant_id,
-                        collector_id=collector.id,
-                        action="collector.offline_alert",
-                        outcome="failure",
-                        ip_address=None,
-                        details={
-                            "name": collector.name,
-                            "last_heartbeat": (
-                                collector.last_heartbeat.isoformat()
-                                if collector.last_heartbeat
-                                else None
-                            ),
-                            "threshold_seconds": self._settings.collector_offline_threshold_seconds,
-                        },
-                    )
-                await self._repo.save_collector(collector)
+        if self._is_collector_offline(collector, now=now) and (
+            collector.status != CollectorStatus.OFFLINE.value
+            or collector.offline_alerted_at is None
+        ):
+            collector.status = CollectorStatus.OFFLINE.value
+            if collector.offline_alerted_at is None:
+                collector.offline_alerted_at = now
+                await self._audit_collector(
+                    tenant_id=collector.tenant_id,
+                    collector_id=collector.id,
+                    action="collector.offline_alert",
+                    outcome="failure",
+                    ip_address=None,
+                    details={
+                        "name": collector.name,
+                        "last_heartbeat": (
+                            collector.last_heartbeat.isoformat()
+                            if collector.last_heartbeat
+                            else None
+                        ),
+                        "threshold_seconds": self._settings.collector_offline_threshold_seconds,
+                    },
+                )
+            await self._repo.save_collector(collector)
 
     def _to_response(
         self,
@@ -1439,7 +1450,9 @@ class CollectorService:
     @staticmethod
     def _require_admin(principal: Principal) -> None:
         if principal.role not in (Role.PLATFORM_ADMIN, Role.TENANT_ADMIN):
-            raise AuthorizationError("Only tenant or platform administrators may manage collectors.")
+            raise AuthorizationError(
+                "Only tenant or platform administrators may manage collectors."
+            )
 
     async def _load_authorized(
         self,

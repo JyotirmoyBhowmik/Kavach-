@@ -31,7 +31,9 @@ def upgrade() -> None:
         sa.Column("ip", sa.String(length=45), nullable=True),
         sa.Column("environment", sa.String(length=16), nullable=False),
         sa.Column("criticality", sa.SmallInteger(), nullable=False, server_default=sa.text("3")),
-        sa.Column("internet_exposed", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+        sa.Column(
+            "internet_exposed", sa.Boolean(), nullable=False, server_default=sa.text("false")
+        ),
         sa.Column(
             "tags",
             postgresql.JSONB(astext_type=sa.Text()),
@@ -63,7 +65,9 @@ def upgrade() -> None:
             name="fk_assets_owner_team_id",
             ondelete="RESTRICT",
         ),
-        sa.CheckConstraint("criticality >= 1 AND criticality <= 5", name="ck_assets_criticality_range"),
+        sa.CheckConstraint(
+            "criticality >= 1 AND criticality <= 5", name="ck_assets_criticality_range"
+        ),
         sa.CheckConstraint(
             "type IN ('host', 'application', 'container', 'cloud_resource')",
             name="ck_assets_type_valid",

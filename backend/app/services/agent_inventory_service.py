@@ -26,7 +26,9 @@ from app.schemas.agent import (
 )
 
 
-def parse_inventory_payload(raw_bytes: bytes) -> AgentInventorySnapshotPayload | AgentInventoryDeltaPayload:
+def parse_inventory_payload(
+    raw_bytes: bytes,
+) -> AgentInventorySnapshotPayload | AgentInventoryDeltaPayload:
     """Strictly parse and schema-validate full snapshot or delta payloads."""
     try:
         parsed = json.loads(raw_bytes.decode("utf-8"))
@@ -128,15 +130,23 @@ class AgentInventoryService:
         )
         if existing is not None:
             if not hmac.compare_digest(existing.payload_sha256, payload_sha256):
-                raise ConflictError("Idempotency-Key was already used with a different payload digest.")
+                raise ConflictError(
+                    "Idempotency-Key was already used with a different payload digest."
+                )
             summary = existing.response_summary or {}
             return AgentInventoryIngestResponse(
                 agent_id=agent.id,
                 asset_id=agent.asset_id,
-                snapshot_id=UUID(str(summary.get("snapshot_id") or existing.snapshot_id or agent.last_snapshot_id)),
+                snapshot_id=UUID(
+                    str(
+                        summary.get("snapshot_id") or existing.snapshot_id or agent.last_snapshot_id
+                    )
+                ),
                 mode=summary.get("mode", "full"),
                 sequence=int(summary.get("sequence", agent.last_inventory_sequence)),
-                state_digest_sha256=str(summary.get("state_digest_sha256", agent.last_state_digest_sha256 or "")),
+                state_digest_sha256=str(
+                    summary.get("state_digest_sha256", agent.last_state_digest_sha256 or "")
+                ),
                 deduplicated=bool(summary.get("deduplicated", False)),
                 replayed=True,
                 packages_total=int(summary.get("packages_total", 0)),
@@ -186,9 +196,8 @@ class AgentInventoryService:
     async def _ingest_full_snapshot(
         self, *, agent: Agent, payload: AgentInventorySnapshotPayload, now: datetime
     ) -> AgentInventoryIngestResponse:
-        if (
-            agent.last_state_digest_sha256
-            and hmac.compare_digest(agent.last_state_digest_sha256, payload.state_digest_sha256)
+        if agent.last_state_digest_sha256 and hmac.compare_digest(
+            agent.last_state_digest_sha256, payload.state_digest_sha256
         ):
             latest = await self._snapshot_repo.get_latest_snapshot(
                 tenant_id=agent.tenant_id, agent_id=agent.id
@@ -210,7 +219,9 @@ class AgentInventoryService:
                 replayed=False,
                 packages_total=latest.package_count if latest else len(payload.packages),
                 ports_total=latest.port_count if latest else len(payload.listening_ports),
-                config_checks_total=latest.config_check_count if latest else len(payload.configuration_checks),
+                config_checks_total=(
+                    latest.config_check_count if latest else len(payload.configuration_checks)
+                ),
                 retained_snapshots=1,
                 received_at=now,
             )
@@ -284,7 +295,9 @@ class AgentInventoryService:
             or payload.base_snapshot_id != agent.last_snapshot_id
             or payload.base_sequence != agent.last_inventory_sequence
             or not agent.last_state_digest_sha256
-            or not hmac.compare_digest(agent.last_state_digest_sha256, payload.base_state_digest_sha256)
+            or not hmac.compare_digest(
+                agent.last_state_digest_sha256, payload.base_state_digest_sha256
+            )
         ):
             raise KavachError(
                 code=ErrorCode.AGENT_DELTA_BASE_MISMATCH,
@@ -305,7 +318,11 @@ class AgentInventoryService:
             tenant_id=agent.tenant_id, agent_id=agent.id
         )
         new_snapshot_id = payload.snapshot_id or uuid4()
-        os_info = payload.os.model_dump(mode="json") if payload.os else (prev_snapshot.os_info if prev_snapshot else {})
+        os_info = (
+            payload.os.model_dump(mode="json")
+            if payload.os
+            else (prev_snapshot.os_info if prev_snapshot else {})
+        )
         kernel_info = (
             payload.kernel_build.model_dump(mode="json")
             if payload.kernel_build
@@ -345,8 +362,12 @@ class AgentInventoryService:
                 },
                 "ports": {
                     "added": len(payload.listening_ports.added) if payload.listening_ports else 0,
-                    "updated": len(payload.listening_ports.updated) if payload.listening_ports else 0,
-                    "removed": len(payload.listening_ports.removed) if payload.listening_ports else 0,
+                    "updated": (
+                        len(payload.listening_ports.updated) if payload.listening_ports else 0
+                    ),
+                    "removed": (
+                        len(payload.listening_ports.removed) if payload.listening_ports else 0
+                    ),
                 },
             },
         )

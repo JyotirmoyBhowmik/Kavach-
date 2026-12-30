@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, desc, func, or_, select, update
+from sqlalchemy import desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent import Agent, AgentStatus
@@ -37,7 +37,11 @@ from app.models.remediation import (
 )
 from app.models.scan import Finding, Vulnerability
 from app.repositories.base import TenantScopedRepository
-from app.services.agentless.authorization import ScopePolicySpec, TargetsSpec, authorize_scan_request
+from app.services.agentless.authorization import (
+    ScopePolicySpec,
+    TargetsSpec,
+    authorize_scan_request,
+)
 from app.services.agentless.signer import build_signed_scan_job_envelope
 from app.services.remediation_loop import AgentCandidate, ScanScopeCandidate
 from app.services.risk_scoring import CLOSED_SLA_STATUSES
@@ -106,7 +110,7 @@ class FindingRepository(TenantScopedRepository):
             User.tenant_id == self._require_tenant_id(tenant_id),
             User.id.in_(ids),
         )
-        return {uid: email for uid, email in (await self._session.execute(stmt)).all()}
+        return dict((await self._session.execute(stmt)).all())
 
     async def _resolve_group_names(
         self, *, tenant_id: UUID, group_ids: Sequence[UUID]
@@ -118,7 +122,7 @@ class FindingRepository(TenantScopedRepository):
             Group.tenant_id == self._require_tenant_id(tenant_id),
             Group.id.in_(ids),
         )
-        return {gid: name for gid, name in (await self._session.execute(stmt)).all()}
+        return dict((await self._session.execute(stmt)).all())
 
     async def list_user_notification_preferences(
         self,
@@ -155,11 +159,7 @@ class FindingRepository(TenantScopedRepository):
         )
         prefs = (await self._session.execute(prefs_stmt)).scalars().all()
         by_uid = {p.user_id: p for p in prefs}
-        return {
-            email: by_uid[uid]
-            for uid, email in uid_to_email.items()
-            if uid in by_uid
-        }
+        return {email: by_uid[uid] for uid, email in uid_to_email.items() if uid in by_uid}
 
     async def list_findings(
         self,
@@ -235,12 +235,9 @@ class FindingRepository(TenantScopedRepository):
             )
 
         # Compute exact status counts in SQL without hydrating full ORM triples
-        count_stmt = (
-            select(Finding.status, func.count(Finding.id))
-            .join(
-                Asset,
-                (Asset.id == Finding.asset_id) & (Asset.tenant_id == Finding.tenant_id),
-            )
+        count_stmt = select(Finding.status, func.count(Finding.id)).join(
+            Asset,
+            (Asset.id == Finding.asset_id) & (Asset.tenant_id == Finding.tenant_id),
         )
         if needs_vuln_filter:
             count_stmt = count_stmt.join(
@@ -279,7 +276,9 @@ class FindingRepository(TenantScopedRepository):
 
         fids = [f.id for f, _a, _v in sliced]
         uids = [f.assigned_to_user_id for f, _a, _v in sliced if f.assigned_to_user_id is not None]
-        gids = [f.assigned_to_group_id for f, _a, _v in sliced if f.assigned_to_group_id is not None]
+        gids = [
+            f.assigned_to_group_id for f, _a, _v in sliced if f.assigned_to_group_id is not None
+        ]
 
         user_emails = await self._resolve_user_emails(tenant_id=tid, user_ids=uids)
         group_names = await self._resolve_group_names(tenant_id=tid, group_ids=gids)
@@ -329,12 +328,16 @@ class FindingRepository(TenantScopedRepository):
                     "finding": finding,
                     "asset": asset,
                     "vulnerability": vuln,
-                    "assigned_to_email": user_emails.get(finding.assigned_to_user_id)
-                    if finding.assigned_to_user_id
-                    else None,
-                    "assigned_to_group_name": group_names.get(finding.assigned_to_group_id)
-                    if finding.assigned_to_group_id
-                    else None,
+                    "assigned_to_email": (
+                        user_emails.get(finding.assigned_to_user_id)
+                        if finding.assigned_to_user_id
+                        else None
+                    ),
+                    "assigned_to_group_name": (
+                        group_names.get(finding.assigned_to_group_id)
+                        if finding.assigned_to_group_id
+                        else None
+                    ),
                     "comments_count": int(comment_counts.get(finding.id, 0)),
                     "attachments_count": int(attachment_counts.get(finding.id, 0)),
                     "pending_exceptions_count": int(pending_exc_counts.get(finding.id, 0)),
@@ -403,12 +406,16 @@ class FindingRepository(TenantScopedRepository):
             "finding": finding,
             "asset": asset,
             "vulnerability": vuln,
-            "assigned_to_email": user_emails.get(finding.assigned_to_user_id)
-            if finding.assigned_to_user_id
-            else None,
-            "assigned_to_group_name": group_names.get(finding.assigned_to_group_id)
-            if finding.assigned_to_group_id
-            else None,
+            "assigned_to_email": (
+                user_emails.get(finding.assigned_to_user_id)
+                if finding.assigned_to_user_id
+                else None
+            ),
+            "assigned_to_group_name": (
+                group_names.get(finding.assigned_to_group_id)
+                if finding.assigned_to_group_id
+                else None
+            ),
             "sources": sources,
             "comments": comments,
             "attachments": attachments,
@@ -423,9 +430,7 @@ class FindingRepository(TenantScopedRepository):
         await self._session.flush()
         return finding
 
-    async def list_comments(
-        self, *, tenant_id: UUID, finding_id: UUID
-    ) -> list[FindingComment]:
+    async def list_comments(self, *, tenant_id: UUID, finding_id: UUID) -> list[FindingComment]:
         stmt = (
             self._scoped_select(FindingComment, tenant_id)
             .where(FindingComment.finding_id == finding_id)
@@ -462,9 +467,7 @@ class FindingRepository(TenantScopedRepository):
         await self._session.flush()
         return attachment
 
-    async def list_activities(
-        self, *, tenant_id: UUID, finding_id: UUID
-    ) -> list[FindingActivity]:
+    async def list_activities(self, *, tenant_id: UUID, finding_id: UUID) -> list[FindingActivity]:
         stmt = (
             self._scoped_select(FindingActivity, tenant_id)
             .where(FindingActivity.finding_id == finding_id)
@@ -487,9 +490,7 @@ class FindingRepository(TenantScopedRepository):
         )
         return list((await self._session.execute(stmt)).scalars().all())
 
-    async def create_verification(
-        self, row: FindingVerification
-    ) -> FindingVerification:
+    async def create_verification(self, row: FindingVerification) -> FindingVerification:
         self._session.add(row)
         await self._session.flush()
         return row
@@ -543,9 +544,7 @@ class FindingRepository(TenantScopedRepository):
             if a.asset_id is not None
         ]
 
-    async def list_approved_scope_candidates(
-        self, *, tenant_id: UUID
-    ) -> list[ScanScopeCandidate]:
+    async def list_approved_scope_candidates(self, *, tenant_id: UUID) -> list[ScanScopeCandidate]:
         tid = self._require_tenant_id(tenant_id)
         scopes = list(
             (
@@ -718,8 +717,12 @@ class FindingRepository(TenantScopedRepository):
             allow_intrusive=False,
             global_kill_switch=False,
             tenant_kill_switch=bool(tenant_ctrl.kill_switch_active) if tenant_ctrl else False,
-            tenant_denylist_cidrs=tuple(tenant_ctrl.default_denylist_cidrs or ()) if tenant_ctrl else (),
-            tenant_denylist_hostnames=tuple(tenant_ctrl.default_denylist_hostnames or ()) if tenant_ctrl else (),
+            tenant_denylist_cidrs=(
+                tuple(tenant_ctrl.default_denylist_cidrs or ()) if tenant_ctrl else ()
+            ),
+            tenant_denylist_hostnames=(
+                tuple(tenant_ctrl.default_denylist_hostnames or ()) if tenant_ctrl else ()
+            ),
             now_utc=now,
             enforce_window=True,
         )
@@ -738,7 +741,7 @@ class FindingRepository(TenantScopedRepository):
         options = {"verification_finding_id": str(finding_id), "mode": "targeted_verification"}
         config_key = hmac.new(
             signing_master_key.encode("utf-8"),
-            f"kavach-collector-config-v1:{tid}:{collector.id}".encode("utf-8"),
+            f"kavach-collector-config-v1:{tid}:{collector.id}".encode(),
             hashlib.sha256,
         ).hexdigest()
         scope_snapshot = {
@@ -804,9 +807,7 @@ class FindingRepository(TenantScopedRepository):
         await self._session.flush()
         return job.id
 
-    async def list_exceptions(
-        self, *, tenant_id: UUID, finding_id: UUID
-    ) -> list[FindingException]:
+    async def list_exceptions(self, *, tenant_id: UUID, finding_id: UUID) -> list[FindingException]:
         stmt = (
             self._scoped_select(FindingException, tenant_id)
             .where(FindingException.finding_id == finding_id)
@@ -1093,25 +1094,33 @@ class FindingRepository(TenantScopedRepository):
     async def list_tenant_ids_needing_sweep(self, *, now: datetime) -> list[UUID]:
         """Cross-tenant discovery used exclusively by the internal scheduler sweep."""
         exc_tenants = (
-            await self._session.execute(
-                select(FindingException.tenant_id)
-                .where(
-                    FindingException.status == ExceptionStatus.APPROVED.value,
-                    FindingException.expires_at <= now,
+            (
+                await self._session.execute(
+                    select(FindingException.tenant_id)
+                    .where(
+                        FindingException.status == ExceptionStatus.APPROVED.value,
+                        FindingException.expires_at <= now,
+                    )
+                    .distinct()
                 )
-                .distinct()
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         sla_tenants = (
-            await self._session.execute(
-                select(Finding.tenant_id)
-                .where(
-                    Finding.sla_due.is_not(None),
-                    ~Finding.status.in_(list(CLOSED_SLA_STATUSES)),
+            (
+                await self._session.execute(
+                    select(Finding.tenant_id)
+                    .where(
+                        Finding.sla_due.is_not(None),
+                        ~Finding.status.in_(list(CLOSED_SLA_STATUSES)),
+                    )
+                    .distinct()
                 )
-                .distinct()
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         seen: list[UUID] = []
         seen_set: set[UUID] = set()
         for tid in [*exc_tenants, *sla_tenants]:

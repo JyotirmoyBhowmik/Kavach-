@@ -162,7 +162,9 @@ class KnownAnswerMatchingTests(unittest.TestCase):
                     if "wont_fix" in exp:
                         self.assertEqual(d.is_wont_fix, exp["wont_fix"])
                     if "fixed_version" in exp:
-                        self.assertEqual(d.match_evidence.get("fixed_version"), exp["fixed_version"])
+                        self.assertEqual(
+                            d.match_evidence.get("fixed_version"), exp["fixed_version"]
+                        )
                     if "installed_version" in exp:
                         self.assertEqual(
                             d.match_evidence.get("installed_version"),

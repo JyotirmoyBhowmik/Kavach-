@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 from uuid import UUID
 
 from app.models.connector import (
@@ -577,8 +576,10 @@ class ReconciledFindingState:
 
 def _source_priority_index(source: str, priority_order: Sequence[str]) -> tuple[int, str]:
     norm = normalize_source_key(source)
-    order = [normalize_source_key(item) for item in priority_order] if priority_order else list(
-        DEFAULT_SOURCE_PRIORITY
+    order = (
+        [normalize_source_key(item) for item in priority_order]
+        if priority_order
+        else list(DEFAULT_SOURCE_PRIORITY)
     )
     try:
         return (order.index(norm), norm)
@@ -650,11 +651,14 @@ def reconcile_finding_sources(
     # Detect source disagreement (e.g. Tenable open vs CrowdStrike fixed)
     has_conflict = False
     conflict_summary: str | None = None
-    if active_open and verified_fixed:
-        has_conflict = True
-    elif active_open and suppressed_sources:
-        has_conflict = True
-    elif verified_fixed and suppressed_sources:
+    if (
+        active_open
+        and verified_fixed
+        or active_open
+        and suppressed_sources
+        or verified_fixed
+        and suppressed_sources
+    ):
         has_conflict = True
 
     reopened_increment = 0

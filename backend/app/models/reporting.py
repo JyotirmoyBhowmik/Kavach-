@@ -61,7 +61,9 @@ class ReportExport(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "size_bytes >= 0",
             name="ck_report_exports_size_non_negative",
         ),
-        Index("ix_report_exports_tenant_requester", "tenant_id", "requested_by_user_id", "created_at"),
+        Index(
+            "ix_report_exports_tenant_requester", "tenant_id", "requested_by_user_id", "created_at"
+        ),
         Index("ix_report_exports_expires_at", "expires_at"),
     )
 
@@ -71,7 +73,9 @@ class ReportExport(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
     )
     requested_by_user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
-    report_type: Mapped[str] = mapped_column(String(24), nullable=False, default=ReportType.EXECUTIVE.value)
+    report_type: Mapped[str] = mapped_column(
+        String(24), nullable=False, default=ReportType.EXECUTIVE.value
+    )
     format: Mapped[str] = mapped_column(String(16), nullable=False, default=ReportFormat.PDF.value)
     title: Mapped[str] = mapped_column(String(160), nullable=False)
     filename: Mapped[str] = mapped_column(String(180), nullable=False)

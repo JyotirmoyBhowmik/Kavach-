@@ -242,7 +242,11 @@ async def create_first_tenant_admin(
 @tenants_v1_router.get(
     "/tenants/{tenant_id}/invites",
     response_model=TenantInviteListResponse,
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="List invitations for a tenant (platform_admin only)",
 )
 async def list_tenant_invites_platform(

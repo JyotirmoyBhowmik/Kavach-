@@ -113,7 +113,10 @@ def test_sarif_parser_valid_and_malformed() -> None:
     assert len(result.scanned_assets) == 1
     assert result.scanned_assets[0].name == "card-settlement-api"
     assert len(result.findings) == 2
-    assert result.findings[0].vulnerability_external_id == "SARIF-python.sqlalchemy.security.raw-sql-format"
+    assert (
+        result.findings[0].vulnerability_external_id
+        == "SARIF-python.sqlalchemy.security.raw-sql-format"
+    )
     assert result.findings[0].cwe_id == "CWE-89"
     assert result.findings[0].location == "app/repositories/ledger.py:74"
     assert result.findings[0].severity == Severity.HIGH
@@ -185,7 +188,13 @@ async def test_upload_validation_no_raw_file_stored_and_size_limit_enforced(
         "/api/v1/scans/upload",
         headers=headers,
         data={"scanner": "sarif", "owner_team_id": str(team.id)},
-        files={"file": ("../../etc/semgrep.sarif", _load_fixture("sample_sarif.sarif"), "application/json")},
+        files={
+            "file": (
+                "../../etc/semgrep.sarif",
+                _load_fixture("sample_sarif.sarif"),
+                "application/json",
+            )
+        },
     )
     assert ok_resp.status_code == 202
     body = ok_resp.json()
@@ -243,14 +252,12 @@ async def test_inline_ingestion_dedup_reopen_and_possibly_fixed_lifecycle(
     finding_tls = next(
         f
         for f in store.findings.values()
-        if f.asset_id == existing_asset.id
-        and f.vulnerability_id == vuln_by_ext["CVE-2023-4863"].id
+        if f.asset_id == existing_asset.id and f.vulnerability_id == vuln_by_ext["CVE-2023-4863"].id
     )
     finding_ssh = next(
         f
         for f in store.findings.values()
-        if f.asset_id == existing_asset.id
-        and f.vulnerability_id == vuln_by_ext["NESSUS-70658"].id
+        if f.asset_id == existing_asset.id and f.vulnerability_id == vuln_by_ext["NESSUS-70658"].id
     )
     finding_tls.status = FindingStatus.FIXED.value
     prev_last_seen = finding_tls.last_seen_at

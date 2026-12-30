@@ -304,7 +304,9 @@ async def update_notification_channels(
     payload: TenantNotificationChannelUpdateRequest,
     request: Request,
     principal: Principal = Depends(
-        require_role(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, required_scopes=("notifications:write",))
+        require_role(
+            Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, required_scopes=("notifications:write",)
+        )
     ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: NotificationService = Depends(get_notification_service),
@@ -331,7 +333,9 @@ async def update_notification_channels(
 )
 async def test_slack_notification_channel(
     principal: Principal = Depends(
-        require_role(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, required_scopes=("notifications:write",))
+        require_role(
+            Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, required_scopes=("notifications:write",)
+        )
     ),
     service: NotificationService = Depends(get_notification_service),
 ) -> NotificationSlackTestResponse:

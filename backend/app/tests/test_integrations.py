@@ -104,7 +104,11 @@ async def test_ticketing_config_secret_encryption_and_rbac(
 ) -> None:
     grp = seed_group(store, tenant_id=org_id, name="Platform", slug="platform")
     admin = seed_user(
-        store, tenant_id=org_id, email="admin@alpha.test", role=Role.TENANT_ADMIN, group_ids=[grp.id]
+        store,
+        tenant_id=org_id,
+        email="admin@alpha.test",
+        role=Role.TENANT_ADMIN,
+        group_ids=[grp.id],
     )
     analyst = seed_user(
         store, tenant_id=org_id, email="analyst@alpha.test", role=Role.ANALYST, group_ids=[grp.id]
@@ -177,7 +181,11 @@ async def test_jira_servicenow_ticket_creation_and_signed_two_way_sync(
 ) -> None:
     grp = seed_group(store, tenant_id=org_id, name="AppSec", slug="appsec")
     admin = seed_user(
-        store, tenant_id=org_id, email="admin@alpha.test", role=Role.TENANT_ADMIN, group_ids=[grp.id]
+        store,
+        tenant_id=org_id,
+        email="admin@alpha.test",
+        role=Role.TENANT_ADMIN,
+        group_ids=[grp.id],
     )
     analyst = seed_user(
         store, tenant_id=org_id, email="analyst@alpha.test", role=Role.ANALYST, group_ids=[grp.id]
@@ -203,7 +211,11 @@ async def test_jira_servicenow_ticket_creation_and_signed_two_way_sync(
             "api_token_or_password": "jira-token-123",
             "webhook_secret": jira_secret,
             "inbound_status_map": {"done": "fixed", "in progress": "in_progress"},
-            "outbound_status_map": {"in_progress": "In Progress", "fixed": "Done", "assigned": "To Do"},
+            "outbound_status_map": {
+                "in_progress": "In Progress",
+                "fixed": "Done",
+                "assigned": "To Do",
+            },
         },
         headers=auth_headers_for(admin, test_settings),
     )
@@ -267,10 +279,14 @@ async def test_jira_servicenow_ticket_creation_and_signed_two_way_sync(
     assert tr.status_code == 200
     pushed = store.ticketing_http_requests[pre_reqs:]
     assert any("/transitions" in req["url"] for req in pushed)
-    assert any("/api/now/table/incident/" in req["url"] and req["method"] == "PATCH" for req in pushed)
+    assert any(
+        "/api/now/table/incident/" in req["url"] and req["method"] == "PATCH" for req in pushed
+    )
 
     # Tampered / invalid signature rejected (401)
-    bad_body = json.dumps({"issue": {"key": jira_key, "fields": {"status": {"name": "Done"}}}}).encode()
+    bad_body = json.dumps(
+        {"issue": {"key": jira_key, "fields": {"status": {"name": "Done"}}}}
+    ).encode()
     bad_sig_res = await client.post(
         f"/api/v1/webhooks/jira/{org_id}/{jira_integration_id}",
         content=bad_body,
@@ -348,7 +364,11 @@ async def test_user_slack_and_email_preferences_enforced_on_assignment(
 ) -> None:
     grp = seed_group(store, tenant_id=org_id, name="SecOps", slug="secops")
     admin = seed_user(
-        store, tenant_id=org_id, email="admin@alpha.test", role=Role.TENANT_ADMIN, group_ids=[grp.id]
+        store,
+        tenant_id=org_id,
+        email="admin@alpha.test",
+        role=Role.TENANT_ADMIN,
+        group_ids=[grp.id],
     )
     alice = seed_user(
         store, tenant_id=org_id, email="alice@alpha.test", role=Role.REMEDIATOR, group_ids=[grp.id]
@@ -443,11 +463,19 @@ async def test_api_key_lifecycle_hashed_storage_scopes_and_revocation(
     grp = seed_group(store, tenant_id=org_id, name="Infra", slug="infra")
     other_grp = seed_group(store, tenant_id=other_org_id, name="Beta", slug="beta")
     admin = seed_user(
-        store, tenant_id=org_id, email="admin@alpha.test", role=Role.TENANT_ADMIN, group_ids=[grp.id]
+        store,
+        tenant_id=org_id,
+        email="admin@alpha.test",
+        role=Role.TENANT_ADMIN,
+        group_ids=[grp.id],
     )
-    asset_a = seed_asset(store, tenant_id=org_id, owner_group_id=grp.id, name="web-a", environment="prod")
+    asset_a = seed_asset(
+        store, tenant_id=org_id, owner_group_id=grp.id, name="web-a", environment="prod"
+    )
     finding_a = _seed_finding(store, tenant_id=org_id, asset=asset_a)
-    asset_b = seed_asset(store, tenant_id=other_org_id, owner_group_id=other_grp.id, name="web-b", environment="prod")
+    asset_b = seed_asset(
+        store, tenant_id=other_org_id, owner_group_id=other_grp.id, name="web-b", environment="prod"
+    )
     finding_b = _seed_finding(store, tenant_id=other_org_id, asset=asset_b)
 
     # Create read-only scoped key
@@ -553,7 +581,11 @@ async def test_outbound_webhooks_ssrf_hmac_and_scheduler_retry(
 ) -> None:
     grp = seed_group(store, tenant_id=org_id, name="SOC", slug="soc")
     admin = seed_user(
-        store, tenant_id=org_id, email="admin@alpha.test", role=Role.TENANT_ADMIN, group_ids=[grp.id]
+        store,
+        tenant_id=org_id,
+        email="admin@alpha.test",
+        role=Role.TENANT_ADMIN,
+        group_ids=[grp.id],
     )
 
     # SSRF targets rejected
@@ -633,9 +665,9 @@ async def test_outbound_webhooks_ssrf_hmac_and_scheduler_retry(
     assert fail_res.json()["attempt_count"] == 1
 
     # Make due & restore 200 -> Phase 6 internal scheduler retries and delivers it
-    store.outbound_webhook_deliveries[failed_delivery_id].next_attempt_at = datetime.now(UTC) - timedelta(
-        seconds=5
-    )
+    store.outbound_webhook_deliveries[failed_delivery_id].next_attempt_at = datetime.now(
+        UTC
+    ) - timedelta(seconds=5)
     store.mock_webhook_status_code = 200
     sched_body = json.dumps(
         {

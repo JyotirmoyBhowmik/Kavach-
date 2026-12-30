@@ -16,7 +16,8 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -66,9 +67,7 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     groups: Mapped[list[Group]] = relationship(
         back_populates="tenant", cascade="all, delete-orphan"
     )
-    users: Mapped[list[User]] = relationship(
-        back_populates="tenant", cascade="all, delete-orphan"
-    )
+    users: Mapped[list[User]] = relationship(back_populates="tenant", cascade="all, delete-orphan")
     invites: Mapped[list[TenantInvite]] = relationship(
         back_populates="tenant", cascade="all, delete-orphan"
     )
@@ -589,7 +588,9 @@ class TenantInvite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     full_name: Mapped[str] = mapped_column(String(160), nullable=False)
     role: Mapped[str] = mapped_column(String(32), nullable=False, default="tenant_admin")
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    invited_by_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    invited_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

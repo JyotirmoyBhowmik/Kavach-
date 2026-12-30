@@ -185,7 +185,9 @@ class EntraTokenProvider:
                 status_code=502,
             ) from exc
 
-        access_token = str(payload.get("access_token") or "").strip() if isinstance(payload, Mapping) else ""
+        access_token = (
+            str(payload.get("access_token") or "").strip() if isinstance(payload, Mapping) else ""
+        )
         if not access_token:
             raise ConnectorError(
                 "Microsoft Entra ID token response was missing 'access_token'.",
@@ -262,7 +264,7 @@ def _validate_uuid(value: str, *, field_name: str) -> str:
 def _parse_timestamp(value: Any, *, fallback: datetime) -> datetime:
     if value is None:
         return fallback
-    if isinstance(value, (int, float)):
+    if isinstance(value, int | float):
         numeric = float(value)
         if numeric > 1e12:
             numeric /= 1000.0
@@ -322,7 +324,7 @@ def _parse_azure_subscription_and_rg(resource_id: str) -> tuple[str | None, str 
 def _extract_cloud_cvss(additional_data: Mapping[str, Any]) -> float | None:
     """Extract preferred CVSS base score from Defender for Cloud ``additionalData.cvss``."""
     raw_cvss = additional_data.get("cvss")
-    if isinstance(raw_cvss, (int, float)):
+    if isinstance(raw_cvss, int | float):
         return round(float(raw_cvss), 1)
     if isinstance(raw_cvss, Mapping):
         for ver in ("3.1", "3.0", "4.0", "2.0"):
@@ -332,7 +334,7 @@ def _extract_cloud_cvss(additional_data: Mapping[str, Any]) -> float | None:
                     return round(float(entry["base"]), 1)
                 except (TypeError, ValueError):
                     pass
-            elif isinstance(entry, (int, float)):
+            elif isinstance(entry, int | float):
                 return round(float(entry), 1)
         for entry in raw_cvss.values():
             if isinstance(entry, Mapping) and entry.get("base") is not None:
@@ -349,7 +351,9 @@ def _extract_cloud_cvss(additional_data: Mapping[str, Any]) -> float | None:
     return None
 
 
-def _extract_cloud_cves(additional_data: Mapping[str, Any], display_name: str, sub_id: str) -> list[str]:
+def _extract_cloud_cves(
+    additional_data: Mapping[str, Any], display_name: str, sub_id: str
+) -> list[str]:
     cves: list[str] = []
     raw_cve = additional_data.get("cve")
     if isinstance(raw_cve, list):
@@ -389,7 +393,9 @@ def normalize_defender_cloud_subassessment(
 
     props = row.get("properties") if isinstance(row.get("properties"), Mapping) else {}
     status_obj = props.get("status") if isinstance(props.get("status"), Mapping) else {}
-    additional = props.get("additionalData") if isinstance(props.get("additionalData"), Mapping) else {}
+    additional = (
+        props.get("additionalData") if isinstance(props.get("additionalData"), Mapping) else {}
+    )
     resource_details = (
         props.get("resourceDetails") if isinstance(props.get("resourceDetails"), Mapping) else {}
     )
@@ -441,9 +447,7 @@ def normalize_defender_cloud_subassessment(
     image_digest = str(
         additional.get("imageDigest") or additional.get("image_digest") or ""
     ).strip()
-    repo_name = str(
-        additional.get("repositoryName") or additional.get("repository") or ""
-    ).strip()
+    repo_name = str(additional.get("repositoryName") or additional.get("repository") or "").strip()
     if repo_name:
         clean_tags["acr_repository"] = repo_name[:128]
 
@@ -543,9 +547,7 @@ def normalize_defender_cloud_subassessment(
         or additional.get("installedVersion")
         or ""
     ).strip()
-    sw_vendor = str(
-        additional.get("softwareVendor") or additional.get("vendorName") or ""
-    ).strip()
+    sw_vendor = str(additional.get("softwareVendor") or additional.get("vendorName") or "").strip()
     if sw_name:
         label = f"{sw_vendor}:{sw_name}" if sw_vendor else sw_name
         if sw_ver:
@@ -570,7 +572,9 @@ def normalize_defender_cloud_subassessment(
         fallback=now,
     )
 
-    title = display_name or (f"{primary_cve} on {asset.name}" if primary_cve else f"Defender for Cloud {vuln_sub_id}")
+    title = display_name or (
+        f"{primary_cve} on {asset.name}" if primary_cve else f"Defender for Cloud {vuln_sub_id}"
+    )
     source_finding_id = f"mdc:{subassessment_id.lower()}"[:255]
 
     extra_refs: list[str] = [
@@ -652,12 +656,16 @@ def normalize_defender_endpoint_vulnerability(
     device_id = str(record.get("deviceId") or record.get("machineId") or "").strip()
     cve_raw = str(record.get("cveId") or "").strip().upper()
     if not device_id or not cve_raw:
-        raise ValueError("Defender Endpoint vulnerability record is missing 'deviceId'/'machineId' or 'cveId'.")
+        raise ValueError(
+            "Defender Endpoint vulnerability record is missing 'deviceId'/'machineId' or 'cveId'."
+        )
 
     device_name = str(record.get("deviceName") or record.get("computerDnsName") or "").strip()
     software_name = str(record.get("softwareName") or record.get("productName") or "").strip()
     software_vendor = str(record.get("softwareVendor") or record.get("productVendor") or "").strip()
-    software_version = str(record.get("softwareVersion") or record.get("productVersion") or "").strip()
+    software_version = str(
+        record.get("softwareVersion") or record.get("productVersion") or ""
+    ).strip()
     os_platform = str(record.get("osPlatform") or "").strip()
     os_version = str(record.get("osVersion") or "").strip()
     rbac_group = str(record.get("rbacGroupName") or "").strip()
@@ -704,16 +712,22 @@ def normalize_defender_endpoint_vulnerability(
         hostname = device_name[:255]
         if "." in device_name:
             identifiers.append(
-                NormalizedAssetIdentifier(kind=AssetIdentifierKind.FQDN, value=device_name.lower()[:255])
+                NormalizedAssetIdentifier(
+                    kind=AssetIdentifierKind.FQDN, value=device_name.lower()[:255]
+                )
             )
             short_host = device_name.split(".", 1)[0].strip()
             if short_host:
                 identifiers.append(
-                    NormalizedAssetIdentifier(kind=AssetIdentifierKind.HOSTNAME, value=short_host.lower()[:255])
+                    NormalizedAssetIdentifier(
+                        kind=AssetIdentifierKind.HOSTNAME, value=short_host.lower()[:255]
+                    )
                 )
         else:
             identifiers.append(
-                NormalizedAssetIdentifier(kind=AssetIdentifierKind.HOSTNAME, value=device_name.lower()[:255])
+                NormalizedAssetIdentifier(
+                    kind=AssetIdentifierKind.HOSTNAME, value=device_name.lower()[:255]
+                )
             )
     if azure_resource_id:
         identifiers.append(
@@ -969,7 +983,11 @@ class MicrosoftDefenderConnector(BaseConnector):
     @classmethod
     def _extract_security_base_url(cls, config: Mapping[str, Any]) -> tuple[str, str]:
         """Validate optional regional Defender security API base URL and derive its OAuth scope."""
-        raw = str(config.get("security_api_base_url") or DEFAULT_SECURITY_API_BASE_URL).strip().rstrip("/")
+        raw = (
+            str(config.get("security_api_base_url") or DEFAULT_SECURITY_API_BASE_URL)
+            .strip()
+            .rstrip("/")
+        )
         parsed = urlsplit(raw)
         host = (parsed.hostname or "").strip().lower()
         if parsed.scheme.lower() != "https" or host not in ALLOWED_DEFENDER_SECURITY_HOSTS:
@@ -1268,7 +1286,9 @@ class MicrosoftDefenderConnector(BaseConnector):
             return ConnectorBatch(has_more=False, next_cursor=None)
 
         if remaining_budget_seconds(deadline_monotonic) <= 0.1:
-            raise TimeoutError("Serverless time budget exhausted before Microsoft Defender page fetch.")
+            raise TimeoutError(
+                "Serverless time budget exhausted before Microsoft Defender page fetch."
+            )
 
         http_client = self._get_http_client(
             timeout_seconds=min(15.0, max(2.0, remaining_budget_seconds(deadline_monotonic)))
@@ -1542,7 +1562,9 @@ class MicrosoftDefenderConnector(BaseConnector):
             if top_raw is not None:
                 try:
                     top = max(1, min(int(top_raw), 10000))
-                    request_url = f"{security_base}/api/vulnerabilities/machinesVulnerabilities?$top={top}"
+                    request_url = (
+                        f"{security_base}/api/vulnerabilities/machinesVulnerabilities?$top={top}"
+                    )
                 except (TypeError, ValueError):
                     request_url = f"{security_base}/api/vulnerabilities/machinesVulnerabilities"
             else:

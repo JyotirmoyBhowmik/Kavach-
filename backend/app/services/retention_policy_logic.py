@@ -94,10 +94,7 @@ def compute_retention_cutoffs(
 ) -> dict[str, datetime]:
     """Compute UTC expiration cutoff timestamps for each managed data category."""
     ref = now if now is not None else datetime.now(UTC)
-    if ref.tzinfo is None:
-        ref = ref.replace(tzinfo=UTC)
-    else:
-        ref = ref.astimezone(UTC)
+    ref = ref.replace(tzinfo=UTC) if ref.tzinfo is None else ref.astimezone(UTC)
 
     cutoffs: dict[str, datetime] = {}
     for category, field in CATEGORY_TO_POLICY_FIELD.items():

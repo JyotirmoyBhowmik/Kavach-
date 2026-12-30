@@ -287,7 +287,9 @@ def select_records_to_prune(
     superseded_ids: set[str] = set()
     for grp_rows in by_group.values():
         if len(grp_rows) > 1:
-            ordered = sorted(grp_rows, key=lambda r: (_sort_ts(r.get("modified_at")), str(r["id"])), reverse=True)
+            ordered = sorted(
+                grp_rows, key=lambda r: (_sort_ts(r.get("modified_at")), str(r["id"])), reverse=True
+            )
             for stale in ordered[1:]:
                 superseded_ids.add(str(stale["id"]))
 

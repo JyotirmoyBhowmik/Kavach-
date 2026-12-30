@@ -123,7 +123,9 @@ class EnabledCollectorsConfig(BaseModel):
     listening_ports: bool = Field(default=True)
     services: bool = Field(default=True)
     configuration_checks: bool = Field(default=True)
-    configuration_benchmarks: list[str] = Field(default_factory=lambda: ["cis_level_1"], max_length=16)
+    configuration_benchmarks: list[str] = Field(
+        default_factory=lambda: ["cis_level_1"], max_length=16
+    )
 
 
 class AgentResourceLimitsConfig(BaseModel):
@@ -543,4 +545,3 @@ class AgentReleaseResponse(BaseModel):
 class AgentReleaseListResponse(BaseModel):
     items: list[AgentReleaseResponse]
     total: int
-

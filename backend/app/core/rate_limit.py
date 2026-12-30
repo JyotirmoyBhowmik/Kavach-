@@ -33,9 +33,7 @@ class AuthRateLimiter:
         if len(self._memory_buckets) < MAX_MEMORY_BUCKETS:
             return
         cutoff = now - window_seconds
-        expired_keys = [
-            k for k, dq in self._memory_buckets.items() if not dq or dq[-1] <= cutoff
-        ]
+        expired_keys = [k for k, dq in self._memory_buckets.items() if not dq or dq[-1] <= cutoff]
         for k in expired_keys:
             self._memory_buckets.pop(k, None)
         if len(self._memory_buckets) >= MAX_MEMORY_BUCKETS:
@@ -78,7 +76,9 @@ class AuthRateLimiter:
             except RateLimitError:
                 raise
             except Exception:
-                logger.warning("Redis rate limiter unavailable; falling back to local memory bucket")
+                logger.warning(
+                    "Redis rate limiter unavailable; falling back to local memory bucket"
+                )
 
         now = time.monotonic()
         if scoped_key not in self._memory_buckets:
@@ -103,7 +103,9 @@ class AuthRateLimiter:
                 claimed = await self._redis.set(redis_key, "1", ex=safe_ttl, nx=True)
                 return bool(claimed)
             except Exception:
-                logger.warning("Redis nonce store unavailable; falling back to bounded local memory cache")
+                logger.warning(
+                    "Redis nonce store unavailable; falling back to bounded local memory cache"
+                )
 
         now = time.monotonic()
         existing_exp = self._memory_nonces.get(key)

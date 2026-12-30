@@ -347,7 +347,9 @@ def test_normalize_inspector_findings_for_ec2_ecr_and_lambda() -> None:
     assert ecr_norm.location == "/usr/lib/x86_64-linux-gnu/libssl.so.3"
 
     # 3. Lambda Function (CLOSED -> fixed)
-    lambda_norm = normalize_inspector_finding(SAMPLE_LAMBDA_FINDING, default_region="ap-southeast-1")
+    lambda_norm = normalize_inspector_finding(
+        SAMPLE_LAMBDA_FINDING, default_region="ap-southeast-1"
+    )
     assert lambda_norm.cve_id == "CVE-2024-45337"
     assert lambda_norm.severity == Severity.MEDIUM
     assert lambda_norm.state == FindingSourceState.CLOSED
@@ -366,7 +368,9 @@ def test_normalize_inspector_findings_for_ec2_ecr_and_lambda() -> None:
     assert "fixed_in:urllib3:2.2.2" in lambda_norm.extra_references
 
     # 4. SUPPRESSED
-    supp_norm = normalize_inspector_finding(SAMPLE_SUPPRESSED_FINDING, default_region="ap-southeast-1")
+    supp_norm = normalize_inspector_finding(
+        SAMPLE_SUPPRESSED_FINDING, default_region="ap-southeast-1"
+    )
     assert supp_norm.state == FindingSourceState.SUPPRESSED
     assert "fix_available:NO" in supp_norm.extra_references
 
@@ -387,7 +391,9 @@ async def test_aws_inspector_validate_credentials_and_multi_account_resumable_pa
             assert form["Action"] == ["AssumeRole"]
             assert form["ExternalId"] == ["kavach-ext-secure-1234567890"]
             calls.append((host, "AssumeRole", {"role_arn": form["RoleArn"][0]}))
-            return httpx.Response(200, text=_sts_assume_role_xml(), headers={"Content-Type": "text/xml"})
+            return httpx.Response(
+                200, text=_sts_assume_role_xml(), headers={"Content-Type": "text/xml"}
+            )
 
         body = json.loads(request.content.decode("utf-8"))
         calls.append((host, path, body))
@@ -413,7 +419,9 @@ async def test_aws_inspector_validate_credentials_and_multi_account_resumable_pa
             # Simulate HTTP 429 throttling once on first page to verify retry/backoff handling
             if not throttle_once["done"]:
                 throttle_once["done"] = True
-                return httpx.Response(429, headers={"Retry-After": "0"}, json={"message": "Throttled"})
+                return httpx.Response(
+                    429, headers={"Retry-After": "0"}, json={"message": "Throttled"}
+                )
 
             if host == "inspector2.ap-southeast-1.amazonaws.com" and body.get("nextToken") is None:
                 # Account 111122223333, ap-southeast-1 page 1 -> returns EC2 + nextToken
@@ -425,7 +433,10 @@ async def test_aws_inspector_validate_credentials_and_multi_account_resumable_pa
                 # Account 444455556666, ap-southeast-1 -> returns Lambda CLOSED finding
                 return httpx.Response(200, json={"findings": [SAMPLE_LAMBDA_FINDING]})
 
-            if host == "inspector2.ap-southeast-1.amazonaws.com" and body.get("nextToken") == "tok-page-2":
+            if (
+                host == "inspector2.ap-southeast-1.amazonaws.com"
+                and body.get("nextToken") == "tok-page-2"
+            ):
                 return httpx.Response(200, json={"findings": [SAMPLE_SUPPRESSED_FINDING]})
 
             if host == "inspector2.us-east-1.amazonaws.com":
@@ -594,7 +605,9 @@ async def test_api_rejects_long_lived_iam_keys_and_handles_signed_eventbridge_we
 
     webhook_url = f"/api/v1/webhooks/aws-inspector/{tenant_a.id}/{connector_id}"
 
-    def _signed_headers(raw_bytes: bytes, *, ts: int | None = None, secret: str = webhook_secret) -> dict[str, str]:
+    def _signed_headers(
+        raw_bytes: bytes, *, ts: int | None = None, secret: str = webhook_secret
+    ) -> dict[str, str]:
         timestamp_str = str(ts if ts is not None else int(time.time()))
         sig = compute_aws_inspector_webhook_signature(
             secret=secret,

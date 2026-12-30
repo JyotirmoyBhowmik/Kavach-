@@ -8,7 +8,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
@@ -220,7 +220,9 @@ async def test_collector_replayed_batch_idempotency_and_conflict(
         idempotency_key=idem_key,
     )
 
-    first = await client.post("/api/v1/collectors/ingest/batch", content=raw_body, headers=req_headers)
+    first = await client.post(
+        "/api/v1/collectors/ingest/batch", content=raw_body, headers=req_headers
+    )
     assert first.status_code == 202, first.text
     first_data = first.json()
     assert first_data["replayed"] is False
@@ -228,7 +230,9 @@ async def test_collector_replayed_batch_idempotency_and_conflict(
     assert len(store.findings) == 1
 
     # Replaying the exact same batch with the same Idempotency-Key returns replayed=True without double-inserting
-    replay = await client.post("/api/v1/collectors/ingest/batch", content=raw_body, headers=req_headers)
+    replay = await client.post(
+        "/api/v1/collectors/ingest/batch", content=raw_body, headers=req_headers
+    )
     assert replay.status_code == 202
     replay_data = replay.json()
     assert replay_data["replayed"] is True
@@ -450,9 +454,15 @@ async def test_collector_rate_limit_offline_alert_mtls_and_cross_tenant_isolatio
         raw_body=hb_body,
         extra={"X-Client-Cert-SHA256": cert_pin},
     )
-    assert (await client.post("/api/v1/collectors/heartbeat", content=hb_body, headers=valid_headers)).status_code == 200
-    assert (await client.post("/api/v1/collectors/heartbeat", content=hb_body, headers=valid_headers)).status_code == 200
-    throttled = await client.post("/api/v1/collectors/heartbeat", content=hb_body, headers=valid_headers)
+    assert (
+        await client.post("/api/v1/collectors/heartbeat", content=hb_body, headers=valid_headers)
+    ).status_code == 200
+    assert (
+        await client.post("/api/v1/collectors/heartbeat", content=hb_body, headers=valid_headers)
+    ).status_code == 200
+    throttled = await client.post(
+        "/api/v1/collectors/heartbeat", content=hb_body, headers=valid_headers
+    )
     assert throttled.status_code == 429
     assert "Retry-After" in throttled.headers
 
@@ -544,8 +554,16 @@ def test_collector_agent_buffer_watcher_local_runner_and_redaction(tmp_path: Pat
     # 1. DiskBuffer persists across instances, deduplicates idempotency keys, and backs off on nack
     buf_path = tmp_path / "buffer" / "spool.sqlite3"
     buf = DiskBuffer(buf_path, max_items=10)
-    assert buf.enqueue(endpoint="/api/v1/collectors/ingest/batch", idempotency_key="k1-12345678", payload_bytes=b'{"a":1}')
-    assert not buf.enqueue(endpoint="/api/v1/collectors/ingest/batch", idempotency_key="k1-12345678", payload_bytes=b'{"a":1}')
+    assert buf.enqueue(
+        endpoint="/api/v1/collectors/ingest/batch",
+        idempotency_key="k1-12345678",
+        payload_bytes=b'{"a":1}',
+    )
+    assert not buf.enqueue(
+        endpoint="/api/v1/collectors/ingest/batch",
+        idempotency_key="k1-12345678",
+        payload_bytes=b'{"a":1}',
+    )
     assert buf.depth() == 1
 
     reopened = DiskBuffer(buf_path, max_items=10)
@@ -563,9 +581,13 @@ def test_collector_agent_buffer_watcher_local_runner_and_redaction(tmp_path: Pat
     outside_file = tmp_path / "secret.csv"
     outside_file.write_text("a,b\n1,2\n", encoding="utf-8")
     (watch_dir / "escape.csv").symlink_to(outside_file)
-    (watch_dir / "scan.nessus").write_text("<NessusClientData_v2></NessusClientData_v2>", encoding="utf-8")
+    (watch_dir / "scan.nessus").write_text(
+        "<NessusClientData_v2></NessusClientData_v2>", encoding="utf-8"
+    )
     (watch_dir / "trivy.json").write_text('{"SchemaVersion":2,"Results":[]}', encoding="utf-8")
-    (watch_dir / "nuclei.jsonl").write_text('{"template-id":"http-missing-headers"}\n', encoding="utf-8")
+    (watch_dir / "nuclei.jsonl").write_text(
+        '{"template-id":"http-missing-headers"}\n', encoding="utf-8"
+    )
     (watch_dir / "app.sarif").write_text('{"version":"2.1.0","runs":[]}', encoding="utf-8")
     (watch_dir / "export.csv").write_text("asset_name,title\nhost1,vuln\n", encoding="utf-8")
 
@@ -629,7 +651,9 @@ def test_collector_agent_buffer_watcher_local_runner_and_redaction(tmp_path: Pat
     assert "[REDACTED]" in rendered
 
     # 5. Outbound HTTPS enforcement rejects non-HTTPS remote URLs
-    assert validate_server_url("https://api.kavach.example.com/") == "https://api.kavach.example.com"
+    assert (
+        validate_server_url("https://api.kavach.example.com/") == "https://api.kavach.example.com"
+    )
     with pytest.raises(ValueError):
         validate_server_url("http://api.kavach.example.com")
     assert detect_scanner_type("report.xml", b"<NessusClientData_v2/>") == "nessus"

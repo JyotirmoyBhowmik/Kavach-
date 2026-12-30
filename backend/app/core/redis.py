@@ -63,7 +63,9 @@ async def close_redis_client() -> None:
 class CacheService:
     """Resilient Redis-backed cache that degrades cleanly to cache misses when Redis is unreachable."""
 
-    def __init__(self, *, redis_client: Redis | None = None, key_prefix: str = "kavach:cache:") -> None:
+    def __init__(
+        self, *, redis_client: Redis | None = None, key_prefix: str = "kavach:cache:"
+    ) -> None:
         self._redis = redis_client
         self._prefix = key_prefix
 
@@ -77,7 +79,9 @@ class CacheService:
             value = await self._redis.get(self._full_key(key))
             return str(value) if value is not None else None
         except Exception:
-            logger.warning("Redis cache GET failed; treating as cache miss", extra={"cache_key": key})
+            logger.warning(
+                "Redis cache GET failed; treating as cache miss", extra={"cache_key": key}
+            )
             return None
 
     async def set(self, key: str, value: str, *, ttl_seconds: int = 300) -> bool:
@@ -87,7 +91,9 @@ class CacheService:
             await self._redis.set(self._full_key(key), value, ex=ttl_seconds)
             return True
         except Exception:
-            logger.warning("Redis cache SET failed; continuing without cache write", extra={"cache_key": key})
+            logger.warning(
+                "Redis cache SET failed; continuing without cache write", extra={"cache_key": key}
+            )
             return False
 
     async def delete(self, key: str) -> bool:

@@ -74,7 +74,7 @@ def _parse_chunk_id_list(raw: Any) -> list[int]:
 def _parse_iso_datetime(value: Any, *, fallback: datetime) -> datetime:
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=UTC)
-    if isinstance(value, (int, float)):
+    if isinstance(value, int | float):
         return datetime.fromtimestamp(float(value), tz=UTC)
     if isinstance(value, str):
         cleaned = value.strip()
@@ -497,7 +497,7 @@ class TenableConnector(BaseConnector):
                         next_cursor=batch.next_cursor,
                         has_more=batch.has_more,
                         failed_count=batch.failed_count + status_failed_delta,
-                        errors=tuple((*status_errors, *batch.errors))[:10],
+                        errors=(*status_errors, *batch.errors)[:10],
                         batch_payload_sha256=batch.batch_payload_sha256,
                     )
                 return batch
@@ -747,7 +747,9 @@ class TenableConnector(BaseConnector):
             if chunk_id not in malformed:
                 malformed.append(chunk_id)
             state["malformed_chunks"] = sorted(malformed)
-            err_msg = f"Tenable {phase} export '{export_uuid}' chunk {chunk_id} contained malformed JSON."
+            err_msg = (
+                f"Tenable {phase} export '{export_uuid}' chunk {chunk_id} contained malformed JSON."
+            )
             next_cursor, has_more = self._finalize_chunk_cursor(state, phase)
             return ConnectorBatch(
                 failed_count=1,
@@ -921,10 +923,7 @@ class TenableConnector(BaseConnector):
         macs = _dedupe_str_list(raw_macs, lower=True)
 
         agent_uuid = str(
-            record.get("agent_uuid")
-            or agent_obj.get("uuid")
-            or scan_obj.get("agent_uuid")
-            or ""
+            record.get("agent_uuid") or agent_obj.get("uuid") or scan_obj.get("agent_uuid") or ""
         ).strip()
         aws_instance_id = str(
             record.get("aws_ec2_instance_id") or aws_obj.get("ec2_instance_id") or ""
@@ -956,9 +955,7 @@ class TenableConnector(BaseConnector):
             )
         if azure_resource_id:
             identifiers.append(
-                NormalizedAssetIdentifier(
-                    AssetIdentifierKind.AZURE_RESOURCE_ID, azure_resource_id
-                )
+                NormalizedAssetIdentifier(AssetIdentifierKind.AZURE_RESOURCE_ID, azure_resource_id)
             )
 
         tags_items: list[tuple[str, str]] = []
@@ -978,11 +975,7 @@ class TenableConnector(BaseConnector):
         acr_raw = (
             record.get("acr_score")
             if record.get("acr_score") is not None
-            else (
-                record.get("acr")
-                if record.get("acr") is not None
-                else acr_nested.get("score")
-            )
+            else (record.get("acr") if record.get("acr") is not None else acr_nested.get("score"))
         )
         acr_float = _safe_float(acr_raw)
         criticality = _acr_to_kavach_criticality(acr_float)
@@ -1091,11 +1084,7 @@ class TenableConnector(BaseConnector):
         cvss3 = _safe_float(plugin_obj.get("cvss3_base_score"))
         cvss4 = _safe_float(plugin_obj.get("cvss4_base_score"))
         cvss2 = _safe_float(plugin_obj.get("cvss_base_score"))
-        cvss_score = (
-            cvss3
-            if cvss3 is not None
-            else (cvss4 if cvss4 is not None else cvss2)
-        )
+        cvss_score = cvss3 if cvss3 is not None else (cvss4 if cvss4 is not None else cvss2)
 
         vpr_obj = plugin_obj.get("vpr")
         vpr_v2_obj = plugin_obj.get("vpr_v2")
@@ -1109,7 +1098,9 @@ class TenableConnector(BaseConnector):
 
         source_score = vpr_score if vpr_score is not None else cvss_score
 
-        raw_severity = str(record.get("severity") or plugin_obj.get("risk_factor") or "info").strip().lower()
+        raw_severity = (
+            str(record.get("severity") or plugin_obj.get("risk_factor") or "info").strip().lower()
+        )
         severity = _SEVERITY_MAP.get(raw_severity, Severity.INFO)
 
         raw_state = str(record.get("state") or "OPEN").strip().lower()

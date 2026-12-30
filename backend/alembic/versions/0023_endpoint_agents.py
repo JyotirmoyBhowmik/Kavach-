@@ -142,7 +142,9 @@ def upgrade() -> None:
             ["users.tenant_id", "users.id"],
             name="fk_enrollment_tokens_revoked_by",
         ),
-        sa.CheckConstraint("max_uses >= 1 AND max_uses <= 100", name="ck_enrollment_tokens_max_uses"),
+        sa.CheckConstraint(
+            "max_uses >= 1 AND max_uses <= 100", name="ck_enrollment_tokens_max_uses"
+        ),
         sa.CheckConstraint(
             "uses_remaining >= 0 AND uses_remaining <= max_uses",
             name="ck_enrollment_tokens_uses_remaining",
@@ -252,7 +254,9 @@ def upgrade() -> None:
     op.create_index("ix_agents_tenant_group", "agents", ["tenant_id", "owner_group_id"])
     op.create_index("ix_agents_tenant_status", "agents", ["tenant_id", "status"])
     op.create_index("ix_agents_cert_fingerprint", "agents", ["credential_fingerprint"])
-    op.create_index("ix_agents_prev_cert_fingerprint", "agents", ["previous_credential_fingerprint"])
+    op.create_index(
+        "ix_agents_prev_cert_fingerprint", "agents", ["previous_credential_fingerprint"]
+    )
     op.create_index("ix_agents_tenant_machine_id", "agents", ["tenant_id", "machine_id_sha256"])
 
     op.create_table(

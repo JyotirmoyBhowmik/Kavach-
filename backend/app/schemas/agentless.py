@@ -239,7 +239,9 @@ class CollectorJobResultRequest(BaseModel):
     """Signed execution outcome or collector-side rejection reported for a dispatched scan job."""
 
     status: ScanJobStatus  # completed | failed | rejected
-    output_format: str | None = Field(default=None, max_length=32)  # nmap_xml | nuclei_jsonl | trivy_json
+    output_format: str | None = Field(
+        default=None, max_length=32
+    )  # nmap_xml | nuclei_jsonl | trivy_json
     content_base64: str | None = None
     rejection_reason: str | None = Field(default=None, max_length=1000)
     error_message: str | None = Field(default=None, max_length=2000)

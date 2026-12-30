@@ -120,7 +120,9 @@ def parse_osv_record(
 
     summary_raw = str(raw.get("summary") or "").strip()
     details_raw = str(raw.get("details") or "").strip()
-    title_base = summary_raw or (details_raw.splitlines()[0].strip() if details_raw else advisory_id)
+    title_base = summary_raw or (
+        details_raw.splitlines()[0].strip() if details_raw else advisory_id
+    )
     title = title_base[:297] + "..." if len(title_base) > 300 else (title_base or advisory_id)
 
     cvss_score: float | None = None
@@ -145,7 +147,9 @@ def parse_osv_record(
     cwe_ids = db_spec.get("cwe_ids") if isinstance(db_spec, dict) else None
     cwe = (
         str(cwe_ids[0]).strip().upper()[:64]
-        if isinstance(cwe_ids, list) and cwe_ids and str(cwe_ids[0]).strip().upper().startswith("CWE-")
+        if isinstance(cwe_ids, list)
+        and cwe_ids
+        and str(cwe_ids[0]).strip().upper().startswith("CWE-")
         else None
     )
     source_license = (

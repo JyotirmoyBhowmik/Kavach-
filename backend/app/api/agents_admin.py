@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.agents_lifecycle import agents_lifecycle_router
 from app.core.config import Settings, get_settings
 from app.core.database import get_tenant_db_session
 from app.core.errors import ErrorEnvelope
@@ -42,7 +43,6 @@ from app.schemas.agent_operations import (
     AgentScanNowRequest,
     AgentScanNowResponse,
 )
-from app.api.agents_lifecycle import agents_lifecycle_router
 from app.services.agent_admin_service import AgentAdminService
 from app.services.agent_operations_service import AgentOperationsService
 from app.services.agent_release_service import AgentReleaseService
@@ -92,7 +92,11 @@ def get_agent_operations_service(
     response_model=EnrollmentTokenCreateResponse,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit_tenant("agent_tokens_create"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Create a short-lived, group-scoped enrollment token for endpoint agents (admin only)",
 )
 async def create_agent_enrollment_token(
@@ -120,7 +124,9 @@ async def create_agent_enrollment_token(
     summary="List tenant-scoped endpoint agent enrollment tokens",
 )
 async def list_agent_enrollment_tokens(
-    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.AUDITOR)),
+    principal: Principal = Depends(
+        require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.AUDITOR)
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: AgentAdminService = Depends(get_agent_admin_service),
 ) -> EnrollmentTokenListResponse:
@@ -164,7 +170,11 @@ async def update_agent_enrollment_token(
     "/enrollment-tokens/{token_id}/revoke",
     response_model=EnrollmentTokenResponse,
     dependencies=[Depends(rate_limit_tenant("agent_tokens_revoke"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Immediately revoke an endpoint agent enrollment token (admin only)",
 )
 async def revoke_agent_enrollment_token(
@@ -221,7 +231,9 @@ async def delete_agent_enrollment_token(
     summary="List active offline-agent alerts in the caller's tenant",
 )
 async def list_agent_offline_alerts(
-    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR)),
+    principal: Principal = Depends(
+        require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR)
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: AgentAdminService = Depends(get_agent_admin_service),
 ) -> AgentOfflineAlertListResponse:
@@ -239,7 +251,9 @@ async def list_agent_offline_alerts(
 )
 async def get_agent_coverage(
     principal: Principal = Depends(
-        require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR, Role.EXECUTIVE)
+        require_roles(
+            Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR, Role.EXECUTIVE
+        )
     ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: AgentOperationsService = Depends(get_agent_operations_service),
@@ -272,7 +286,11 @@ async def list_agent_group_schedules(
     "/schedules/{owner_group_id}",
     response_model=AgentGroupScheduleResponse,
     dependencies=[Depends(rate_limit_tenant("agents_schedules_update"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Create or update per-group inventory schedule, jitter, and bulk-offline alert thresholds (admin only)",
 )
 async def upsert_agent_group_schedule(
@@ -307,7 +325,9 @@ async def list_agents(
     status_filter: AgentStatus | None = Query(default=None, alias="status"),
     limit: int = Query(default=25, ge=1, le=100),
     cursor: str | None = Query(default=None),
-    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR)),
+    principal: Principal = Depends(
+        require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR)
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: AgentAdminService = Depends(get_agent_admin_service),
 ) -> AgentListResponse | Response:
@@ -324,7 +344,13 @@ async def list_agents(
     response_model=AgentReleaseResponse,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit_tenant("agent_releases_create"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
     summary="Publish a signed endpoint agent release and staged rollout policy (admin only)",
 )
 async def create_agent_release(
@@ -348,13 +374,19 @@ async def create_agent_release(
     "/releases",
     response_model=AgentReleaseListResponse,
     dependencies=[Depends(rate_limit_tenant("agent_releases_list"))],
-    responses={304: {"description": "Not Modified (ETag matched If-None-Match)"}, 401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}},
+    responses={
+        304: {"description": "Not Modified (ETag matched If-None-Match)"},
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+    },
     summary="List endpoint agent releases and rollout percentages",
 )
 async def list_agent_releases(
     request: Request,
     response: Response,
-    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR)),
+    principal: Principal = Depends(
+        require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR)
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     service: AgentReleaseService = Depends(get_agent_release_admin_service),
 ) -> AgentReleaseListResponse | Response:
@@ -368,7 +400,12 @@ async def list_agent_releases(
     "/releases/{release_id}",
     response_model=AgentReleaseResponse,
     dependencies=[Depends(rate_limit_tenant("agent_releases_update"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
     summary="Adjust staged rollout percentage, group scope, or min supported version (admin only)",
 )
 async def update_agent_release(
@@ -394,7 +431,11 @@ async def update_agent_release(
     "/releases/{release_id}/halt",
     response_model=AgentReleaseResponse,
     dependencies=[Depends(rate_limit_tenant("agent_releases_halt"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Immediately halt an active agent release rollout (admin only)",
 )
 async def halt_agent_release(
@@ -423,13 +464,19 @@ agents_admin_v1_router.include_router(agents_lifecycle_router)
     "/{agent_id}",
     response_model=AgentSummaryResponse,
     dependencies=[Depends(rate_limit_tenant("agents_read"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Get a single endpoint agent record",
 )
 async def get_agent(
     agent_id: UUID,
     request: Request,
-    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR)),
+    principal: Principal = Depends(
+        require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR)
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     settings: Settings = Depends(get_settings),
     service: AgentAdminService = Depends(get_agent_admin_service),
@@ -447,7 +494,12 @@ async def get_agent(
     "/{agent_id}",
     response_model=AgentSummaryResponse,
     dependencies=[Depends(rate_limit_tenant("agents_update"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+    },
     summary="Update endpoint agent read-only policy config or lifecycle status (admin only)",
 )
 async def update_agent(
@@ -473,7 +525,11 @@ async def update_agent(
     "/{agent_id}/revoke",
     response_model=AgentSummaryResponse,
     dependencies=[Depends(rate_limit_tenant("agents_revoke"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Revoke an endpoint agent and blocklist its client certificate immediately (admin only)",
 )
 async def revoke_agent(
@@ -500,14 +556,21 @@ async def revoke_agent(
     response_model=AgentScanNowResponse,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(rate_limit_tenant("agents_scan_now"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+    },
     summary="Queue a signed one-time read-only scan-now flag picked up on the agent's next heartbeat",
 )
 async def trigger_agent_scan_now(
     agent_id: UUID,
     request: Request,
     payload: AgentScanNowRequest | None = Body(default=None),
-    principal: Principal = Depends(require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST)),
+    principal: Principal = Depends(
+        require_roles(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST)
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     settings: Settings = Depends(get_settings),
     service: AgentOperationsService = Depends(get_agent_operations_service),

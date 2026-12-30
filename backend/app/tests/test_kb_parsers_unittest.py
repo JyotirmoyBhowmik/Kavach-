@@ -133,13 +133,17 @@ class KbParsersFixtureTests(unittest.TestCase):
             allowed_codenames=frozenset({"bookworm", "bullseye"}),
         )
         # Only CVE-2024-0727 and CVE-2023-38545 valid; sid release skipped
-        self.assertEqual([a.advisory_id for a in batch.advisories], ["CVE-2023-38545", "CVE-2024-0727"])
+        self.assertEqual(
+            [a.advisory_id for a in batch.advisories], ["CVE-2023-38545", "CVE-2024-0727"]
+        )
         self.assertEqual(batch.skipped_scope_count, 1)
         self.assertGreaterEqual(batch.malformed_count, 2)
         by_id = {a.advisory_id: a for a in batch.advisories}
         self.assertEqual(by_id["CVE-2023-38545"].affected_ranges[0].status, "wont_fix")
         self.assertEqual(by_id["CVE-2024-0727"].severity, "high")
-        bookworm_rng = [r for r in by_id["CVE-2024-0727"].affected_ranges if r.distro == "debian:12"][0]
+        bookworm_rng = [
+            r for r in by_id["CVE-2024-0727"].affected_ranges if r.distro == "debian:12"
+        ][0]
         self.assertEqual(bookworm_rng.fixed_version, "3.0.11-1~deb12u2")
         self.assertEqual(bookworm_rng.ecosystem, "deb:debian:12")
 
@@ -164,10 +168,15 @@ class KbParsersFixtureTests(unittest.TestCase):
                         "id": "6712-1",
                         "title": "OpenSSL fix",
                         "cves": ["CVE-2024-0727"],
-                        "releases": {"jammy": {"sources": {"openssl": {"version": "3.0.2-0ubuntu1.15"}}}},
+                        "releases": {
+                            "jammy": {"sources": {"openssl": {"version": "3.0.2-0ubuntu1.15"}}}
+                        },
                     },
                     {"id": "6712-1", "releases": {"jammy": {}}},
-                    {"id": "7000-1", "releases": {"focal": {"sources": {"bash": {"version": "5.0"}}}}},
+                    {
+                        "id": "7000-1",
+                        "releases": {"focal": {"sources": {"bash": {"version": "5.0"}}}},
+                    },
                     "bad",
                 ]
             },

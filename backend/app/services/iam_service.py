@@ -126,7 +126,9 @@ class IamService:
         ip_address: str | None = None,
     ) -> UserSummary:
         if payload.role == Role.PLATFORM_ADMIN and not principal.is_platform_admin:
-            raise AuthorizationError("Only platform administrators can create platform_admin users.")
+            raise AuthorizationError(
+                "Only platform administrators can create platform_admin users."
+            )
 
         existing = await self._iam_repo.get_user_by_email_in_tenant(
             tenant_id=principal.tenant_id,
@@ -571,10 +573,13 @@ class IamService:
             user_id=user.id,
             role=role.value,
         )
-        refreshed = await self._iam_repo.get_group_by_id(
-            tenant_id=principal.tenant_id,
-            group_id=group.id,
-        ) or group
+        refreshed = (
+            await self._iam_repo.get_group_by_id(
+                tenant_id=principal.tenant_id,
+                group_id=group.id,
+            )
+            or group
+        )
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
             actor_user_id=principal.audit_actor_user_id,

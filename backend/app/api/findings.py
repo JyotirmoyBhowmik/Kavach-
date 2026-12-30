@@ -631,7 +631,9 @@ async def download_finding_attachment(
             content=att.content_bytes,
             media_type="application/octet-stream",
             headers={
-                "Content-Disposition": build_content_disposition(att.filename, fallback="attachment.bin"),
+                "Content-Disposition": build_content_disposition(
+                    att.filename, fallback="attachment.bin"
+                ),
                 "Content-Security-Policy": "sandbox; default-src 'none'",
                 "X-Content-Type-Options": "nosniff",
             },

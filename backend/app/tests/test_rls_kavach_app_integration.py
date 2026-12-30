@@ -61,10 +61,35 @@ async def _seed_tenant_rows(conn: asyncpg.Connection, tag: str) -> list[tuple[st
     i = {
         k: uuid4()
         for k in (
-            "tenant", "domain", "group", "user", "asset", "asset2", "vuln", "scan",
-            "finding", "conn", "sync", "ident", "fsrc", "tpl", "match", "merge",
-            "prio", "risk", "cmt", "att", "act", "exc", "sla", "flt", "notif",
-            "nchan", "nlog", "audit", "ret",
+            "tenant",
+            "domain",
+            "group",
+            "user",
+            "asset",
+            "asset2",
+            "vuln",
+            "scan",
+            "finding",
+            "conn",
+            "sync",
+            "ident",
+            "fsrc",
+            "tpl",
+            "match",
+            "merge",
+            "prio",
+            "risk",
+            "cmt",
+            "att",
+            "act",
+            "exc",
+            "sla",
+            "flt",
+            "notif",
+            "nchan",
+            "nlog",
+            "audit",
+            "ret",
         )
     }
     tid, hx = i["tenant"], i["tenant"].hex[:8]
@@ -256,7 +281,9 @@ async def test_kavach_app_role_and_all_tenant_tables_have_forced_rls() -> None:
             "FROM pg_roles WHERE rolname = 'kavach_app'"
         )
         assert role is not None, "Role kavach_app must exist after migrations"
-        assert not any(role[k] for k in ("rolsuper", "rolbypassrls", "rolcreatedb", "rolcreaterole"))
+        assert not any(
+            role[k] for k in ("rolsuper", "rolbypassrls", "rolcreatedb", "rolcreaterole")
+        )
 
         rows = await conn.fetch(
             """
@@ -347,13 +374,14 @@ async def test_kavach_app_tenant_isolation_read_write_all_0022_and_core_tables()
                         f'UPDATE "{tbl}" SET tenant_id = $1 WHERE id = $2', tid_b, row_b_id
                     )
                     assert upd == "UPDATE 0", f"{tbl}: Tenant A updated Tenant B row"
-                    deleted = await app_conn.execute(
-                        f'DELETE FROM "{tbl}" WHERE id = $1', row_b_id
-                    )
+                    deleted = await app_conn.execute(f'DELETE FROM "{tbl}" WHERE id = $1', row_b_id)
                     assert deleted == "DELETE 0", f"{tbl}: Tenant A deleted Tenant B row"
 
             for sql, params in (
-                ("INSERT INTO tenant_sla_policies (id, tenant_id) VALUES ($1, $2)", (uuid4(), tid_b)),
+                (
+                    "INSERT INTO tenant_sla_policies (id, tenant_id) VALUES ($1, $2)",
+                    (uuid4(), tid_b),
+                ),
                 (
                     "INSERT INTO audit_logs (id, tenant_id, action, target_type) "
                     "VALUES ($1, $2, 'spoof', 'tenant')",
@@ -369,11 +397,15 @@ async def test_kavach_app_tenant_isolation_read_write_all_0022_and_core_tables()
         if rows_a or rows_b:
             async with admin_conn.transaction():
                 await admin_conn.execute("SELECT set_config('app.bypass_rls', 'on', true)")
-                await admin_conn.execute("ALTER TABLE audit_logs DISABLE TRIGGER trg_audit_logs_append_only")
+                await admin_conn.execute(
+                    "ALTER TABLE audit_logs DISABLE TRIGGER trg_audit_logs_append_only"
+                )
                 try:
                     for rows in (rows_a, rows_b):
                         for tbl, row_id in reversed(rows):
                             await admin_conn.execute(f'DELETE FROM "{tbl}" WHERE id = $1', row_id)
                 finally:
-                    await admin_conn.execute("ALTER TABLE audit_logs ENABLE TRIGGER trg_audit_logs_append_only")
+                    await admin_conn.execute(
+                        "ALTER TABLE audit_logs ENABLE TRIGGER trg_audit_logs_append_only"
+                    )
         await admin_conn.close()

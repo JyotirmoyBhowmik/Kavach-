@@ -165,7 +165,9 @@ def validate_outbound_url(
     if not hostname:
         raise ConnectorHostNotAllowedError("Outbound connector URL is missing a hostname.")
 
-    if hostname in BLOCKED_HOSTNAMES or any(hostname.endswith(sfx) for sfx in BLOCKED_HOST_SUFFIXES):
+    if hostname in BLOCKED_HOSTNAMES or any(
+        hostname.endswith(sfx) for sfx in BLOCKED_HOST_SUFFIXES
+    ):
         raise ConnectorHostNotAllowedError(
             f"Outbound connector target '{hostname}' is a restricted internal host."
         )
@@ -269,7 +271,9 @@ class SafeVendorHttpClient:
         ) as client:
             for attempt in range(self._max_retries + 1):
                 if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
-                    raise TimeoutError("Connector invocation time budget exhausted before HTTP call.")
+                    raise TimeoutError(
+                        "Connector invocation time budget exhausted before HTTP call."
+                    )
 
                 try:
                     request_kwargs: dict[str, Any] = {

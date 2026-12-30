@@ -7,7 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.models.asset import AssetType, Environment as AssetEnvironment
+from app.models.asset import AssetType
+from app.models.asset import Environment as AssetEnvironment
 from app.models.collector import CollectorBatchType, CollectorStatus
 from app.models.connector import AssetIdentifierKind, FindingSourceState
 from app.models.scan import ScannerType, ScanType, Severity
@@ -95,7 +96,9 @@ class CollectorCreateRequest(BaseModel):
         if not cleaned:
             return None
         if not _SHA256_HEX_RE.match(cleaned):
-            raise ValueError("mtls_cert_sha256 must be a 64-character lowercase SHA-256 hex digest.")
+            raise ValueError(
+                "mtls_cert_sha256 must be a 64-character lowercase SHA-256 hex digest."
+            )
         return cleaned
 
 
@@ -124,7 +127,9 @@ class CollectorUpdateRequest(BaseModel):
         if not cleaned:
             return None
         if not _SHA256_HEX_RE.match(cleaned):
-            raise ValueError("mtls_cert_sha256 must be a 64-character lowercase SHA-256 hex digest.")
+            raise ValueError(
+                "mtls_cert_sha256 must be a 64-character lowercase SHA-256 hex digest."
+            )
         return cleaned
 
 

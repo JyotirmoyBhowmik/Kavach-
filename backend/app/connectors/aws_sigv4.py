@@ -15,9 +15,7 @@ from app.core.errors import ConnectorError, ErrorCode
 
 AWS_ACCOUNT_ID_RE = re.compile(r"^\d{12}$")
 AWS_REGION_RE = re.compile(r"^[a-z]{2}(?:-[a-z]+)+-\d+$")
-AWS_IAM_ROLE_ARN_RE = re.compile(
-    r"^arn:aws(?:-[a-z]+)?:iam::(\d{12}):role/[\w+=,.@/-]{1,512}$"
-)
+AWS_IAM_ROLE_ARN_RE = re.compile(r"^arn:aws(?:-[a-z]+)?:iam::(\d{12}):role/[\w+=,.@/-]{1,512}$")
 AWS_EXTERNAL_ID_RE = re.compile(r"^[\w+=,.@:/-]{16,1224}$")
 
 _STS_XML_NS = "https://sts.amazonaws.com/doc/2011-06-15/"
@@ -55,7 +53,9 @@ def validate_aws_account_id(account_id: str) -> str:
     return cleaned
 
 
-def validate_aws_role_arn(role_arn: str, *, expected_account_id: str | None = None) -> tuple[str, str]:
+def validate_aws_role_arn(
+    role_arn: str, *, expected_account_id: str | None = None
+) -> tuple[str, str]:
     cleaned = role_arn.strip()
     match = AWS_IAM_ROLE_ARN_RE.match(cleaned)
     if not match:
@@ -89,7 +89,9 @@ def _hmac_sha256(key: bytes, message: str) -> bytes:
     return hmac.new(key, message.encode("utf-8"), hashlib.sha256).digest()
 
 
-def _derive_signing_key(secret_access_key: str, date_stamp: str, region: str, service: str) -> bytes:
+def _derive_signing_key(
+    secret_access_key: str, date_stamp: str, region: str, service: str
+) -> bytes:
     k_date = _hmac_sha256(("AWS4" + secret_access_key).encode("utf-8"), date_stamp)
     k_region = _hmac_sha256(k_date, region)
     k_service = _hmac_sha256(k_region, service)
@@ -106,10 +108,7 @@ def _canonical_query_string(query: str) -> str:
     if not query:
         return ""
     pairs = parse_qsl(query, keep_blank_values=True)
-    encoded = sorted(
-        (quote(key, safe="-_.~"), quote(val, safe="-_.~"))
-        for key, val in pairs
-    )
+    encoded = sorted((quote(key, safe="-_.~"), quote(val, safe="-_.~")) for key, val in pairs)
     return "&".join(f"{k}={v}" for k, v in encoded)
 
 

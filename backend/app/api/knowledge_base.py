@@ -145,7 +145,11 @@ async def get_kb_config(
     "/config",
     response_model=KbIngestionConfigResponse,
     dependencies=[Depends(rate_limit_tenant("assets_write"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
     summary="Update global KB ingestion enabled sources, target ecosystems/distros, and storage pruning settings (platform admin only)",
 )
 async def update_kb_config(
@@ -186,7 +190,11 @@ async def get_tenant_kb_config(
     "/tenant-config",
     response_model=TenantKbConfigResponse,
     dependencies=[Depends(rate_limit_tenant("assets_write"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
     summary="Pin explicit ecosystems or OS distros required by the active tenant (admin only)",
 )
 async def update_tenant_kb_config(
@@ -334,7 +342,11 @@ async def list_kb_sync_alerts(
     "/alerts/{alert_id}/acknowledge",
     response_model=KbSyncAlertResponse,
     dependencies=[Depends(rate_limit_tenant("assets_write"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Acknowledge a KB feed sync failure alert (platform admin only)",
 )
 async def acknowledge_kb_sync_alert(

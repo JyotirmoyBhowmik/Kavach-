@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, desc, func, or_, select
+from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ConflictError, NotFoundError
@@ -16,7 +16,6 @@ from app.models.connector import (
     AssetMatchCandidateStatus,
     AssetMergeEvent,
     FindingSource,
-    FindingSourceState,
     MatchConfidenceTier,
     TenantSourcePriority,
 )
@@ -275,13 +274,17 @@ class IdentityRepository:
         }
         idents_by_asset: dict[UUID, list[AssetIdentifier]] = {}
         for ident in (
-            await self._session.execute(
-                select(AssetIdentifier).where(
-                    AssetIdentifier.tenant_id == tenant_id,
-                    AssetIdentifier.asset_id.in_(asset_ids),
+            (
+                await self._session.execute(
+                    select(AssetIdentifier).where(
+                        AssetIdentifier.tenant_id == tenant_id,
+                        AssetIdentifier.asset_id.in_(asset_ids),
+                    )
                 )
             )
-        ).scalars().all():
+            .scalars()
+            .all()
+        ):
             idents_by_asset.setdefault(ident.asset_id, []).append(ident)
 
         visible: list[
@@ -434,9 +437,7 @@ class IdentityRepository:
 
         existing_target_idents = {
             (ident.kind, ident.value, ident.source)
-            for ident in await self.list_asset_identifiers(
-                tenant_id=tenant_id, asset_id=target.id
-            )
+            for ident in await self.list_asset_identifiers(tenant_id=tenant_id, asset_id=target.id)
         }
 
         for src_asset in sources:
@@ -655,9 +656,7 @@ class IdentityRepository:
         if dup_name is not None:
             raise ConflictError(f"An active asset named '{cleaned_name}' already exists.")
 
-        orig_idents = await self.list_asset_identifiers(
-            tenant_id=tenant_id, asset_id=original.id
-        )
+        orig_idents = await self.list_asset_identifiers(tenant_id=tenant_id, asset_id=original.id)
         requested_id_set = set(identifier_ids)
         requested_source_set = {s.strip().lower() for s in sources_to_move if s.strip()}
 
@@ -842,11 +841,7 @@ class IdentityRepository:
         source_priority: Sequence[str],
     ) -> int:
         findings = list(
-            (
-                await self._session.execute(
-                    select(Finding).where(Finding.tenant_id == tenant_id)
-                )
-            )
+            (await self._session.execute(select(Finding).where(Finding.tenant_id == tenant_id)))
             .scalars()
             .all()
         )

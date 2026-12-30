@@ -61,9 +61,7 @@ class AuditRepository(TenantScopedRepository):
             merged_details.setdefault(
                 "acting_session_id", str(acting_ctx.get("acting_session_id") or "")
             )
-            merged_details.setdefault(
-                "acting_reason", str(acting_ctx.get("acting_reason") or "")
-            )
+            merged_details.setdefault("acting_reason", str(acting_ctx.get("acting_reason") or ""))
             merged_details.setdefault(
                 "acting_read_only", bool(acting_ctx.get("acting_read_only", True))
             )

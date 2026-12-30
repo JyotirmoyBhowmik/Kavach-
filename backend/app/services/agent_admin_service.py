@@ -98,9 +98,7 @@ class AgentAdminService:
             enrollment_token=raw_token,
         )
 
-    async def list_enrollment_tokens(
-        self, *, principal: Principal
-    ) -> EnrollmentTokenListResponse:
+    async def list_enrollment_tokens(self, *, principal: Principal) -> EnrollmentTokenListResponse:
         allowed_groups = None if principal.has_tenant_wide_read else set(principal.group_ids)
         rows = await self._repo.list_enrollment_tokens(
             tenant_id=principal.tenant_id, allowed_group_ids=allowed_groups
@@ -514,9 +512,8 @@ class AgentAdminService:
         return agent
 
     async def _sync_offline_state_if_needed(self, agent: Agent, *, now: datetime) -> None:
-        if (
-            agent.status == AgentStatus.ACTIVE.value
-            and is_agent_offline(agent, settings=self._settings, now=now)
+        if agent.status == AgentStatus.ACTIVE.value and is_agent_offline(
+            agent, settings=self._settings, now=now
         ):
             agent.status = AgentStatus.OFFLINE.value
             if agent.offline_alerted_at is None:
@@ -531,23 +528,42 @@ class AgentAdminService:
     def _token_to_response(self, row: EnrollmentToken, *, now: datetime) -> EnrollmentTokenResponse:
         is_active = row.revoked_at is None and row.expires_at > now and row.uses_remaining > 0
         return EnrollmentTokenResponse(
-            id=row.id, tenant_id=row.tenant_id, owner_group_id=row.owner_group_id, label=row.label,
-            max_uses=row.max_uses, uses_remaining=row.uses_remaining, expires_at=row.expires_at,
-            used_at=row.used_at, revoked_at=row.revoked_at, allowed_cidr=row.allowed_cidr,
-            is_active=is_active, created_at=row.created_at,
+            id=row.id,
+            tenant_id=row.tenant_id,
+            owner_group_id=row.owner_group_id,
+            label=row.label,
+            max_uses=row.max_uses,
+            uses_remaining=row.uses_remaining,
+            expires_at=row.expires_at,
+            used_at=row.used_at,
+            revoked_at=row.revoked_at,
+            allowed_cidr=row.allowed_cidr,
+            is_active=is_active,
+            created_at=row.created_at,
         )
 
     def _agent_to_response(self, row: Agent, *, now: datetime) -> AgentSummaryResponse:
         return AgentSummaryResponse(
-            id=row.id, tenant_id=row.tenant_id, owner_group_id=row.owner_group_id,
-            asset_id=row.asset_id, hostname=row.hostname, status=AgentStatus(row.status),
+            id=row.id,
+            tenant_id=row.tenant_id,
+            owner_group_id=row.owner_group_id,
+            asset_id=row.asset_id,
+            hostname=row.hostname,
+            status=AgentStatus(row.status),
             is_offline=is_agent_offline(row, settings=self._settings, now=now),
-            version=row.version, os_family=row.os_family, os_name=row.os_name,
-            os_version=row.os_version, os_arch=row.os_arch, kernel_release=row.kernel_release,
+            version=row.version,
+            os_family=row.os_family,
+            os_name=row.os_name,
+            os_version=row.os_version,
+            os_arch=row.os_arch,
+            kernel_release=row.kernel_release,
             credential_fingerprint=row.credential_fingerprint,
-            credential_expires_at=row.credential_expires_at, last_seen=row.last_seen,
-            uptime_seconds=row.uptime_seconds, health_status=row.health_status,
-            config_version=row.config_version, config=AgentPolicyConfig.model_validate(row.config or {}),
+            credential_expires_at=row.credential_expires_at,
+            last_seen=row.last_seen,
+            uptime_seconds=row.uptime_seconds,
+            health_status=row.health_status,
+            config_version=row.config_version,
+            config=AgentPolicyConfig.model_validate(row.config or {}),
             last_inventory_sequence=row.last_inventory_sequence,
             last_inventory_at=getattr(row, "last_inventory_at", None),
             collector_errors=[
@@ -562,8 +578,10 @@ class AgentAdminService:
                 else None
             ),
             update_reported_at=getattr(row, "update_reported_at", None),
-            offline_alerted_at=row.offline_alerted_at, revoked_at=row.revoked_at,
-            created_at=row.created_at, updated_at=row.updated_at,
+            offline_alerted_at=row.offline_alerted_at,
+            revoked_at=row.revoked_at,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
         )
 
     async def _audit(
@@ -579,7 +597,14 @@ class AgentAdminService:
         details: dict[str, Any],
     ) -> None:
         await self._audit_repo.create_event(
-            tenant_id=tenant_id, actor_user_id=actor_user_id, actor_email=actor_email,
-            action=action, target_type=target_type, target_id=target_id,
-            request_id=request_id_ctx.get(), ip_address=ip_address, outcome="success", details=details,
+            tenant_id=tenant_id,
+            actor_user_id=actor_user_id,
+            actor_email=actor_email,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            request_id=request_id_ctx.get(),
+            ip_address=ip_address,
+            outcome="success",
+            details=details,
         )

@@ -26,7 +26,9 @@ def _ensure_safe_export_env() -> None:
         "DATABASE_URL",
         "postgresql+asyncpg://kavach_app:export_only@localhost:5432/kavach",
     )
-    os.environ.setdefault("SECRET_KEY", "openapi-export-placeholder-key-not-for-runtime-use-0123456789")
+    os.environ.setdefault(
+        "SECRET_KEY", "openapi-export-placeholder-key-not-for-runtime-use-0123456789"
+    )
     os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
     os.environ.setdefault("FRONTEND_URL", "https://kavach.jyotirmoyb.com")
 
@@ -51,7 +53,9 @@ def render_openapi_json(*, use_ast_fallback: bool = False) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Export Kavach deterministic OpenAPI specification.")
+    parser = argparse.ArgumentParser(
+        description="Export Kavach deterministic OpenAPI specification."
+    )
     parser.add_argument(
         "--output",
         type=Path,

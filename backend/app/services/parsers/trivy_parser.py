@@ -24,9 +24,7 @@ def _extract_trivy_cvss(vuln: dict[str, Any]) -> float | None:
         return None
     for vendor_data in cvss_obj.values():
         if isinstance(vendor_data, dict):
-            score = parse_optional_float(
-                vendor_data.get("V3Score") or vendor_data.get("V2Score")
-            )
+            score = parse_optional_float(vendor_data.get("V3Score") or vendor_data.get("V2Score"))
             if score is not None:
                 return score
     return None
@@ -58,7 +56,9 @@ class TrivyJsonScanParser(ScanParserPlugin):
                 status_code=422,
             ) from exc
 
-        validate_json_depth(payload, max_depth=32, max_nodes=150_000, error_code="MALFORMED_TRIVY_JSON")
+        validate_json_depth(
+            payload, max_depth=32, max_nodes=150_000, error_code="MALFORMED_TRIVY_JSON"
+        )
 
         if not isinstance(payload, dict) or not isinstance(payload.get("Results"), list):
             raise KavachError(
@@ -145,13 +145,13 @@ class TrivyJsonScanParser(ScanParserPlugin):
 
                 cwe_ids = vuln.get("CweIDs")
                 cwe_id = (
-                    str(cwe_ids[0])[:32]
-                    if isinstance(cwe_ids, list) and len(cwe_ids) > 0
-                    else None
+                    str(cwe_ids[0])[:32] if isinstance(cwe_ids, list) and len(cwe_ids) > 0 else None
                 )
                 refs_raw = vuln.get("References")
                 references = (
-                    sanitize_reference_urls([str(r) for r in refs_raw if isinstance(r, str)], limit=10)
+                    sanitize_reference_urls(
+                        [str(r) for r in refs_raw if isinstance(r, str)], limit=10
+                    )
                     if isinstance(refs_raw, list)
                     else ()
                 )

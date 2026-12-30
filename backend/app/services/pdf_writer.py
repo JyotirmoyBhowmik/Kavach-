@@ -100,7 +100,10 @@ def wrap_text(
 
     for word in normalized.split(" "):
         candidate = f"{current} {word}" if current else word
-        if estimate_text_width(candidate, font_key, font_size) <= width_pt and len(candidate) <= limit + 6:
+        if (
+            estimate_text_width(candidate, font_key, font_size) <= width_pt
+            and len(candidate) <= limit + 6
+        ):
             current = candidate
             continue
         if current:
@@ -234,11 +237,17 @@ class PdfDocument:
             parts.append(f"{fill_rgb[0]:.2f} {fill_rgb[1]:.2f} {fill_rgb[2]:.2f} rg")
         if stroke_rgb is not None:
             parts.append(f"{stroke_rgb[0]:.2f} {stroke_rgb[1]:.2f} {stroke_rgb[2]:.2f} RG")
-        op = "B" if (fill_rgb is not None and stroke_rgb is not None) else ("f" if fill_rgb is not None else "S")
+        op = (
+            "B"
+            if (fill_rgb is not None and stroke_rgb is not None)
+            else ("f" if fill_rgb is not None else "S")
+        )
         parts.append(f"{x:.1f} {y:.1f} {w:.1f} {h:.1f} re {op}")
         self._current().ops.append(" ".join(parts))
 
-    def _draw_rule(self, *, y: float, rgb: tuple[float, float, float] = (0.78, 0.82, 0.86), width: float = 0.6) -> None:
+    def _draw_rule(
+        self, *, y: float, rgb: tuple[float, float, float] = (0.78, 0.82, 0.86), width: float = 0.6
+    ) -> None:
         self._current().ops.append(
             f"{rgb[0]:.2f} {rgb[1]:.2f} {rgb[2]:.2f} RG {width:.2f} w "
             f"{MARGIN_LEFT:.1f} {y:.1f} m {PAGE_WIDTH - MARGIN_RIGHT:.1f} {y:.1f} l S"
@@ -246,11 +255,19 @@ class PdfDocument:
 
     def add_title_block(self, metadata_lines: Sequence[str]) -> None:
         """Render the opening report title header block with wrapped metadata lines."""
-        title_lines = wrap_text(self._title, width_pt=CONTENT_WIDTH - 16, font_key="F2", font_size=14, max_lines=2)
+        title_lines = wrap_text(
+            self._title, width_pt=CONTENT_WIDTH - 16, font_key="F2", font_size=14, max_lines=2
+        )
         meta_wrapped: list[str] = []
         for raw in metadata_lines:
-            meta_wrapped.extend(wrap_text(raw, width_pt=CONTENT_WIDTH - 16, font_key="F1", font_size=8.5, max_lines=2))
-        block_h = 16 + len(title_lines) * 18 + (12 if self._subtitle else 0) + len(meta_wrapped) * 11
+            meta_wrapped.extend(
+                wrap_text(
+                    raw, width_pt=CONTENT_WIDTH - 16, font_key="F1", font_size=8.5, max_lines=2
+                )
+            )
+        block_h = (
+            16 + len(title_lines) * 18 + (12 if self._subtitle else 0) + len(meta_wrapped) * 11
+        )
         self._ensure_space(block_h + 6)
         top_y = self._current().y
         self._draw_rect(
@@ -264,13 +281,34 @@ class PdfDocument:
         )
         cur_y = top_y - 16
         for tl in title_lines:
-            self._draw_text(x=MARGIN_LEFT + 8, y=cur_y, text=tl, font_key="F2", font_size=14, rgb=(0.06, 0.09, 0.16))
+            self._draw_text(
+                x=MARGIN_LEFT + 8,
+                y=cur_y,
+                text=tl,
+                font_key="F2",
+                font_size=14,
+                rgb=(0.06, 0.09, 0.16),
+            )
             cur_y -= 17
         if self._subtitle:
-            self._draw_text(x=MARGIN_LEFT + 8, y=cur_y, text=self._subtitle, font_key="F1", font_size=8.5, rgb=(0.28, 0.33, 0.41))
+            self._draw_text(
+                x=MARGIN_LEFT + 8,
+                y=cur_y,
+                text=self._subtitle,
+                font_key="F1",
+                font_size=8.5,
+                rgb=(0.28, 0.33, 0.41),
+            )
             cur_y -= 12
         for ml in meta_wrapped:
-            self._draw_text(x=MARGIN_LEFT + 8, y=cur_y, text=ml, font_key="F1", font_size=8.2, rgb=(0.20, 0.25, 0.33))
+            self._draw_text(
+                x=MARGIN_LEFT + 8,
+                y=cur_y,
+                text=ml,
+                font_key="F1",
+                font_size=8.2,
+                rgb=(0.20, 0.25, 0.33),
+            )
             cur_y -= 11
         self._current().y = top_y - block_h - 10
 
@@ -283,19 +321,30 @@ class PdfDocument:
             self._omitted_lines += 1
             return
         y = self._current().y
-        self._draw_text(x=MARGIN_LEFT, y=y, text=heading, font_key="F2", font_size=10.5, rgb=(0.06, 0.09, 0.16))
+        self._draw_text(
+            x=MARGIN_LEFT, y=y, text=heading, font_key="F2", font_size=10.5, rgb=(0.06, 0.09, 0.16)
+        )
         self._draw_rule(y=y - 3.5, rgb=(0.20, 0.25, 0.33), width=0.8)
         self._current().y = y - 16.0
 
     def add_subheading(self, heading: str, *, min_body_height: float = 28.0) -> None:
         """Render a wrapped subheading (e.g., per-asset header) with orphan protection."""
-        lines = wrap_text(heading, width_pt=CONTENT_WIDTH, font_key="F2", font_size=9.5, max_lines=2)
+        lines = wrap_text(
+            heading, width_pt=CONTENT_WIDTH, font_key="F2", font_size=9.5, max_lines=2
+        )
         needed = len(lines) * 13.0 + min_body_height
         if not self._ensure_space(needed):
             self._omitted_lines += 1
             return
         for line in lines:
-            self._draw_text(x=MARGIN_LEFT, y=self._current().y, text=line, font_key="F2", font_size=9.5, rgb=(0.10, 0.14, 0.21))
+            self._draw_text(
+                x=MARGIN_LEFT,
+                y=self._current().y,
+                text=line,
+                font_key="F2",
+                font_size=9.5,
+                rgb=(0.10, 0.14, 0.21),
+            )
             self._current().y -= 12.5
         self._current().y -= 1.5
 
@@ -312,16 +361,27 @@ class PdfDocument:
         """Draw word-wrapped body text strictly bounded inside page margins."""
         usable = max(80.0, CONTENT_WIDTH - indent)
         step = font_size + 3.2
-        for line in wrap_text(text, width_pt=usable, font_key=font_key, font_size=font_size, max_lines=max_lines):
+        for line in wrap_text(
+            text, width_pt=usable, font_key=font_key, font_size=font_size, max_lines=max_lines
+        ):
             if not self._ensure_space(step):
                 self._omitted_lines += 1
                 return
-            self._draw_text(x=MARGIN_LEFT + indent, y=self._current().y, text=line, font_key=font_key, font_size=font_size, rgb=rgb)
+            self._draw_text(
+                x=MARGIN_LEFT + indent,
+                y=self._current().y,
+                text=line,
+                font_key=font_key,
+                font_size=font_size,
+                rgb=rgb,
+            )
             self._current().y -= step
 
     def add_banner(self, text: str, *, tone: Literal["warning", "info"] = "warning") -> None:
         """Draw a highlighted notice banner (e.g., staging test safety notice)."""
-        lines = wrap_text(text, width_pt=CONTENT_WIDTH - 14, font_key="F2", font_size=8.0, max_lines=4)
+        lines = wrap_text(
+            text, width_pt=CONTENT_WIDTH - 14, font_key="F2", font_size=8.0, max_lines=4
+        )
         h = len(lines) * 11.0 + 10.0
         if not self._ensure_space(h + 4):
             self._omitted_lines += 1
@@ -330,10 +390,20 @@ class PdfDocument:
         stroke = (0.85, 0.65, 0.13) if tone == "warning" else (0.37, 0.56, 0.85)
         fg = (0.45, 0.25, 0.05) if tone == "warning" else (0.10, 0.22, 0.45)
         top_y = self._current().y
-        self._draw_rect(x=MARGIN_LEFT, y=top_y - h, w=CONTENT_WIDTH, h=h, fill_rgb=fill, stroke_rgb=stroke, line_width=0.7)
+        self._draw_rect(
+            x=MARGIN_LEFT,
+            y=top_y - h,
+            w=CONTENT_WIDTH,
+            h=h,
+            fill_rgb=fill,
+            stroke_rgb=stroke,
+            line_width=0.7,
+        )
         cur_y = top_y - 11.0
         for line in lines:
-            self._draw_text(x=MARGIN_LEFT + 7, y=cur_y, text=line, font_key="F2", font_size=8.0, rgb=fg)
+            self._draw_text(
+                x=MARGIN_LEFT + 7, y=cur_y, text=line, font_key="F2", font_size=8.0, rgb=fg
+            )
             cur_y -= 11.0
         self._current().y = top_y - h - 7.0
 
@@ -382,8 +452,21 @@ class PdfDocument:
             )
             x = MARGIN_LEFT
             for col in scaled_cols:
-                hdr_txt = wrap_text(col.header, width_pt=max(12.0, col.width - 2 * pad_x), font_key="F2", font_size=7.4, max_lines=1)[0]
-                self._draw_text(x=x + pad_x, y=top - 10.5, text=hdr_txt, font_key="F2", font_size=7.4, rgb=(0.10, 0.14, 0.21))
+                hdr_txt = wrap_text(
+                    col.header,
+                    width_pt=max(12.0, col.width - 2 * pad_x),
+                    font_key="F2",
+                    font_size=7.4,
+                    max_lines=1,
+                )[0]
+                self._draw_text(
+                    x=x + pad_x,
+                    y=top - 10.5,
+                    text=hdr_txt,
+                    font_key="F2",
+                    font_size=7.4,
+                    rgb=(0.10, 0.14, 0.21),
+                )
                 x += col.width
             self._current().y = top - header_h
             return True
@@ -437,14 +520,23 @@ class PdfDocument:
                     if col.align == "right":
                         tw = estimate_text_width(cl, col.font_key, font_size)
                         tx = max(x + pad_x, x + col.width - pad_x - tw)
-                    self._draw_text(x=tx, y=cy, text=cl, font_key=col.font_key, font_size=font_size, rgb=(0.12, 0.16, 0.22))
+                    self._draw_text(
+                        x=tx,
+                        y=cy,
+                        text=cl,
+                        font_key=col.font_key,
+                        font_size=font_size,
+                        rgb=(0.12, 0.16, 0.22),
+                    )
                     cy -= line_h
                 x += col.width
             self._current().y = top - row_h
 
         self._current().y -= 6.0
 
-    def _serialize_pages(self, pages: Sequence[_PdfPageBuffer], *, footer_note: str | None = None) -> bytes:
+    def _serialize_pages(
+        self, pages: Sequence[_PdfPageBuffer], *, footer_note: str | None = None
+    ) -> bytes:
         total_pages = len(pages)
         objects: list[bytes] = []
         page_obj_ids: list[int] = []
@@ -479,10 +571,14 @@ class PdfDocument:
         kids_str = " ".join(f"{pid} 0 R" for pid in page_obj_ids)
         objects.append(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
         objects.append(
-            f"2 0 obj\n<< /Type /Pages /Kids [ {kids_str} ] /Count {len(page_obj_ids)} >>\nendobj\n".encode("ascii")
+            f"2 0 obj\n<< /Type /Pages /Kids [ {kids_str} ] /Count {len(page_obj_ids)} >>\nendobj\n".encode(
+                "ascii"
+            )
         )
         objects.append(b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n")
-        objects.append(b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n")
+        objects.append(
+            b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n"
+        )
         objects.append(b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n")
 
         for pid, cid, raw_stream in page_pairs:
@@ -499,7 +595,9 @@ class PdfDocument:
                 ).encode("ascii")
             )
             objects.append(
-                f"{cid} 0 obj\n{hdr}\nstream\n".encode("ascii") + stream_bytes + b"\nendstream\nendobj\n"
+                f"{cid} 0 obj\n{hdr}\nstream\n".encode("ascii")
+                + stream_bytes
+                + b"\nendstream\nendobj\n"
             )
 
         buf = io.BytesIO()
@@ -513,7 +611,11 @@ class PdfDocument:
         buf.write(f"xref\n0 {total}\n0000000000 65535 f \n".encode("ascii"))
         for off in offsets[1:]:
             buf.write(f"{off:010d} 00000 n \n".encode("ascii"))
-        buf.write(f"trailer\n<< /Size {total} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii"))
+        buf.write(
+            f"trailer\n<< /Size {total} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode(
+                "ascii"
+            )
+        )
         return buf.getvalue()
 
     def render(self) -> bytes:
@@ -558,10 +660,7 @@ def extract_pdf_pages_text(pdf_bytes: bytes) -> list[str]:
     pages: list[str] = []
     for match in _STREAM_RE.finditer(pdf_bytes):
         header, body = match.group(1), match.group(2)
-        if b"/FlateDecode" in header:
-            data = zlib.decompress(body)
-        else:
-            data = body
+        data = zlib.decompress(body) if b"/FlateDecode" in header else body
         tokens = [_pdf_unescape(m.group(1)) for m in _TJ_LITERAL_RE.finditer(data)]
         if tokens:
             pages.append("\n".join(tokens))

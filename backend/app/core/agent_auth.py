@@ -109,7 +109,9 @@ def decompress_agent_payload(
             while idx < len(raw_bytes):
                 chunk = raw_bytes[idx : idx + _DECOMPRESS_CHUNK_SIZE]
                 idx += _DECOMPRESS_CHUNK_SIZE
-                piece = decompressor.decompress(chunk, max_length=max_decompressed_bytes - len(out) + 1)
+                piece = decompressor.decompress(
+                    chunk, max_length=max_decompressed_bytes - len(out) + 1
+                )
                 out.extend(piece)
                 if len(out) > max_decompressed_bytes or decompressor.unconsumed_tail:
                     raise KavachError(
@@ -305,7 +307,9 @@ def verify_agent_pop_jwt_claims(
             code=ErrorCode.AGENT_CERT_INVALID,
         ) from exc
 
-    if str(claims.get("sub")) != str(expected_agent_id) or str(claims.get("tid")) != str(expected_tenant_id):
+    if str(claims.get("sub")) != str(expected_agent_id) or str(claims.get("tid")) != str(
+        expected_tenant_id
+    ):
         raise AuthenticationError(
             "Agent PoP-JWT subject or tenant claim mismatch.",
             code=ErrorCode.AGENT_CERT_INVALID,
@@ -339,13 +343,19 @@ def verify_agent_pop_jwt_claims(
         )
 
     if str(claims.get("htm", "")).upper() != expected_method.upper():
-        raise AuthenticationError("Agent PoP-JWT HTTP method mismatch.", code=ErrorCode.AGENT_CERT_INVALID)
+        raise AuthenticationError(
+            "Agent PoP-JWT HTTP method mismatch.", code=ErrorCode.AGENT_CERT_INVALID
+        )
     if str(claims.get("htu", "")) != expected_path:
-        raise AuthenticationError("Agent PoP-JWT target path mismatch.", code=ErrorCode.AGENT_CERT_INVALID)
+        raise AuthenticationError(
+            "Agent PoP-JWT target path mismatch.", code=ErrorCode.AGENT_CERT_INVALID
+        )
 
     expected_ath = hashlib.sha256(raw_body).hexdigest()
     if not hmac.compare_digest(str(claims.get("ath", "")).lower(), expected_ath):
-        raise AuthenticationError("Agent PoP-JWT body digest mismatch.", code=ErrorCode.AGENT_CERT_INVALID)
+        raise AuthenticationError(
+            "Agent PoP-JWT body digest mismatch.", code=ErrorCode.AGENT_CERT_INVALID
+        )
     return dict(claims)
 
 
@@ -374,8 +384,10 @@ def verify_agent_pop_jwt(
     )
 
 
-def _derive_ed25519_signing_key(master_secret: str) -> tuple[ed25519.Ed25519PrivateKey, str, dict[str, str]]:
-    seed = hashlib.sha256(f"kavach-agent-config-ed25519-v1:{master_secret}".encode("utf-8")).digest()
+def _derive_ed25519_signing_key(
+    master_secret: str,
+) -> tuple[ed25519.Ed25519PrivateKey, str, dict[str, str]]:
+    seed = hashlib.sha256(f"kavach-agent-config-ed25519-v1:{master_secret}".encode()).digest()
     private_key = ed25519.Ed25519PrivateKey.from_private_bytes(seed)
     pub_bytes = private_key.public_key().public_bytes(
         encoding=serialization.Encoding.Raw,
@@ -442,8 +454,10 @@ def get_agent_config_key_id(master_secret: str) -> str:
     return kid
 
 
-def _derive_tenant_ca(master_secret: str, tenant_id: UUID) -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate]:
-    digest = hashlib.sha256(f"kavach-tenant-mtls-ca:{master_secret}:{tenant_id}".encode("utf-8")).digest()
+def _derive_tenant_ca(
+    master_secret: str, tenant_id: UUID
+) -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate]:
+    digest = hashlib.sha256(f"kavach-tenant-mtls-ca:{master_secret}:{tenant_id}".encode()).digest()
     scalar = int.from_bytes(digest, "big")
     ca_key = ec.derive_private_key(scalar, ec.SECP256R1())
     subject = issuer = x509.Name(
@@ -518,7 +532,9 @@ def issue_agent_mtls_certificate(
     ca_key, ca_cert = _derive_tenant_ca(master_secret, tenant_id)
     now = datetime.now(UTC).replace(microsecond=0)
     expires_at = now + timedelta(days=ttl_days)
-    spiffe_uri = f"spiffe://kavach.internal/tenants/{tenant_id}/groups/{owner_group_id}/agents/{agent_id}"
+    spiffe_uri = (
+        f"spiffe://kavach.internal/tenants/{tenant_id}/groups/{owner_group_id}/agents/{agent_id}"
+    )
 
     cert = (
         x509.CertificateBuilder()

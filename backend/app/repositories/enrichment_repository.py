@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select, text
@@ -43,7 +42,7 @@ from app.services.risk_scoring import (
 
 def enrichment_advisory_lock_key(feed_name: str) -> int:
     """Derive a deterministic signed 64-bit PostgreSQL advisory lock key for an enrichment feed."""
-    digest = hashlib.sha256(f"kavach:enrichment-sync:{feed_name}".encode("utf-8")).digest()
+    digest = hashlib.sha256(f"kavach:enrichment-sync:{feed_name}".encode()).digest()
     return int.from_bytes(digest[:8], byteorder="big", signed=True)
 
 
@@ -104,8 +103,7 @@ class EnrichmentRepository:
     async def list_sync_states(self) -> list[EnrichmentSyncState]:
         stmt = select(EnrichmentSyncState).order_by(EnrichmentSyncState.feed_name.asc())
         existing = {
-            row.feed_name: row
-            for row in (await self._session.execute(stmt)).scalars().all()
+            row.feed_name: row for row in (await self._session.execute(stmt)).scalars().all()
         }
         ordered: list[EnrichmentSyncState] = []
         for feed in (EnrichmentFeed.NVD, EnrichmentFeed.CISA_KEV, EnrichmentFeed.EPSS):
@@ -127,12 +125,8 @@ class EnrichmentRepository:
         await self._session.flush()
         return state
 
-    async def get_tenant_scoring_config(
-        self, *, tenant_id: UUID
-    ) -> TenantRiskScoringConfig | None:
-        stmt = select(TenantRiskScoringConfig).where(
-            TenantRiskScoringConfig.tenant_id == tenant_id
-        )
+    async def get_tenant_scoring_config(self, *, tenant_id: UUID) -> TenantRiskScoringConfig | None:
+        stmt = select(TenantRiskScoringConfig).where(TenantRiskScoringConfig.tenant_id == tenant_id)
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
     async def get_tenant_sla_policy(self, *, tenant_id: UUID) -> TenantSlaPolicy | None:
@@ -259,7 +253,9 @@ class EnrichmentRepository:
                 vuln.title = rec.title[:300]
             if rec.description:
                 vuln.description = rec.description
-            rec_status = getattr(rec, "cvss_status", "scored" if rec.cvss_score is not None else "pending")
+            rec_status = getattr(
+                rec, "cvss_status", "scored" if rec.cvss_score is not None else "pending"
+            )
             rec_source = getattr(rec, "cvss_source", "nvd" if rec.cvss_score is not None else None)
             if should_replace_cvss(
                 existing_source=vuln.cvss_source,
@@ -287,7 +283,11 @@ class EnrichmentRepository:
                 vuln.cwe = rec.cwe[:64]
                 vuln.cwe_id = rec.cwe[:32]
             if rec.references:
-                merged_refs = list(dict.fromkeys([*(vuln.references or []), *sanitize_reference_urls(rec.references)]))
+                merged_refs = list(
+                    dict.fromkeys(
+                        [*(vuln.references or []), *sanitize_reference_urls(rec.references)]
+                    )
+                )
                 vuln.references = merged_refs
             if rec.published_at is not None:
                 vuln.nvd_published_at = rec.published_at

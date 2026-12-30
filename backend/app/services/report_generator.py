@@ -191,9 +191,11 @@ def iter_dashboard_csv_chunks(
                 asset.environment,
                 asset.aggregate_risk_score,
                 f"max_score={asset.max_risk_score}",
-                f"rating={asset.rating_score:.1f}({asset.rating_grade})"
-                if asset.rating_score is not None and asset.rating_grade
-                else f"open={asset.open_count}",
+                (
+                    f"rating={asset.rating_score:.1f}({asset.rating_grade})"
+                    if asset.rating_score is not None and asset.rating_grade
+                    else f"open={asset.open_count}"
+                ),
                 f"open={asset.open_count};kev={asset.kev_count}",
             ]
         )

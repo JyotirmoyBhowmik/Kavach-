@@ -87,7 +87,9 @@ class AgentGroupSchedule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     bulk_offline_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     config_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
 
 
 class AgentScanRequest(UUIDPrimaryKeyMixin, TimestampMixin, Base):

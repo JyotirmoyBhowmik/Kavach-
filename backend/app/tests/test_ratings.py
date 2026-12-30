@@ -41,7 +41,9 @@ class AssetRatingKnownAnswerTests(unittest.TestCase):
     def test_fully_patched_asset_scores_100_grade_a(self) -> None:
         patched = [
             RatingFindingInput(risk_score=98.0, status="fixed", is_kev=True, internet_exposed=True),
-            RatingFindingInput(risk_score=90.0, status="verified", is_kev=True, internet_exposed=True),
+            RatingFindingInput(
+                risk_score=90.0, status="verified", is_kev=True, internet_exposed=True
+            ),
             RatingFindingInput(risk_score=75.0, status="false_positive"),
             RatingFindingInput(risk_score=65.0, status="risk_accepted"),
             RatingFindingInput(risk_score=50.0, status="accepted_risk"),
@@ -54,7 +56,11 @@ class AssetRatingKnownAnswerTests(unittest.TestCase):
 
     def test_one_critical_kev_outweighs_200_and_2000_low_findings(self) -> None:
         one_critical_kev = compute_asset_rating(
-            [RatingFindingInput(risk_score=92.0, status="open", is_kev=True, internet_exposed=False)]
+            [
+                RatingFindingInput(
+                    risk_score=92.0, status="open", is_kev=True, internet_exposed=False
+                )
+            ]
         )
         two_hundred_lows = compute_asset_rating(
             [RatingFindingInput(risk_score=20.0, status="open") for _ in range(200)]
@@ -69,7 +75,9 @@ class AssetRatingKnownAnswerTests(unittest.TestCase):
         self.assertGreaterEqual(two_hundred_lows.score, 88.0)
         self.assertEqual(two_hundred_lows.grade, "B")
         self.assertGreaterEqual(two_thousand_lows.score, 88.0)
-        self.assertLessEqual(two_hundred_lows.total_penalty, DEFAULT_RATING_CONFIG.low_diminishing_cap)
+        self.assertLessEqual(
+            two_hundred_lows.total_penalty, DEFAULT_RATING_CONFIG.low_diminishing_cap
+        )
 
         low_contrib = next(c for c in two_hundred_lows.contributions if c.component == "low_risk")
         self.assertEqual(low_contrib.finding_count, 200)
@@ -77,19 +85,35 @@ class AssetRatingKnownAnswerTests(unittest.TestCase):
 
     def test_kev_and_internet_exposure_apply_extra_penalties(self) -> None:
         base = compute_asset_rating(
-            [RatingFindingInput(risk_score=85.0, status="open", is_kev=False, internet_exposed=False)]
+            [
+                RatingFindingInput(
+                    risk_score=85.0, status="open", is_kev=False, internet_exposed=False
+                )
+            ]
         )
         with_kev = compute_asset_rating(
-            [RatingFindingInput(risk_score=85.0, status="open", is_kev=True, internet_exposed=False)]
+            [
+                RatingFindingInput(
+                    risk_score=85.0, status="open", is_kev=True, internet_exposed=False
+                )
+            ]
         )
         with_exp = compute_asset_rating(
-            [RatingFindingInput(risk_score=85.0, status="open", is_kev=False, internet_exposed=True)]
+            [
+                RatingFindingInput(
+                    risk_score=85.0, status="open", is_kev=False, internet_exposed=True
+                )
+            ]
         )
         with_both = compute_asset_rating(
             [RatingFindingInput(risk_score=85.0, status="open", is_kev=True, internet_exposed=True)]
         )
         asset_level_exp = compute_asset_rating(
-            [RatingFindingInput(risk_score=85.0, status="open", is_kev=False, internet_exposed=False)],
+            [
+                RatingFindingInput(
+                    risk_score=85.0, status="open", is_kev=False, internet_exposed=False
+                )
+            ],
             internet_exposed=True,
         )
 
@@ -133,12 +157,13 @@ class RatingConfigValidationTests(unittest.TestCase):
             {"risk_score_weight": float("nan")},
         ]
         for kwargs in bad_cases:
-            with self.subTest(kwargs=kwargs):
-                with self.assertRaises(ValueError):
-                    RatingConfig(**kwargs)
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                RatingConfig(**kwargs)
 
     def test_custom_thresholds_change_grade(self) -> None:
-        strict = RatingConfig(grade_a_min=98.0, grade_b_min=92.0, grade_c_min=85.0, grade_d_min=75.0)
+        strict = RatingConfig(
+            grade_a_min=98.0, grade_b_min=92.0, grade_c_min=85.0, grade_d_min=75.0
+        )
         validate_rating_config(strict)
         self.assertEqual(grade_for_score(90.0, DEFAULT_RATING_CONFIG), "A")
         self.assertEqual(grade_for_score(90.0, strict), "C")
@@ -157,10 +182,20 @@ class ScopeRollupAndTrendTests(unittest.TestCase):
     def test_criticality_weighted_rollup(self) -> None:
         assets = [
             ScopeAssetRatingInput(
-                score=40.0, grade="F", criticality=5, open_findings_count=3, kev_count=1, internet_exposed_count=2
+                score=40.0,
+                grade="F",
+                criticality=5,
+                open_findings_count=3,
+                kev_count=1,
+                internet_exposed_count=2,
             ),
             ScopeAssetRatingInput(
-                score=100.0, grade="A", criticality=1, open_findings_count=0, kev_count=0, internet_exposed_count=0
+                score=100.0,
+                grade="A",
+                criticality=1,
+                open_findings_count=0,
+                kev_count=0,
+                internet_exposed_count=0,
             ),
         ]
         summary = compute_scope_rating(assets)
@@ -181,10 +216,22 @@ class ScopeRollupAndTrendTests(unittest.TestCase):
         mid_day = today - timedelta(days=30)
         snapshots = [
             DailyRatingSnapshotPoint(
-                snapshot_date=prior_day, score=72.0, grade="C", asset_count=5, open_findings_count=8, kev_count=1, observed=True
+                snapshot_date=prior_day,
+                score=72.0,
+                grade="C",
+                asset_count=5,
+                open_findings_count=8,
+                kev_count=1,
+                observed=True,
             ),
             DailyRatingSnapshotPoint(
-                snapshot_date=mid_day, score=86.5, grade="B", asset_count=5, open_findings_count=3, kev_count=0, observed=True
+                snapshot_date=mid_day,
+                score=86.5,
+                grade="B",
+                asset_count=5,
+                open_findings_count=3,
+                kev_count=0,
+                observed=True,
             ),
         ]
         trend = build_rating_trend_90d(snapshots, today=today, days=90)

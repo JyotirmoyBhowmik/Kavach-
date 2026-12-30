@@ -325,7 +325,9 @@ class EncryptionError(KavachError):
 
 
 class ConnectorHostNotAllowedError(KavachError):
-    def __init__(self, message: str = "Outbound request target is not on the vendor allowlist.") -> None:
+    def __init__(
+        self, message: str = "Outbound request target is not on the vendor allowlist."
+    ) -> None:
         super().__init__(
             code=ErrorCode.CONNECTOR_HOST_NOT_ALLOWED,
             message=message,
@@ -369,7 +371,11 @@ def _resolve_title(status_code: int, code: str) -> str:
 def _normalize_field_errors(details: list[dict[str, Any]] | None) -> list[ProblemFieldError]:
     normalized: list[ProblemFieldError] = []
     for item in details or []:
-        loc = [str(part) for part in item.get("loc", ())] if isinstance(item.get("loc"), (list, tuple)) else []
+        loc = (
+            [str(part) for part in item.get("loc", ())]
+            if isinstance(item.get("loc"), list | tuple)
+            else []
+        )
         if "field" in item and isinstance(item["field"], str):
             field = item["field"]
         elif loc:
@@ -381,11 +387,13 @@ def _normalize_field_errors(details: list[dict[str, Any]] | None) -> list[Proble
         else:
             field = "request"
         message = str(item.get("message") or item.get("detail") or "Invalid value")
-        err_code = str(item.get("code") or item.get("type") or ("dependency_unavailable" if "dependency" in item else "value_error"))
+        err_code = str(
+            item.get("code")
+            or item.get("type")
+            or ("dependency_unavailable" if "dependency" in item else "value_error")
+        )
         extras = {
-            k: v
-            for k, v in item.items()
-            if k not in {"field", "loc", "message", "code", "type"}
+            k: v for k, v in item.items() if k not in {"field", "loc", "message", "code", "type"}
         }
         normalized.append(
             ProblemFieldError(field=field, loc=loc, message=message, code=err_code, **extras)
@@ -462,9 +470,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(StarletteHTTPException)
-    async def handle_http_exception(
-        request: Request, exc: StarletteHTTPException
-    ) -> JSONResponse:
+    async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         return build_problem_response(
             status_code=exc.status_code,
             code=f"HTTP_{exc.status_code}",

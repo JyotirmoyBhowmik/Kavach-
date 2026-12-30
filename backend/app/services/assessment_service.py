@@ -138,7 +138,10 @@ class AssessmentService:
         principal: Principal,
         report_type: AssessmentReportType,
     ) -> None:
-        if principal.role == Role.EXECUTIVE and report_type != AssessmentReportType.EXECUTIVE_SUMMARY:
+        if (
+            principal.role == Role.EXECUTIVE
+            and report_type != AssessmentReportType.EXECUTIVE_SUMMARY
+        ):
             raise AuthorizationError(
                 "Executive role may only generate or download executive_summary reports."
             )
@@ -222,7 +225,11 @@ class AssessmentService:
             )
             if domain_id is None:
                 raise NotFoundError("Target group was not found in this tenant.")
-            if allowed_groups is not None and payload.scope_id not in allowed_groups and domain_id not in principal.domain_ids:
+            if (
+                allowed_groups is not None
+                and payload.scope_id not in allowed_groups
+                and domain_id not in principal.domain_ids
+            ):
                 await self._record_denial(
                     principal=principal,
                     target_type="group",
@@ -381,11 +388,12 @@ class AssessmentService:
             }
             allowed_str = {str(g) for g in allowed_groups}
             for r in records:
-                if r.scope_type == AssessmentScopeType.TENANT.value and not all_tenant_groups.issubset(
-                    allowed_str
+                if (
+                    r.scope_type == AssessmentScopeType.TENANT.value
+                    and not all_tenant_groups.issubset(allowed_str)
                 ):
                     continue
-                groups = set(str(g) for g in (r.scope_group_ids or []))
+                groups = {str(g) for g in (r.scope_group_ids or [])}
                 if groups and groups.issubset(allowed_str):
                     visible.append(AssessmentSummaryResponse.model_validate(r))
         return AssessmentListResponse(items=visible, total=len(visible))
@@ -626,7 +634,9 @@ class AssessmentService:
         )
 
         now = datetime.now(UTC)
-        exp = record.expires_at if record.expires_at.tzinfo else record.expires_at.replace(tzinfo=UTC)
+        exp = (
+            record.expires_at if record.expires_at.tzinfo else record.expires_at.replace(tzinfo=UTC)
+        )
         if exp <= now:
             raise KavachError(
                 code=ErrorCode.VALIDATION_ERROR.value,
@@ -638,11 +648,7 @@ class AssessmentService:
         if payload is None:
             # Deterministically regenerate from immutable snapshot using original generation timestamp & actor
             raw_gen_at = (record.generation_metadata or {}).get("generated_at")
-            gen_dt = (
-                datetime.fromisoformat(str(raw_gen_at))
-                if raw_gen_at
-                else record.created_at
-            )
+            gen_dt = datetime.fromisoformat(str(raw_gen_at)) if raw_gen_at else record.created_at
             bundle = build_assessment_export_bundle(
                 self._assessment_to_dict(assessment),
                 report_type=record.report_type,
@@ -956,4 +962,3 @@ class AssessmentService:
                 }
             )
         return deliveries
-

@@ -76,6 +76,7 @@ async def rotate_encryption_key_in_db(
 ) -> dict[str, Any]:
     """Re-encrypt connector and integration credential ciphertexts onto active ENCRYPTION_KEY."""
     import asyncpg  # type: ignore[import-not-found]
+
     from app.core.encryption import CredentialEncryptionService
 
     cipher = CredentialEncryptionService(
@@ -147,7 +148,9 @@ async def rotate_encryption_key_in_db(
                     decrypted = cipher.decrypt_dict(
                         row["credentials_encrypted"], tenant_id=str(row["tenant_id"])
                     )
-                    new_ct, new_kid = cipher.encrypt_dict(decrypted, tenant_id=str(row["tenant_id"]))
+                    new_ct, new_kid = cipher.encrypt_dict(
+                        decrypted, tenant_id=str(row["tenant_id"])
+                    )
                     if apply:
                         await conn.execute(
                             """
@@ -226,7 +229,9 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("encryption_key", "secret_key", "internal_job_secret"),
         required=True,
     )
-    gen.add_argument("--key-id", default="v2", help="Logical key ID prefix for ENCRYPTION_KEY (default: v2).")
+    gen.add_argument(
+        "--key-id", default="v2", help="Logical key ID prefix for ENCRYPTION_KEY (default: v2)."
+    )
 
     enc = sub.add_parser(
         "rotate-encryption-key",
@@ -236,8 +241,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--database-url",
         default=os.environ.get("MIGRATION_DATABASE_URL") or os.environ.get("DATABASE_URL") or "",
     )
-    enc.add_argument("--apply", action="store_true", help="Commit re-encrypted ciphertexts (default is dry-run).")
-    enc.add_argument("--dry-run", action="store_true", help="Inspect candidate rows without modifying the DB.")
+    enc.add_argument(
+        "--apply", action="store_true", help="Commit re-encrypted ciphertexts (default is dry-run)."
+    )
+    enc.add_argument(
+        "--dry-run", action="store_true", help="Inspect candidate rows without modifying the DB."
+    )
 
     mfa = sub.add_parser(
         "rotate-mfa-key",
@@ -248,7 +257,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.environ.get("MIGRATION_DATABASE_URL") or os.environ.get("DATABASE_URL") or "",
     )
     mfa.add_argument("--apply", action="store_true", help="Commit re-encrypted MFA secrets.")
-    mfa.add_argument("--dry-run", action="store_true", help="Verify decryption without modifying the DB.")
+    mfa.add_argument(
+        "--dry-run", action="store_true", help="Verify decryption without modifying the DB."
+    )
 
     return parser
 
@@ -262,12 +273,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if not args.database_url:
-        sys.stderr.write("Error: --database-url (or MIGRATION_DATABASE_URL / DATABASE_URL) is required.\n")
+        sys.stderr.write(
+            "Error: --database-url (or MIGRATION_DATABASE_URL / DATABASE_URL) is required.\n"
+        )
         return 2
 
     if args.command == "rotate-encryption-key":
         primary = os.environ.get("ENCRYPTION_KEY", "").strip()
-        previous = [p.strip() for p in os.environ.get("ENCRYPTION_PREVIOUS_KEYS", "").split(",") if p.strip()]
+        previous = [
+            p.strip()
+            for p in os.environ.get("ENCRYPTION_PREVIOUS_KEYS", "").split(",")
+            if p.strip()
+        ]
         if not primary:
             sys.stderr.write("Error: ENCRYPTION_KEY environment variable is required.\n")
             return 2

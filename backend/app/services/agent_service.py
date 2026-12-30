@@ -20,6 +20,7 @@ from app.core.errors import AuthenticationError, AuthorizationError, ErrorCode, 
 from app.core.logging import request_id_ctx
 from app.core.rate_limit import AuthRateLimiter
 from app.models.agent import Agent, AgentStatus
+from app.repositories.agent_operations_repository import AgentOperationsRepository
 from app.repositories.agent_repository import AgentRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.connector_repository import ConnectorRepository
@@ -39,8 +40,6 @@ from app.services.agent_identity import (
     is_fingerprint_blocklisted,
     resolve_or_create_asset_for_agent,
 )
-
-from app.repositories.agent_operations_repository import AgentOperationsRepository
 from app.services.agent_operations_service import (
     scan_request_to_directive,
     schedule_spec_from_row,
@@ -72,14 +71,10 @@ class AgentService:
     async def _load_group_schedule(self, *, tenant_id: UUID, owner_group_id: UUID):
         if self._ops is None:
             return None
-        row = await self._ops.get_group_schedule(
-            tenant_id=tenant_id, owner_group_id=owner_group_id
-        )
+        row = await self._ops.get_group_schedule(tenant_id=tenant_id, owner_group_id=owner_group_id)
         return schedule_spec_from_row(row)
 
-    async def _ensure_tenant_not_suspended(
-        self, tenant_id: UUID, *, action_label: str
-    ) -> None:
+    async def _ensure_tenant_not_suspended(self, tenant_id: UUID, *, action_label: str) -> None:
         lookup = getattr(self._repo, "get_tenant_by_id_for_auth", None)
         if lookup is None:
             return
@@ -91,7 +86,10 @@ class AgentService:
         deleted_at = getattr(tenant, "deleted_at", None)
         if (
             deleted_at is not None
-            or (status_val is not None and str(status_val).lower() in ("suspended", "pending_delete"))
+            or (
+                status_val is not None
+                and str(status_val).lower() in ("suspended", "pending_delete")
+            )
             or not is_active
         ):
             raise AuthorizationError(f"{action_label}: tenant organization is suspended.")
@@ -169,7 +167,9 @@ class AgentService:
             ip_address=ip_address,
         )
 
-        default_cfg = AgentPolicyConfig.model_validate(token_row.scope_config or {}).model_dump(mode="json")
+        default_cfg = AgentPolicyConfig.model_validate(token_row.scope_config or {}).model_dump(
+            mode="json"
+        )
         agent = Agent(
             id=agent_id,
             tenant_id=token_row.tenant_id,
@@ -226,7 +226,9 @@ class AgentService:
     def _verify_mtls_proxy_secret(self, proxy_auth_header: str | None) -> None:
         """Fail-closed check ensuring X-Client-Cert-SHA256 originates from the trusted mTLS proxy."""
         expected_secret = self._settings.trusted_mtls_proxy_secret
-        secret_value = expected_secret.get_secret_value().strip() if expected_secret is not None else ""
+        secret_value = (
+            expected_secret.get_secret_value().strip() if expected_secret is not None else ""
+        )
         if secret_value:
             provided = (proxy_auth_header or "").strip()
             if not provided or not hmac.compare_digest(provided, secret_value):
@@ -459,13 +461,17 @@ class AgentService:
         ip_address: str | None = None,
     ) -> AgentHeartbeatResponse:
         now = datetime.now(UTC)
-        was_offline = agent.status == AgentStatus.OFFLINE.value or agent.offline_alerted_at is not None
+        was_offline = (
+            agent.status == AgentStatus.OFFLINE.value or agent.offline_alerted_at is not None
+        )
         agent.status = AgentStatus.ACTIVE.value
         agent.version = payload.agent_version.strip()[:64]
         agent.uptime_seconds = payload.uptime_seconds
         agent.resource_use = payload.resource_use.model_dump(mode="json")
         agent.health_status = payload.health.status
-        agent.collector_errors = [item.model_dump(mode="json") for item in payload.health.collector_errors]
+        agent.collector_errors = [
+            item.model_dump(mode="json") for item in payload.health.collector_errors
+        ]
         agent.last_seen = now
         agent.offline_alerted_at = None
         if payload.update_status is not None:
@@ -540,7 +546,10 @@ class AgentService:
                     actor_id=agent.id,
                     action="agent.scan_now_delivered",
                     ip_address=ip_address,
-                    details={"request_id": str(pending_req.id), "expires_at": pending_req.expires_at.isoformat()},
+                    details={
+                        "request_id": str(pending_req.id),
+                        "expires_at": pending_req.expires_at.isoformat(),
+                    },
                 )
         return AgentHeartbeatResponse(
             agent_id=agent.id,

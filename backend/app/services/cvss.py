@@ -95,7 +95,11 @@ class CvssMetadata:
 def _roundup_v31(value: float) -> float:
     """Exact FIRST.org CVSS v3.1 Roundup function avoiding IEEE-754 drift."""
     int_input = round(value * 100000)
-    return int_input / 100000.0 if int_input % 10000 == 0 else (math.floor(int_input / 10000) + 1) / 10.0
+    return (
+        int_input / 100000.0
+        if int_input % 10000 == 0
+        else (math.floor(int_input / 10000) + 1) / 10.0
+    )
 
 
 def _clamp_score(raw: Any) -> float | None:
@@ -157,7 +161,11 @@ def calculate_cvss_v31_base_score(vector: str | None) -> float | None:
     exploitability = 8.22 * _AV_W[m["AV"]] * _AC_W[m["AC"]] * pr * _UI_W[m["UI"]]
     if impact <= 0.0:
         return 0.0
-    raw = min(impact + exploitability, 10.0) if scope == "U" else min(1.08 * (impact + exploitability), 10.0)
+    raw = (
+        min(impact + exploitability, 10.0)
+        if scope == "U"
+        else min(1.08 * (impact + exploitability), 10.0)
+    )
     return _roundup_v31(raw)
 
 
@@ -184,7 +192,12 @@ def build_cvss_breakdown(vector: str | None) -> list[dict[str, str]]:
     version, metrics = parsed
     labels, allowed = (_V4_LABELS, _V4_ALLOWED) if version == "4.0" else (_V3_LABELS, _V3_ALLOWED)
     return [
-        {"metric": k, "label": label, "code": metrics[k], "value": allowed[k].get(metrics[k], metrics[k])}
+        {
+            "metric": k,
+            "label": label,
+            "code": metrics[k],
+            "value": allowed[k].get(metrics[k], metrics[k]),
+        }
         for k, label in labels.items()
         if k in metrics
     ]
@@ -200,7 +213,9 @@ def format_cvss_display(score: float | None, status: str | None = None) -> str:
 def normalize_nvd_metric_source(raw_source: str | None, metric_type: str | None = None) -> str:
     """Label NVD vs CNA/ADP metric sources transparently."""
     src = (raw_source or "").strip().lower()
-    if src in ("nvd@nist.gov", "nvd") or (not src and (metric_type or "").strip().lower() == "primary"):
+    if src in ("nvd@nist.gov", "nvd") or (
+        not src and (metric_type or "").strip().lower() == "primary"
+    ):
         return "nvd"
     if src.startswith(("cna:", "vendor:")) or src in ("osv", "ghsa"):
         return src[:64]
@@ -234,7 +249,10 @@ def should_replace_cvss(
 ) -> bool:
     """Single rule governing whether incoming CVSS replaces existing CVSS."""
     if (new_status or "").strip().lower() == "rejected":
-        return cvss_source_rank(new_source) >= cvss_source_rank(existing_source) or existing_status != "rejected"
+        return (
+            cvss_source_rank(new_source) >= cvss_source_rank(existing_source)
+            or existing_status != "rejected"
+        )
     if new_score is None:
         return False
     if existing_score is None or (existing_status or "").strip().lower() == "pending":
@@ -255,7 +273,10 @@ def _extract_metric_entry(entry: dict[str, Any], default_version: str) -> dict[s
         "score": score,
         "vector": vector,
         "source": source,
-        "base_severity": str(cvss_data.get("baseSeverity") or entry.get("baseSeverity") or "").strip().lower() or None,
+        "base_severity": str(cvss_data.get("baseSeverity") or entry.get("baseSeverity") or "")
+        .strip()
+        .lower()
+        or None,
         "is_nvd": source == "nvd",
         "is_primary": str(entry.get("type") or "").strip().lower() == "primary",
     }
@@ -275,7 +296,10 @@ def select_authoritative_nvd_cvss(
     by_version: dict[str, list[dict[str, Any]]] = {"3.1": [], "4.0": [], "3.0": []}
     for key, ver in (("cvssMetricV31", "3.1"), ("cvssMetricV40", "4.0"), ("cvssMetricV30", "3.0")):
         for entry in metrics.get(key) or []:
-            if isinstance(entry, dict) and (parsed := _extract_metric_entry(entry, ver)) is not None:
+            if (
+                isinstance(entry, dict)
+                and (parsed := _extract_metric_entry(entry, ver)) is not None
+            ):
                 by_version[ver].append(parsed)
 
     def _pick_nvd(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -293,9 +317,13 @@ def select_authoritative_nvd_cvss(
 
     chosen = next((m for ver in ("3.1", "4.0", "3.0") if (m := _pick_nvd(by_version[ver]))), None)
     if chosen is None:
-        chosen = next((m for ver in ("3.1", "4.0", "3.0") if (m := _pick_cna(by_version[ver]))), None)
+        chosen = next(
+            (m for ver in ("3.1", "4.0", "3.0") if (m := _pick_cna(by_version[ver]))), None
+        )
     if chosen is None:
-        return CvssMetadata(status="pending", retrieved_at=ts, v4_score=v4_score, v4_vector=v4_vector)
+        return CvssMetadata(
+            status="pending", retrieved_at=ts, v4_score=v4_score, v4_vector=v4_vector
+        )
 
     calc, mismatch = check_cvss_mismatch(
         version=chosen["version"],

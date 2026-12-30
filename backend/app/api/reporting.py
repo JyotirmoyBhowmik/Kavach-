@@ -75,7 +75,9 @@ def get_reporting_service(
     summary="Fetch Redis-cached tenant security posture and analyst operations dashboard metrics",
 )
 async def get_dashboard_metrics(
-    refresh: bool = Query(default=False, description="Bypass Redis cache and recompute from database"),
+    refresh: bool = Query(
+        default=False, description="Bypass Redis cache and recompute from database"
+    ),
     principal: Principal = Depends(require_scope("dashboards:read")),
     service: ReportingService = Depends(get_reporting_service),
 ) -> DashboardMetricsResponse:
@@ -337,7 +339,9 @@ async def stream_csv_report(
         chunk_iter,
         media_type="text/csv; charset=utf-8",
         headers={
-            "Content-Disposition": build_content_disposition(filename, fallback="kavach-report.csv"),
+            "Content-Disposition": build_content_disposition(
+                filename, fallback="kavach-report.csv"
+            ),
             "Content-Security-Policy": "sandbox; default-src 'none'",
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
@@ -376,7 +380,9 @@ async def download_report_export(
         content=record.payload_bytes,
         media_type=record.content_type,
         headers={
-            "Content-Disposition": build_content_disposition(record.filename, fallback="kavach-report.bin"),
+            "Content-Disposition": build_content_disposition(
+                record.filename, fallback="kavach-report.bin"
+            ),
             "Content-Security-Policy": "sandbox; default-src 'none'",
             "Content-Length": str(record.size_bytes),
             "X-Report-SHA256": record.sha256,
@@ -418,7 +424,9 @@ async def download_report_signed(
         content=record.payload_bytes,
         media_type=record.content_type,
         headers={
-            "Content-Disposition": build_content_disposition(record.filename, fallback="kavach-report.bin"),
+            "Content-Disposition": build_content_disposition(
+                record.filename, fallback="kavach-report.bin"
+            ),
             "Content-Security-Policy": "sandbox; default-src 'none'",
             "Content-Length": str(record.size_bytes),
             "X-Report-SHA256": record.sha256,
@@ -435,7 +443,11 @@ async def download_report_signed(
         Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("reports:write",))),
         Depends(rate_limit_tenant("reports_write")),
     ],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Mint a tenant-scoped, HMAC-signed, expiring download link for a dashboard report",
 )
 async def create_report_share_link(
@@ -470,7 +482,11 @@ async def create_report_share_link(
         Depends(require_role(*_DASHBOARD_ROLES, required_scopes=("reports:write",))),
         Depends(rate_limit_tenant("reports_write")),
     ],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Deliver a report by email with signed, expiring download links to chosen recipients",
 )
 async def email_report_export(
@@ -498,4 +514,3 @@ async def email_report_export(
         sent_count=sum(1 for i in items if i.status == "sent"),
         failed_count=sum(1 for i in items if i.status == "failed"),
     )
-

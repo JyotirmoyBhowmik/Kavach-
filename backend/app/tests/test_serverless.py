@@ -206,7 +206,9 @@ def test_vercel_migrate_script_runs_only_in_production_and_prefers_unpooled_url(
     assert "owner:pass" not in out_prod.getvalue()
 
     # If a stray orphan migration exists alongside future 0022, automatically pick 0022
-    (tmp_path / "0001_init.py").write_text('revision = "0001_initial_baseline"\ndown_revision = None\n')
+    (tmp_path / "0001_init.py").write_text(
+        'revision = "0001_initial_baseline"\ndown_revision = None\n'
+    )
     (tmp_path / "0007_rls.py").write_text(
         'revision = "0007_multi_tenancy_rls"\ndown_revision = "0001_initial_baseline"\n'
     )
@@ -219,4 +221,3 @@ def test_vercel_migrate_script_runs_only_in_production_and_prefers_unpooled_url(
     target, ignored = mod.resolve_target_revision({}, versions_dir=tmp_path)
     assert target == "0022_future_feature"
     assert ignored == ["0005_orphan_old"]
-

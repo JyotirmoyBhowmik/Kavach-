@@ -93,9 +93,5 @@ class TenantRetentionPolicy(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     pseudonymize_erased_users: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )
-    last_purge_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    last_purge_summary: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
-    )
+    last_purge_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_purge_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)

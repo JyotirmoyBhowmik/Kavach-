@@ -46,7 +46,9 @@ class AgentReleaseMetadataResponse(BaseModel):
     message: str | None = None
 
 
-def _asset_availability_list(available_keys: set[str], api_prefix: str) -> list[AgentDownloadAssetAvailability]:
+def _asset_availability_list(
+    available_keys: set[str], api_prefix: str
+) -> list[AgentDownloadAssetAvailability]:
     prefix = api_prefix.rstrip("/")
     return [
         AgentDownloadAssetAvailability(
@@ -67,7 +69,10 @@ def _asset_availability_list(available_keys: set[str], api_prefix: str) -> list[
         "version, artifact availability, and Cosign verification indicators cached for 10 minutes."
     ),
     responses={
-        503: {"model": ErrorEnvelope, "description": "GitHub Releases API temporarily unavailable or rate-limited."},
+        503: {
+            "model": ErrorEnvelope,
+            "description": "GitHub Releases API temporarily unavailable or rate-limited.",
+        },
     },
     dependencies=[Depends(rate_limit_ip("agent_downloads", max_requests_override=60))],
 )
@@ -120,8 +125,14 @@ async def get_latest_agent_release_metadata(
     ),
     responses={
         302: {"description": "Redirect to GitHub release asset or tagged installer script."},
-        404: {"model": ErrorEnvelope, "description": "No published agent-v* release or matching asset found."},
-        503: {"model": ErrorEnvelope, "description": "GitHub Releases API temporarily unavailable or rate-limited."},
+        404: {
+            "model": ErrorEnvelope,
+            "description": "No published agent-v* release or matching asset found.",
+        },
+        503: {
+            "model": ErrorEnvelope,
+            "description": "GitHub Releases API temporarily unavailable or rate-limited.",
+        },
     },
     dependencies=[Depends(rate_limit_ip("agent_downloads", max_requests_override=60))],
 )

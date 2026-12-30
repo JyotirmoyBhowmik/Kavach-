@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, desc, func, or_, select, tuple_
+from sqlalchemy import desc, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connectors.base import NormalizedAsset, NormalizedAssetIdentifier, NormalizedFinding
@@ -129,8 +129,7 @@ class ConnectorRepository(TenantScopedRepository):
                 value_type=datetime,
             )
             stmt = stmt.where(
-                tuple_(Connector.created_at, Connector.id)
-                < (decoded.sort_value, decoded.item_id)
+                tuple_(Connector.created_at, Connector.id) < (decoded.sort_value, decoded.item_id)
             )
 
         stmt = stmt.order_by(desc(Connector.created_at), desc(Connector.id)).limit(limit + 1)
@@ -139,9 +138,8 @@ class ConnectorRepository(TenantScopedRepository):
         return rows[:limit], total, has_more
 
     async def list_all_connectors_for_tenant(self, *, tenant_id: UUID) -> list[Connector]:
-        stmt = (
-            self._scoped_select(Connector, tenant_id)
-            .order_by(desc(Connector.created_at), desc(Connector.id))
+        stmt = self._scoped_select(Connector, tenant_id).order_by(
+            desc(Connector.created_at), desc(Connector.id)
         )
         return list((await self._session.execute(stmt)).scalars().all())
 
@@ -358,13 +356,17 @@ class ConnectorRepository(TenantScopedRepository):
             if name_clash is not None:
                 disambiguator = None
                 for ident in enriched_identifiers:
-                    if ident.kind in (
-                        AssetIdentifierKind.CLOUD_INSTANCE_ID,
-                        AssetIdentifierKind.AZURE_RESOURCE_ID,
-                        AssetIdentifierKind.TENABLE_ASSET_UUID,
-                        AssetIdentifierKind.CROWDSTRIKE_AID,
-                        AssetIdentifierKind.MDE_DEVICE_ID,
-                    ) and ident.value.strip():
+                    if (
+                        ident.kind
+                        in (
+                            AssetIdentifierKind.CLOUD_INSTANCE_ID,
+                            AssetIdentifierKind.AZURE_RESOURCE_ID,
+                            AssetIdentifierKind.TENABLE_ASSET_UUID,
+                            AssetIdentifierKind.CROWDSTRIKE_AID,
+                            AssetIdentifierKind.MDE_DEVICE_ID,
+                        )
+                        and ident.value.strip()
+                    ):
                         disambiguator = ident.value.strip().rsplit("/", 1)[-1][:24]
                         break
                 if not disambiguator:
@@ -410,7 +412,10 @@ class ConnectorRepository(TenantScopedRepository):
             if normalized_asset.ip_address and not matched.ip:
                 matched.ip = normalized_asset.ip_address.strip()[:45]
                 changed = True
-            if normalized_asset.criticality is not None and matched.criticality != resolved_criticality:
+            if (
+                normalized_asset.criticality is not None
+                and matched.criticality != resolved_criticality
+            ):
                 matched.criticality = resolved_criticality
                 changed = True
             merged_tags = dict(matched.tags or {})
@@ -876,4 +881,3 @@ class ConnectorRepository(TenantScopedRepository):
         await self._session.delete(row)
         await self._session.flush()
         return True
-

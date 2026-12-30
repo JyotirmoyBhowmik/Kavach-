@@ -9,8 +9,8 @@ import sys
 import types
 import unittest
 from contextvars import ContextVar
-from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 BACKEND_DIR = pathlib.Path(__file__).resolve().parents[2]
@@ -36,7 +36,9 @@ def _install_stdlib_stubs() -> None:
             sys.modules[pkg] = mod
 
     class _KavachError(Exception):
-        def __init__(self, *, code: str = "ERROR", message: str = "", status_code: int = 400) -> None:
+        def __init__(
+            self, *, code: str = "ERROR", message: str = "", status_code: int = 400
+        ) -> None:
             super().__init__(message)
             self.code = code
             self.message = message
@@ -71,6 +73,7 @@ def _install_stdlib_stubs() -> None:
     sys.modules["app.core.crypto"] = crypto_mod
 
     sec_mod = types.ModuleType("app.core.security")
+
     class _Role:
         PLATFORM_ADMIN = type("R", (), {"value": "platform_admin"})()
         TENANT_ADMIN = type("R", (), {"value": "tenant_admin"})()
@@ -116,9 +119,55 @@ def _install_stdlib_stubs() -> None:
 
     for name, attrs in (
         ("app.models.iam", {"Tenant": object, "User": object}),
-        ("app.models.platform", {"TenantStatus": type("TS", (), {"ACTIVE": type("V", (), {"value": "active"})(), "SUSPENDED": type("V", (), {"value": "suspended"})(), "PENDING_DELETE": type("V", (), {"value": "pending_delete"})()})}),
-        ("app.models.agent", {"AgentStatus": type("AS", (), {"ACTIVE": type("V", (), {"value": "active"})(), "OFFLINE": type("V", (), {"value": "offline"})(), "REVOKED": type("V", (), {"value": "revoked"})(), "DECOMMISSIONED": type("V", (), {"value": "decommissioned"})(), "SUPERSEDED": type("V", (), {"value": "superseded"})()})}),
-        ("app.models.integration", {"TenantApiKey": lambda **kw: type("ApiKey", (), {**kw, "id": uuid4(), "revoked_at": None, "expires_at": None, "last_used_at": None, "last_used_ip": None, "created_at": datetime.now(UTC), "updated_at": datetime.now(UTC)})()}),
+        (
+            "app.models.platform",
+            {
+                "TenantStatus": type(
+                    "TS",
+                    (),
+                    {
+                        "ACTIVE": type("V", (), {"value": "active"})(),
+                        "SUSPENDED": type("V", (), {"value": "suspended"})(),
+                        "PENDING_DELETE": type("V", (), {"value": "pending_delete"})(),
+                    },
+                )
+            },
+        ),
+        (
+            "app.models.agent",
+            {
+                "AgentStatus": type(
+                    "AS",
+                    (),
+                    {
+                        "ACTIVE": type("V", (), {"value": "active"})(),
+                        "OFFLINE": type("V", (), {"value": "offline"})(),
+                        "REVOKED": type("V", (), {"value": "revoked"})(),
+                        "DECOMMISSIONED": type("V", (), {"value": "decommissioned"})(),
+                        "SUPERSEDED": type("V", (), {"value": "superseded"})(),
+                    },
+                )
+            },
+        ),
+        (
+            "app.models.integration",
+            {
+                "TenantApiKey": lambda **kw: type(
+                    "ApiKey",
+                    (),
+                    {
+                        **kw,
+                        "id": uuid4(),
+                        "revoked_at": None,
+                        "expires_at": None,
+                        "last_used_at": None,
+                        "last_used_ip": None,
+                        "created_at": datetime.now(UTC),
+                        "updated_at": datetime.now(UTC),
+                    },
+                )()
+            },
+        ),
     ):
         m = types.ModuleType(name)
         for k, v in attrs.items():
@@ -145,10 +194,47 @@ def _install_stdlib_stubs() -> None:
     for sname, classes in (
         ("app.schemas.auth", ["UserSummary"]),
         ("app.schemas.platform", ["PlatformTenantHealthResponse"]),
-        ("app.schemas.tenant", ["TenantDeleteResponse", "TenantResponse", "TenantUpdateRequest", "TenantFirstAdminCreateRequest", "DomainDeleteResponse", "DomainMemberRoleUpdateRequest", "DomainResponse", "DomainUpdateRequest", "GroupDeleteResponse", "GroupMemberRoleUpdateRequest", "GroupResponse", "GroupUpdateRequest"]),
-        ("app.schemas.iam", ["UserGroupsUpdateRequest", "UserProfileUpdateRequest", "UserSecurityActionResponse"]),
-        ("app.schemas.agent", ["AgentBulkActionRequest", "AgentBulkActionResponse", "AgentBulkFailureItem", "AgentSummaryResponse", "AgentUpdateRequest"]),
-        ("app.schemas.integration", ["ApiKeyCreatedResponse", "ApiKeyCreateRequest", "ApiKeyListResponse", "ApiKeyResponse", "ApiKeyUpdateRequest"]),
+        (
+            "app.schemas.tenant",
+            [
+                "TenantDeleteResponse",
+                "TenantResponse",
+                "TenantUpdateRequest",
+                "TenantFirstAdminCreateRequest",
+                "DomainDeleteResponse",
+                "DomainMemberRoleUpdateRequest",
+                "DomainResponse",
+                "DomainUpdateRequest",
+                "GroupDeleteResponse",
+                "GroupMemberRoleUpdateRequest",
+                "GroupResponse",
+                "GroupUpdateRequest",
+            ],
+        ),
+        (
+            "app.schemas.iam",
+            ["UserGroupsUpdateRequest", "UserProfileUpdateRequest", "UserSecurityActionResponse"],
+        ),
+        (
+            "app.schemas.agent",
+            [
+                "AgentBulkActionRequest",
+                "AgentBulkActionResponse",
+                "AgentBulkFailureItem",
+                "AgentSummaryResponse",
+                "AgentUpdateRequest",
+            ],
+        ),
+        (
+            "app.schemas.integration",
+            [
+                "ApiKeyCreatedResponse",
+                "ApiKeyCreateRequest",
+                "ApiKeyListResponse",
+                "ApiKeyResponse",
+                "ApiKeyUpdateRequest",
+            ],
+        ),
     ):
         m = types.ModuleType(sname)
         for cname in classes:
@@ -164,11 +250,22 @@ class ManagementLifecycleUnittest(unittest.TestCase):
             rev: str | None = None
             down: str | None = None
             for node in tree.body:
-                if isinstance(node, (ast.Assign, ast.AnnAssign)):
-                    target = node.targets[0].id if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) else (
-                        node.target.id if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) else None
+                if isinstance(node, ast.Assign | ast.AnnAssign):
+                    target = (
+                        node.targets[0].id
+                        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+                        else (
+                            node.target.id
+                            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+                            else None
+                        )
                     )
-                    val = node.value.value if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str) else None
+                    val = (
+                        node.value.value
+                        if isinstance(node.value, ast.Constant)
+                        and isinstance(node.value.value, str)
+                        else None
+                    )
                     if target == "revision":
                         rev = val
                     elif target == "down_revision":
@@ -178,22 +275,58 @@ class ManagementLifecycleUnittest(unittest.TestCase):
 
         referenced_parents = {d for d in revisions.values() if d is not None}
         heads = sorted(set(revisions.keys()) - referenced_parents)
-        self.assertEqual(heads, ["0035_management_gaps_lifecycle"], f"Expected single alembic head 0035, got {heads}")
+        self.assertEqual(
+            heads,
+            ["0035_management_gaps_lifecycle"],
+            f"Expected single alembic head 0035, got {heads}",
+        )
 
         m35_src = (VERSIONS_DIR / "0035_management_gaps_lifecycle.py").read_text(encoding="utf-8")
         m35_ast = ast.parse(m35_src)
         fns = {n.name for n in m35_ast.body if isinstance(n, ast.FunctionDef)}
         self.assertTrue({"upgrade", "downgrade"}.issubset(fns))
-        for idx in ("ux_tenants_active_slug", "ux_domains_tenant_active_slug", "ux_groups_tenant_active_slug"):
+        for idx in (
+            "ux_tenants_active_slug",
+            "ux_domains_tenant_active_slug",
+            "ux_groups_tenant_active_slug",
+        ):
             self.assertIn(idx, m35_src)
         for col in ("deleted_at", "purge_after", "deleted_by_user_id"):
             self.assertIn(col, m35_src)
 
     def test_new_management_endpoints_have_rbac_audit_and_openapi_metadata(self) -> None:
         checked_targets = {
-            "tenants.py": ("update_tenant", "delete_tenant", "restore_tenant", "create_first_tenant_admin", "list_tenant_invites_platform", "resend_tenant_invite_platform", "list_current_tenant_invites", "resend_current_tenant_invite"),
-            "org_hierarchy.py": ("update_domain", "delete_domain", "update_domain_member_role", "remove_domain_member", "update_group", "delete_group", "update_group_member_role", "remove_group_member"),
-            "iam.py": ("update_user_profile", "reset_user_mfa", "force_user_password_reset", "revoke_all_user_sessions", "replace_user_groups", "update_team", "delete_team", "update_team_member_role", "remove_team_member"),
+            "tenants.py": (
+                "update_tenant",
+                "delete_tenant",
+                "restore_tenant",
+                "create_first_tenant_admin",
+                "list_tenant_invites_platform",
+                "resend_tenant_invite_platform",
+                "list_current_tenant_invites",
+                "resend_current_tenant_invite",
+            ),
+            "org_hierarchy.py": (
+                "update_domain",
+                "delete_domain",
+                "update_domain_member_role",
+                "remove_domain_member",
+                "update_group",
+                "delete_group",
+                "update_group_member_role",
+                "remove_group_member",
+            ),
+            "iam.py": (
+                "update_user_profile",
+                "reset_user_mfa",
+                "force_user_password_reset",
+                "revoke_all_user_sessions",
+                "replace_user_groups",
+                "update_team",
+                "delete_team",
+                "update_team_member_role",
+                "remove_team_member",
+            ),
             "agents_lifecycle.py": ("bulk_agent_action", "decommission_agent"),
             "integrations.py": ("update_api_key", "revoke_api_key"),
             "connectors.py": ("rotate_connector_credentials",),
@@ -208,10 +341,15 @@ class ManagementLifecycleUnittest(unittest.TestCase):
             for fn_name in fn_names:
                 self.assertIn(fn_name, found, f"Missing route {fn_name} in {filename}")
                 fn_node = found[fn_name]
-                start_line = fn_node.decorator_list[0].lineno if fn_node.decorator_list else fn_node.lineno
+                start_line = (
+                    fn_node.decorator_list[0].lineno if fn_node.decorator_list else fn_node.lineno
+                )
                 end_line = fn_node.end_lineno or fn_node.lineno
                 seg = "\n".join(lines[start_line - 1 : end_line])
-                self.assertTrue("require_role" in seg or "require_roles" in seg, f"{filename}:{fn_name} missing require_role")
+                self.assertTrue(
+                    "require_role" in seg or "require_roles" in seg,
+                    f"{filename}:{fn_name} missing require_role",
+                )
                 self.assertIn("summary=", seg, f"{filename}:{fn_name} missing OpenAPI summary")
                 self.assertIn("responses=", seg, f"{filename}:{fn_name} missing OpenAPI responses")
 
@@ -227,24 +365,47 @@ class ManagementLifecycleUnittest(unittest.TestCase):
         from app.core.security import Principal, Role
 
         home_id, cust_id, admin_id = uuid4(), uuid4(), uuid4()
-        principal = Principal(user_id=admin_id, tenant_id=home_id, email="admin@jyotirmoyb.com", role=Role.PLATFORM_ADMIN, home_tenant_id=home_id)
-        tenant = type("T", (), {
-            "id": cust_id, "name": "Acme", "slug": "acme", "is_active": True,
-            "status": "active", "settings": {}, "suspended_at": None, "suspended_reason": None,
-            "deleted_at": None, "purge_after": None, "created_at": datetime.now(UTC), "updated_at": datetime.now(UTC),
-        })()
+        principal = Principal(
+            user_id=admin_id,
+            tenant_id=home_id,
+            email="admin@jyotirmoyb.com",
+            role=Role.PLATFORM_ADMIN,
+            home_tenant_id=home_id,
+        )
+        tenant = type(
+            "T",
+            (),
+            {
+                "id": cust_id,
+                "name": "Acme",
+                "slug": "acme",
+                "is_active": True,
+                "status": "active",
+                "settings": {},
+                "suspended_at": None,
+                "suspended_reason": None,
+                "deleted_at": None,
+                "purge_after": None,
+                "created_at": datetime.now(UTC),
+                "updated_at": datetime.now(UTC),
+            },
+        )()
         audits: list[dict[str, object]] = []
         state = {"has_export": False}
 
         class _Repo:
             async def get_tenant_by_id(self, tid: UUID):
                 return tenant if tid == cust_id else None
+
             async def has_recent_tenant_export(self, _tid: UUID, **_kw):
                 return (state["has_export"], datetime.now(UTC) if state["has_export"] else None)
+
             async def save_tenant(self, t):
                 return t
+
             async def create_platform_alert(self, **_kw):
                 return None
+
             async def create_platform_audit_log(self, **kw):
                 audits.append(kw)
 
@@ -253,22 +414,40 @@ class ManagementLifecycleUnittest(unittest.TestCase):
                 audits.append(kw)
 
         with self.assertRaises(ConflictError):
-            asyncio.run(mod.execute_soft_delete_tenant(
-                platform_repo=_Repo(), audit_repo=_Audit(), tenant_id=cust_id, reason="Offboarding", principal=principal,
-            ))
+            asyncio.run(
+                mod.execute_soft_delete_tenant(
+                    platform_repo=_Repo(),
+                    audit_repo=_Audit(),
+                    tenant_id=cust_id,
+                    reason="Offboarding",
+                    principal=principal,
+                )
+            )
 
         state["has_export"] = True
-        deleted = asyncio.run(mod.execute_soft_delete_tenant(
-            platform_repo=_Repo(), audit_repo=_Audit(), tenant_id=cust_id, reason="Offboarding complete", principal=principal,
-        ))
+        deleted = asyncio.run(
+            mod.execute_soft_delete_tenant(
+                platform_repo=_Repo(),
+                audit_repo=_Audit(),
+                tenant_id=cust_id,
+                reason="Offboarding complete",
+                principal=principal,
+            )
+        )
         self.assertEqual(deleted.status, "pending_delete")
         self.assertEqual(deleted.grace_period_days, 30)
         self.assertEqual(tenant.status, "pending_delete")
         self.assertFalse(tenant.is_active)
 
-        restored = asyncio.run(mod.execute_restore_tenant(
-            platform_repo=_Repo(), audit_repo=_Audit(), tenant_id=cust_id, reason="Customer renewed", principal=principal,
-        ))
+        restored = asyncio.run(
+            mod.execute_restore_tenant(
+                platform_repo=_Repo(),
+                audit_repo=_Audit(),
+                tenant_id=cust_id,
+                reason="Customer renewed",
+                principal=principal,
+            )
+        )
         self.assertEqual(restored.status, "active")
         self.assertTrue(restored.is_active)
         self.assertTrue(any(a.get("action") == "tenant.soft_deleted" for a in audits))
@@ -278,36 +457,59 @@ class ManagementLifecycleUnittest(unittest.TestCase):
         import asyncio
 
         _install_stdlib_stubs()
-        dom_mod = _load_mod("app.services.org_hierarchy_lifecycle", BACKEND_DIR / "app" / "services" / "org_hierarchy_lifecycle.py")
-        grp_mod = _load_mod("app.services.org_group_lifecycle", BACKEND_DIR / "app" / "services" / "org_group_lifecycle.py")
+        dom_mod = _load_mod(
+            "app.services.org_hierarchy_lifecycle",
+            BACKEND_DIR / "app" / "services" / "org_hierarchy_lifecycle.py",
+        )
+        grp_mod = _load_mod(
+            "app.services.org_group_lifecycle",
+            BACKEND_DIR / "app" / "services" / "org_group_lifecycle.py",
+        )
         from app.core.errors import ConflictError
         from app.core.security import Principal, Role
 
         tid = uuid4()
         dom_a, dom_b = uuid4(), uuid4()
         grp_a, grp_b = uuid4(), uuid4()
-        principal = Principal(user_id=uuid4(), tenant_id=tid, email="ta@acme.test", role=Role.TENANT_ADMIN)
+        principal = Principal(
+            user_id=uuid4(), tenant_id=tid, email="ta@acme.test", role=Role.TENANT_ADMIN
+        )
         domains = {
-            dom_a: type("D", (), {"id": dom_a, "tenant_id": tid, "slug": "old-dom", "name": "Old"})(),
-            dom_b: type("D", (), {"id": dom_b, "tenant_id": tid, "slug": "new-dom", "name": "New"})(),
+            dom_a: type(
+                "D", (), {"id": dom_a, "tenant_id": tid, "slug": "old-dom", "name": "Old"}
+            )(),
+            dom_b: type(
+                "D", (), {"id": dom_b, "tenant_id": tid, "slug": "new-dom", "name": "New"}
+            )(),
         }
         groups = {
-            grp_a: type("G", (), {"id": grp_a, "tenant_id": tid, "slug": "old-grp", "name": "OldG"})(),
-            grp_b: type("G", (), {"id": grp_b, "tenant_id": tid, "slug": "new-grp", "name": "NewG"})(),
+            grp_a: type(
+                "G", (), {"id": grp_a, "tenant_id": tid, "slug": "old-grp", "name": "OldG"}
+            )(),
+            grp_b: type(
+                "G", (), {"id": grp_b, "tenant_id": tid, "slug": "new-grp", "name": "NewG"}
+            )(),
         }
         reassigned: list[tuple[str, UUID, UUID | None]] = []
 
         class _TRepo:
             async def get_domain_by_id(self, *, tenant_id: UUID, domain_id: UUID):
                 return domains.get(domain_id) if tenant_id == tid else None
+
             async def count_domain_blockers(self, **_kw):
                 return {"groups": 1, "members": 2}
-            async def reassign_and_soft_delete_domain(self, *, domain, reassign_to_domain_id, **_kw):
+
+            async def reassign_and_soft_delete_domain(
+                self, *, domain, reassign_to_domain_id, **_kw
+            ):
                 reassigned.append(("domain", domain.id, reassign_to_domain_id))
+
             async def get_group_by_id(self, *, tenant_id: UUID, group_id: UUID):
                 return groups.get(group_id) if tenant_id == tid else None
+
             async def count_group_blockers(self, **_kw):
                 return {"assets": 3, "agents": 1, "members": 0}
+
             async def reassign_and_soft_delete_group(self, *, group, reassign_to_group_id, **_kw):
                 reassigned.append(("group", group.id, reassign_to_group_id))
 
@@ -316,20 +518,44 @@ class ManagementLifecycleUnittest(unittest.TestCase):
                 return None
 
         with self.assertRaises(ConflictError):
-            asyncio.run(dom_mod.execute_soft_delete_domain(
-                tenant_repo=_TRepo(), audit_repo=_Audit(), domain_id=dom_a, reassign_to_domain_id=None, principal=principal,
-            ))
+            asyncio.run(
+                dom_mod.execute_soft_delete_domain(
+                    tenant_repo=_TRepo(),
+                    audit_repo=_Audit(),
+                    domain_id=dom_a,
+                    reassign_to_domain_id=None,
+                    principal=principal,
+                )
+            )
         with self.assertRaises(ConflictError):
-            asyncio.run(grp_mod.execute_soft_delete_group(
-                tenant_repo=_TRepo(), audit_repo=_Audit(), group_id=grp_a, reassign_to_group_id=None, principal=principal,
-            ))
+            asyncio.run(
+                grp_mod.execute_soft_delete_group(
+                    tenant_repo=_TRepo(),
+                    audit_repo=_Audit(),
+                    group_id=grp_a,
+                    reassign_to_group_id=None,
+                    principal=principal,
+                )
+            )
 
-        d_res = asyncio.run(dom_mod.execute_soft_delete_domain(
-            tenant_repo=_TRepo(), audit_repo=_Audit(), domain_id=dom_a, reassign_to_domain_id=dom_b, principal=principal,
-        ))
-        g_res = asyncio.run(grp_mod.execute_soft_delete_group(
-            tenant_repo=_TRepo(), audit_repo=_Audit(), group_id=grp_a, reassign_to_group_id=grp_b, principal=principal,
-        ))
+        d_res = asyncio.run(
+            dom_mod.execute_soft_delete_domain(
+                tenant_repo=_TRepo(),
+                audit_repo=_Audit(),
+                domain_id=dom_a,
+                reassign_to_domain_id=dom_b,
+                principal=principal,
+            )
+        )
+        g_res = asyncio.run(
+            grp_mod.execute_soft_delete_group(
+                tenant_repo=_TRepo(),
+                audit_repo=_Audit(),
+                group_id=grp_a,
+                reassign_to_group_id=grp_b,
+                principal=principal,
+            )
+        )
         self.assertTrue(d_res.deleted and d_res.reassigned_to_domain_id == dom_b)
         self.assertTrue(g_res.deleted and g_res.reassigned_to_group_id == grp_b)
         self.assertEqual(reassigned, [("domain", dom_a, dom_b), ("group", grp_a, grp_b)])

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -26,7 +26,11 @@ from app.models.remediation import (
 from app.models.scan import Finding, FindingStatus, Severity
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.finding_repository import FindingRepository
-from app.schemas.enrichment import RiskFactorBreakdownResponse, RiskScoreBreakdownResponse, VendorScoreBadge
+from app.schemas.enrichment import (
+    RiskFactorBreakdownResponse,
+    RiskScoreBreakdownResponse,
+    VendorScoreBadge,
+)
 from app.schemas.finding import (
     FindingActivityResponse,
     FindingAssignRequest,
@@ -193,15 +197,18 @@ class FindingService:
     ) -> bool:
         if principal.has_tenant_wide_read:
             return True
-        if principal.has_group_scope(asset.owner_group_id, domain_id=getattr(asset, "domain_id", None)):
+        if principal.has_group_scope(
+            asset.owner_group_id, domain_id=getattr(asset, "domain_id", None)
+        ):
             return True
         if finding.assigned_to_group_id is not None and principal.has_group_scope(
             finding.assigned_to_group_id
         ):
             return True
-        if finding.assigned_to_user_id is not None and finding.assigned_to_user_id == principal.user_id:
-            return True
-        return False
+        return bool(
+            finding.assigned_to_user_id is not None
+            and finding.assigned_to_user_id == principal.user_id
+        )
 
     async def _require_finding_access(
         self,
@@ -323,11 +330,15 @@ class FindingService:
             epss_score=vuln.epss_score,
             cvss_score=vuln.cvss_score,
             cvss_source=getattr(vuln, "cvss_source", None),
-            cvss_status=str(getattr(vuln, "cvss_status", "scored" if vuln.cvss_score is not None else "pending")),
+            cvss_status=str(
+                getattr(vuln, "cvss_status", "scored" if vuln.cvss_score is not None else "pending")
+            ),
             cvss_display=(
                 "Rejected"
                 if str(getattr(vuln, "cvss_status", "")).lower() == "rejected"
-                else ("CVSS pending" if vuln.cvss_score is None else f"{float(vuln.cvss_score):.1f}")
+                else (
+                    "CVSS pending" if vuln.cvss_score is None else f"{float(vuln.cvss_score):.1f}"
+                )
             ),
             distro_severity=getattr(vuln, "distro_severity", None),
             distro_severity_source=getattr(vuln, "distro_severity_source", None),
@@ -345,24 +356,34 @@ class FindingService:
             mitigation_guidance=(
                 build_mitigation_guidance(
                     fix_status=_fix_status,
-                    package_name=str((getattr(finding, "match_evidence", None) or {}).get("package_name") or "") or None,
-                    ecosystem=str((getattr(finding, "match_evidence", None) or {}).get("ecosystem") or "") or None,
+                    package_name=str(
+                        (getattr(finding, "match_evidence", None) or {}).get("package_name") or ""
+                    )
+                    or None,
+                    ecosystem=str(
+                        (getattr(finding, "match_evidence", None) or {}).get("ecosystem") or ""
+                    )
+                    or None,
                     cve_or_id=vuln.cve_id or vuln.external_id,
                     is_kev=bool(vuln.is_kev),
                     internet_exposed=bool(asset.internet_exposed),
                 )
                 or None
             ),
-            match_evidence=dict(finding.match_evidence) if getattr(finding, "match_evidence", None) else None,
+            match_evidence=(
+                dict(finding.match_evidence) if getattr(finding, "match_evidence", None) else None
+            ),
             vex_suppression_id=getattr(finding, "vex_suppression_id", None),
             verification_status=str(getattr(finding, "verification_status", "none") or "none"),
             verification_method=getattr(finding, "verification_method", None),
             verification_scheduled_at=getattr(finding, "verification_scheduled_at", None),
             verification_completed_at=getattr(finding, "verification_completed_at", None),
             verification_scan_job_id=getattr(finding, "verification_scan_job_id", None),
-            verification_evidence=dict(finding.verification_evidence)
-            if getattr(finding, "verification_evidence", None)
-            else None,
+            verification_evidence=(
+                dict(finding.verification_evidence)
+                if getattr(finding, "verification_evidence", None)
+                else None
+            ),
             created_at=finding.created_at,
             updated_at=finding.updated_at,
         )
@@ -420,7 +441,9 @@ class FindingService:
             kev_due_date=vuln.kev_due_date,
             evidence=finding.evidence,
             match_explanation=getattr(finding, "match_explanation", None),
-            match_evidence=dict(finding.match_evidence) if getattr(finding, "match_evidence", None) else None,
+            match_evidence=(
+                dict(finding.match_evidence) if getattr(finding, "match_evidence", None) else None
+            ),
             risk_breakdown=_breakdown_dict_to_schema(finding.risk_breakdown),
             sources=[
                 FindingSourceSummaryResponse(
@@ -676,39 +699,46 @@ class FindingService:
                     evidence=finding.verification_evidence,
                 )
 
-        if to_status in (FindingStatus.OPEN.value, FindingStatus.REOPENED.value, FindingStatus.ASSIGNED.value):
-            if from_status in REOPEN_FROM_STATUSES:
-                finding.reopened_count = int(finding.reopened_count or 0) + 1
-                finding.verified_at = None
-                finding.verified_by_user_id = None
-                finding.sla_approaching_notified_at = None
-                finding.sla_breached_notified_at = None
-                if to_status == FindingStatus.REOPENED.value:
-                    finding.verification_status = VerificationStatus.REGRESSED.value
-                    finding.verification_completed_at = now
-                    finding.verification_evidence = {
-                        "previous_status": from_status,
-                        "reopened_by": principal.email,
-                        "observed_at": now.isoformat(),
-                    }
-                    if hasattr(self._repo, "complete_open_verifications_for_finding"):
-                        await self._repo.complete_open_verifications_for_finding(
-                            tenant_id=principal.tenant_id,
-                            finding_id=finding.id,
-                            status="regressed",
-                            completed_at=now,
-                            evidence=finding.verification_evidence,
-                        )
-                else:
-                    finding.verification_status = VerificationStatus.NONE.value
-                    if hasattr(self._repo, "complete_open_verifications_for_finding"):
-                        await self._repo.complete_open_verifications_for_finding(
-                            tenant_id=principal.tenant_id,
-                            finding_id=finding.id,
-                            status="cancelled",
-                            completed_at=now,
-                            evidence={"cancelled_reason": f"transitioned_to_{to_status}"},
-                        )
+        if (
+            to_status
+            in (
+                FindingStatus.OPEN.value,
+                FindingStatus.REOPENED.value,
+                FindingStatus.ASSIGNED.value,
+            )
+            and from_status in REOPEN_FROM_STATUSES
+        ):
+            finding.reopened_count = int(finding.reopened_count or 0) + 1
+            finding.verified_at = None
+            finding.verified_by_user_id = None
+            finding.sla_approaching_notified_at = None
+            finding.sla_breached_notified_at = None
+            if to_status == FindingStatus.REOPENED.value:
+                finding.verification_status = VerificationStatus.REGRESSED.value
+                finding.verification_completed_at = now
+                finding.verification_evidence = {
+                    "previous_status": from_status,
+                    "reopened_by": principal.email,
+                    "observed_at": now.isoformat(),
+                }
+                if hasattr(self._repo, "complete_open_verifications_for_finding"):
+                    await self._repo.complete_open_verifications_for_finding(
+                        tenant_id=principal.tenant_id,
+                        finding_id=finding.id,
+                        status="regressed",
+                        completed_at=now,
+                        evidence=finding.verification_evidence,
+                    )
+            else:
+                finding.verification_status = VerificationStatus.NONE.value
+                if hasattr(self._repo, "complete_open_verifications_for_finding"):
+                    await self._repo.complete_open_verifications_for_finding(
+                        tenant_id=principal.tenant_id,
+                        finding_id=finding.id,
+                        status="cancelled",
+                        completed_at=now,
+                        evidence={"cancelled_reason": f"transitioned_to_{to_status}"},
+                    )
 
         finding.sla_due = compute_severity_sla_due(
             severity=finding.severity,
@@ -861,7 +891,12 @@ class FindingService:
                     tenant_id=principal.tenant_id,
                     asset_id=finding.asset_id,
                 )
-        elif plan.method == VerificationMethod.AGENTLESS_RESCAN and plan.scope_id and plan.collector_id and plan.engine:
+        elif (
+            plan.method == VerificationMethod.AGENTLESS_RESCAN
+            and plan.scope_id
+            and plan.collector_id
+            and plan.engine
+        ):
             if hasattr(self._repo, "schedule_targeted_scan_job"):
                 try:
                     raw_key = (
@@ -869,7 +904,11 @@ class FindingService:
                         if getattr(self._settings, "collector_config_signing_key", None) is not None
                         else self._settings.secret_key
                     )
-                    master_key = raw_key.get_secret_value() if hasattr(raw_key, "get_secret_value") else str(raw_key)
+                    master_key = (
+                        raw_key.get_secret_value()
+                        if hasattr(raw_key, "get_secret_value")
+                        else str(raw_key)
+                    )
                     scan_job_id = await self._repo.schedule_targeted_scan_job(
                         tenant_id=principal.tenant_id,
                         scope_id=UUID(plan.scope_id),
@@ -888,7 +927,9 @@ class FindingService:
                     scan_job_id = None
             if scan_job_id is None:
                 effective_method = VerificationMethod.NEXT_SCAN
-                effective_target = getattr(asset, "hostname", None) or getattr(asset, "ip", None) or asset.name
+                effective_target = (
+                    getattr(asset, "hostname", None) or getattr(asset, "ip", None) or asset.name
+                )
                 effective_reason = (
                     "Targeted rescan deferred (kill switch/window/collector policy); "
                     "awaiting verification on next scheduled scan or inventory."
@@ -991,7 +1032,9 @@ class FindingService:
 
         finding: Finding = bundle["finding"]
         if normalize_finding_status(finding.status) != FindingStatus.FIXED.value:
-            raise ConflictError("Verification checks can only be triggered while a finding is in 'fixed' status.")
+            raise ConflictError(
+                "Verification checks can only be triggered while a finding is in 'fixed' status."
+            )
 
         now = datetime.now(UTC)
         policy = _policy_from_row(await self._repo.get_sla_policy(tenant_id=principal.tenant_id))
@@ -1064,7 +1107,9 @@ class FindingService:
 
         finding.assigned_to_user_id = payload.assigned_to_user_id
         finding.assigned_to_group_id = payload.assigned_to_group_id
-        finding.assigned_by_user_id = principal.user_id if (assignee_user or assignee_group) else None
+        finding.assigned_by_user_id = (
+            principal.user_id if (assignee_user or assignee_group) else None
+        )
         finding.assigned_at = now if (assignee_user or assignee_group) else None
 
         next_status = prev_status
@@ -1109,12 +1154,12 @@ class FindingService:
                 to_status=next_status if next_status != prev_status else None,
                 summary=summary[:500],
                 details={
-                    "assigned_to_user_id": str(payload.assigned_to_user_id)
-                    if payload.assigned_to_user_id
-                    else None,
-                    "assigned_to_group_id": str(payload.assigned_to_group_id)
-                    if payload.assigned_to_group_id
-                    else None,
+                    "assigned_to_user_id": (
+                        str(payload.assigned_to_user_id) if payload.assigned_to_user_id else None
+                    ),
+                    "assigned_to_group_id": (
+                        str(payload.assigned_to_group_id) if payload.assigned_to_group_id else None
+                    ),
                 },
             )
         )
@@ -1129,12 +1174,12 @@ class FindingService:
             request_id=request_id_ctx.get(),
             ip_address=ip_address,
             details={
-                "assigned_to_user_id": str(payload.assigned_to_user_id)
-                if payload.assigned_to_user_id
-                else None,
-                "assigned_to_group_id": str(payload.assigned_to_group_id)
-                if payload.assigned_to_group_id
-                else None,
+                "assigned_to_user_id": (
+                    str(payload.assigned_to_user_id) if payload.assigned_to_user_id else None
+                ),
+                "assigned_to_group_id": (
+                    str(payload.assigned_to_group_id) if payload.assigned_to_group_id else None
+                ),
                 "status_after": next_status,
             },
         )
@@ -1183,12 +1228,12 @@ class FindingService:
                 event_type="finding.assigned",
                 payload={
                     "finding_id": str(finding.id),
-                    "assigned_to_user_id": str(payload.assigned_to_user_id)
-                    if payload.assigned_to_user_id
-                    else None,
-                    "assigned_to_group_id": str(payload.assigned_to_group_id)
-                    if payload.assigned_to_group_id
-                    else None,
+                    "assigned_to_user_id": (
+                        str(payload.assigned_to_user_id) if payload.assigned_to_user_id else None
+                    ),
+                    "assigned_to_group_id": (
+                        str(payload.assigned_to_group_id) if payload.assigned_to_group_id else None
+                    ),
                     "status": next_status,
                     "asset_name": asset.name,
                     "cve_id": vuln.cve_id,
@@ -1325,7 +1370,9 @@ class FindingService:
                 status_code=422,
             )
 
-        normalized_ct = (content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
+        normalized_ct = (
+            (content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
+        )
         if normalized_ct not in ALLOWED_ATTACHMENT_MIME_TYPES:
             raise KavachError(
                 code=ErrorCode.VALIDATION_ERROR,
@@ -1367,7 +1414,11 @@ class FindingService:
             outcome="success",
             request_id=request_id_ctx.get(),
             ip_address=ip_address,
-            details={"attachment_id": str(created.id), "filename": safe_name, "size_bytes": len(content_bytes)},
+            details={
+                "attachment_id": str(created.id),
+                "filename": safe_name,
+                "size_bytes": len(content_bytes),
+            },
         )
         return FindingAttachmentResponse(
             id=created.id,
@@ -1564,7 +1615,9 @@ class FindingService:
             raise AuthorizationError(reason or "Not permitted to decide this exception.")
 
         if exc_row.status != ExceptionStatus.PENDING.value:
-            raise ConflictError(f"Exception is already '{exc_row.status}' and cannot be decided again.")
+            raise ConflictError(
+                f"Exception is already '{exc_row.status}' and cannot be decided again."
+            )
 
         now = datetime.now(UTC)
         finding: Finding = bundle["finding"]
@@ -1641,8 +1694,7 @@ class FindingService:
             title=f"Exception {updated.status}: {vuln.cve_id or vuln.external_id}",
             body=(
                 f"{principal.email} {updated.status} the '{updated.exception_type}' exception "
-                f"request on '{asset.name}'."
-                + (f" Note: {note_text}" if note_text else "")
+                f"request on '{asset.name}'." + (f" Note: {note_text}" if note_text else "")
             ),
             severity=finding.severity,
             finding_id=finding_id,
@@ -1865,7 +1917,9 @@ class FindingService:
         ip_address: str | None = None,
     ) -> FindingSavedFilterResponse:
         if payload.is_shared and principal.role not in ANALYST_AND_ADMIN_ROLES:
-            raise AuthorizationError("Only analysts and tenant admins can create shared saved filters.")
+            raise AuthorizationError(
+                "Only analysts and tenant admins can create shared saved filters."
+            )
         created = await self._repo.create_saved_filter(
             FindingSavedFilter(
                 tenant_id=principal.tenant_id,

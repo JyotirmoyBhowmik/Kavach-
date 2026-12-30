@@ -168,7 +168,9 @@ def upgrade() -> None:
         sa.Column("target_asset_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("match_kind", sa.String(length=32), nullable=False),
         sa.Column("match_value", sa.String(length=512), nullable=False),
-        sa.Column("confidence_tier", sa.String(length=32), nullable=False, server_default="ip_only"),
+        sa.Column(
+            "confidence_tier", sa.String(length=32), nullable=False, server_default="ip_only"
+        ),
         sa.Column("confidence_score", sa.Integer(), nullable=False, server_default="35"),
         sa.Column("status", sa.String(length=24), nullable=False, server_default="pending"),
         sa.Column("reason", sa.Text(), nullable=False),

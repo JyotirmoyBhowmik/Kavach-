@@ -150,7 +150,13 @@ def _max_rendered_tj_width_pt(pdf_bytes: bytes) -> float:
             font_key = m.group(1).decode("ascii")
             font_size = float(m.group(2))
             x_pt = float(m.group(3))
-            text = m.group(5).decode("ascii", errors="replace").replace("\\(", "(").replace("\\)", ")").replace("\\\\", "\\")
+            text = (
+                m.group(5)
+                .decode("ascii", errors="replace")
+                .replace("\\(", "(")
+                .replace("\\)", ")")
+                .replace("\\\\", "\\")
+            )
             width = pdf_writer.estimate_text_width(text, font_key, font_size)
             max_right = max(max_right, x_pt + width)
     return max_right
@@ -452,7 +458,13 @@ def _make_golden_path_assessment(*, extra_findings: int = 0) -> dict[str, Any]:
             "suppressed_findings": 1,
             "kev_open_count": 2,
             "kev_overdue_count": 2,
-            "open_by_severity": {"critical": 2, "high": 2, "medium": 1 + extra_findings, "low": 0, "info": 0},
+            "open_by_severity": {
+                "critical": 2,
+                "high": 2,
+                "medium": 1 + extra_findings,
+                "low": 0,
+                "info": 0,
+            },
             "sla_summary": {
                 "compliance_pct": 60.0,
                 "compliant_count": 3,
@@ -592,7 +604,9 @@ def _make_dashboard_metrics() -> SimpleNamespace:
             total_assets=4,
             covered_assets=3,
             items=[
-                SimpleNamespace(source="kavach-agent", assets_count=3, findings_count=18, open_count=15),
+                SimpleNamespace(
+                    source="kavach-agent", assets_count=3, findings_count=18, open_count=15
+                ),
                 SimpleNamespace(source="trivy", assets_count=2, findings_count=6, open_count=4),
             ],
         ),
@@ -612,8 +626,12 @@ def _make_dashboard_metrics() -> SimpleNamespace:
             overall_avg_mttr_hours=36.5,
             overall_resolved_count=37,
             items=[
-                SimpleNamespace(severity="critical", resolved_count=4, avg_mttr_hours=18.2, avg_mttr_days=0.8),
-                SimpleNamespace(severity="high", resolved_count=12, avg_mttr_hours=42.0, avg_mttr_days=1.8),
+                SimpleNamespace(
+                    severity="critical", resolved_count=4, avg_mttr_hours=18.2, avg_mttr_days=0.8
+                ),
+                SimpleNamespace(
+                    severity="high", resolved_count=12, avg_mttr_hours=42.0, avg_mttr_days=1.8
+                ),
             ],
         ),
         top_risky_assets=[
@@ -828,7 +846,10 @@ class ReportExportersAndDeliveryTests(unittest.TestCase):
                     pdf_writer.TableColumn("Finding / Status", 120),
                     pdf_writer.TableColumn("Detail", 412, font_key="F1"),
                 ],
-                rows=[[f"CVE-2025-{i:04d}", "Repeated advisory evidence description " * 2] for i in range(60)],
+                rows=[
+                    [f"CVE-2025-{i:04d}", "Repeated advisory evidence description " * 2]
+                    for i in range(60)
+                ],
             )
             return doc.render()
 
@@ -842,7 +863,10 @@ class ReportExportersAndDeliveryTests(unittest.TestCase):
                     pdf_writer.TableColumn("ID", 90),
                     pdf_writer.TableColumn("Payload", 442),
                 ],
-                rows=[[f"ROW-{i}-{j}", hashlib.sha256(f"{i}:{j}".encode()).hexdigest() * 2] for j in range(45)],
+                rows=[
+                    [f"ROW-{i}-{j}", hashlib.sha256(f"{i}:{j}".encode()).hexdigest() * 2]
+                    for j in range(45)
+                ],
             )
         rendered = doc.render()
         self.assertLessEqual(len(rendered), 16_384)
@@ -857,21 +881,44 @@ class ReportExportersAndDeliveryTests(unittest.TestCase):
         exec_rows = list(
             csv.reader(
                 io.StringIO(
-                    exporters.build_assessment_csv_bytes(assessment, report_type="executive_summary").decode("utf-8")
+                    exporters.build_assessment_csv_bytes(
+                        assessment, report_type="executive_summary"
+                    ).decode("utf-8")
                 )
             )
         )
         self.assertEqual(
             exec_rows[0],
-            ["section", "scope_type", "metric_or_asset", "severity_or_grade", "value", "open_count", "kev_count", "extra"],
+            [
+                "section",
+                "scope_type",
+                "metric_or_asset",
+                "severity_or_grade",
+                "value",
+                "open_count",
+                "kev_count",
+                "extra",
+            ],
         )
         sections = {r[0] for r in exec_rows[1:]}
-        self.assertTrue({"posture", "diff", "coverage", "compliance", "rating", "kev_item", "top_risky_asset"}.issubset(sections))
+        self.assertTrue(
+            {
+                "posture",
+                "diff",
+                "coverage",
+                "compliance",
+                "rating",
+                "kev_item",
+                "top_risky_asset",
+            }.issubset(sections)
+        )
 
         tech_rows = list(
             csv.reader(
                 io.StringIO(
-                    exporters.build_assessment_csv_bytes(assessment, report_type="technical_asset").decode("utf-8")
+                    exporters.build_assessment_csv_bytes(
+                        assessment, report_type="technical_asset"
+                    ).decode("utf-8")
                 )
             )
         )
@@ -912,13 +959,24 @@ class ReportExportersAndDeliveryTests(unittest.TestCase):
         cfg_rows = list(
             csv.reader(
                 io.StringIO(
-                    exporters.build_assessment_csv_bytes(assessment, report_type="compliance_config").decode("utf-8")
+                    exporters.build_assessment_csv_bytes(
+                        assessment, report_type="compliance_config"
+                    ).decode("utf-8")
                 )
             )
         )
         self.assertEqual(
             cfg_rows[0],
-            ["asset_name", "benchmark", "check_id", "title", "status", "expected", "observed_summary", "checked_at"],
+            [
+                "asset_name",
+                "benchmark",
+                "check_id",
+                "title",
+                "status",
+                "expected",
+                "observed_summary",
+                "checked_at",
+            ],
         )
         # Leading '=' formula injection must be prefixed with a single quote.
         self.assertTrue(cfg_rows[1][3].startswith("'=HYPERLINK("))
@@ -926,12 +984,16 @@ class ReportExportersAndDeliveryTests(unittest.TestCase):
         dash_rows = list(
             csv.reader(
                 io.StringIO(
-                    report_generator.build_dashboard_csv_bytes(_make_dashboard_metrics(), report_type="executive").decode("utf-8")
+                    report_generator.build_dashboard_csv_bytes(
+                        _make_dashboard_metrics(), report_type="executive"
+                    ).decode("utf-8")
                 )
             )
         )
         self.assertEqual(dash_rows[0][0], "section")
-        self.assertTrue(any(r[0] == "summary" and r[1] == "rating_trend_90d" for r in dash_rows[1:]))
+        self.assertTrue(
+            any(r[0] == "summary" and r[1] == "rating_trend_90d" for r in dash_rows[1:])
+        )
         self.assertEqual(report_generator.sanitize_csv_cell("=CMD()"), "'=CMD()")
         self.assertEqual(report_generator.sanitize_csv_cell("+1+1"), "'+1+1")
 
@@ -946,7 +1008,10 @@ class ReportExportersAndDeliveryTests(unittest.TestCase):
         )
         doc = json.loads(bundle.payload_bytes.decode("utf-8"))
         self.assertEqual(doc["schema_version"], "kavach.assessment_report/v1")
-        self.assertEqual(doc["generation_metadata"]["content_sha256"] if "content_sha256" in doc["generation_metadata"] else bundle.content_sha256, bundle.content_sha256)
+        self.assertEqual(
+            (doc["generation_metadata"].get("content_sha256", bundle.content_sha256)),
+            bundle.content_sha256,
+        )
         self.assertEqual(doc["risk_summary"]["coverage_pct"], 75.0)
         self.assertIn("remediation_disclaimer", doc)
 
@@ -957,7 +1022,9 @@ class ReportExportersAndDeliveryTests(unittest.TestCase):
         self.assertEqual(deb_plan[0]["package_name"], "openssl")
         self.assertEqual(deb_plan[0]["target_version"], "3.0.15-1~deb12u1")
         self.assertEqual(deb_plan[0]["cve_count"], 3)
-        self.assertEqual(sorted(deb_plan[0]["cve_ids"]), ["CVE-2024-2511", "CVE-2024-4741", "CVE-2024-5535"])
+        self.assertEqual(
+            sorted(deb_plan[0]["cve_ids"]), ["CVE-2024-2511", "CVE-2024-4741", "CVE-2024-5535"]
+        )
         self.assertTrue(deb_plan[0]["reboot_required"])
         self.assertEqual(deb_plan[0]["highest_cvss"], 9.1)
 
@@ -1056,13 +1123,19 @@ class ReportExportersAndDeliveryTests(unittest.TestCase):
             )
         # Malformed token rejected
         with self.assertRaises(report_delivery.ReportDeliveryError):
-            report_delivery.verify_signed_download_token(token="not-a-valid-token", secret_key=secret, now=now)
+            report_delivery.verify_signed_download_token(
+                token="not-a-valid-token", secret_key=secret, now=now
+            )
 
         # Recipient validation
-        deduped = report_delivery.validate_report_recipients(["Alice@Example.com", "alice@example.com", "bob@corp.org"])
+        deduped = report_delivery.validate_report_recipients(
+            ["Alice@Example.com", "alice@example.com", "bob@corp.org"]
+        )
         self.assertEqual(deduped, ("alice@example.com", "bob@corp.org"))
         with self.assertRaises(report_delivery.ReportDeliveryError):
-            report_delivery.validate_report_recipients(["evil@example.com\r\nBcc: victim@example.com"])
+            report_delivery.validate_report_recipients(
+                ["evil@example.com\r\nBcc: victim@example.com"]
+            )
         with self.assertRaises(report_delivery.ReportDeliveryError):
             report_delivery.validate_report_recipients([f"u{i}@example.com" for i in range(26)])
 

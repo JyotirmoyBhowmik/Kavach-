@@ -257,9 +257,7 @@ class PlatformRepository:
             ).scalar_one()
             or 0
         )
-        has_recent_export, last_export_at = await self.has_recent_tenant_export(
-            tenant_id, now=now
-        )
+        has_recent_export, last_export_at = await self.has_recent_tenant_export(tenant_id, now=now)
         mfa_cov = round((mfa_enrolled_users / active_users) * 100.0, 1) if active_users > 0 else 0.0
         return {
             "total_users": total_users,
@@ -416,9 +414,11 @@ class PlatformRepository:
             stmt = stmt.where(PlatformAuditLog.action == action)
             count_stmt = count_stmt.where(PlatformAuditLog.action == action)
 
-        stmt = stmt.order_by(desc(PlatformAuditLog.created_at), desc(PlatformAuditLog.id)).limit(
-            limit
-        ).offset(offset)
+        stmt = (
+            stmt.order_by(desc(PlatformAuditLog.created_at), desc(PlatformAuditLog.id))
+            .limit(limit)
+            .offset(offset)
+        )
         rows = (await self._session.execute(stmt)).scalars().all()
         total = int((await self._session.execute(count_stmt)).scalar_one() or 0)
         return list(rows), total
@@ -466,9 +466,7 @@ class PlatformRepository:
         return list(rows), total
 
     async def get_platform_alert_by_id(self, alert_id: UUID) -> PlatformAlert | None:
-        res = await self._session.execute(
-            select(PlatformAlert).where(PlatformAlert.id == alert_id)
-        )
+        res = await self._session.execute(select(PlatformAlert).where(PlatformAlert.id == alert_id))
         return res.scalar_one_or_none()
 
     async def acknowledge_platform_alert(

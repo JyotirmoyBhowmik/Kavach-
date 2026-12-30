@@ -120,10 +120,13 @@ async def execute_update_group_member_role(
         user_id=user_id,
         role=payload.role.value,
     )
-    refreshed = await tenant_repo.get_group_by_id(
-        tenant_id=principal.tenant_id,
-        group_id=group.id,
-    ) or group
+    refreshed = (
+        await tenant_repo.get_group_by_id(
+            tenant_id=principal.tenant_id,
+            group_id=group.id,
+        )
+        or group
+    )
     await audit_repo.create_event(
         tenant_id=principal.tenant_id,
         actor_user_id=principal.audit_actor_user_id,
@@ -162,10 +165,13 @@ async def execute_remove_group_member(
     )
     if not removed:
         raise NotFoundError("User is not a member of this group.")
-    refreshed = await tenant_repo.get_group_by_id(
-        tenant_id=principal.tenant_id,
-        group_id=group.id,
-    ) or group
+    refreshed = (
+        await tenant_repo.get_group_by_id(
+            tenant_id=principal.tenant_id,
+            group_id=group.id,
+        )
+        or group
+    )
     await audit_repo.create_event(
         tenant_id=principal.tenant_id,
         actor_user_id=principal.audit_actor_user_id,

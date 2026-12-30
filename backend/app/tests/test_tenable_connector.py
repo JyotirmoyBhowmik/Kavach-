@@ -246,7 +246,10 @@ async def test_tenable_full_and_incremental_sync_lifecycle(
     sync_round = 1
 
     def tenable_handler(request: httpx.Request) -> httpx.Response:
-        assert request.headers.get("X-ApiKeys") == "accessKey=ro_tenable_ak_01; secretKey=ro_tenable_sk_01;"
+        assert (
+            request.headers.get("X-ApiKeys")
+            == "accessKey=ro_tenable_ak_01; secretKey=ro_tenable_sk_01;"
+        )
         body = json.loads(request.content.decode("utf-8")) if request.content else None
         path = request.url.path
         call_log.append((request.method, path, body))
@@ -330,7 +333,9 @@ async def test_tenable_full_and_incremental_sync_lifecycle(
     assert test_resp.json()["ok"] is True
 
     # Trigger Round 1 (full sync)
-    run1_resp = await client.post(f"/api/v1/connectors/{connector_id}/runs", headers=headers, json={})
+    run1_resp = await client.post(
+        f"/api/v1/connectors/{connector_id}/runs", headers=headers, json={}
+    )
     assert run1_resp.status_code == 202
     run1 = run1_resp.json()
     assert run1["status"] == "completed"
@@ -341,7 +346,9 @@ async def test_tenable_full_and_incremental_sync_lifecycle(
 
     # Assets export completed BEFORE vulns export started (never concurrent exports)
     paths_round1 = [path for _, path, _ in call_log]
-    assert paths_round1.index("/assets/export/asset-exp-1/chunks/2") < paths_round1.index("/vulns/export")
+    assert paths_round1.index("/assets/export/asset-exp-1/chunks/2") < paths_round1.index(
+        "/vulns/export"
+    )
     # Asset chunk 1 was downloaded immediately after poll 1 before chunk 2 became available
     assert paths_round1.index("/assets/export/asset-exp-1/chunks/1") < paths_round1.index(
         "/assets/export/asset-exp-1/chunks/2"
@@ -403,7 +410,9 @@ async def test_tenable_full_and_incremental_sync_lifecycle(
     asset_status_polls = 0
     vuln_status_polls = 0
 
-    run2_resp = await client.post(f"/api/v1/connectors/{connector_id}/runs", headers=headers, json={})
+    run2_resp = await client.post(
+        f"/api/v1/connectors/{connector_id}/runs", headers=headers, json={}
+    )
     assert run2_resp.status_code == 202
     run2 = run2_resp.json()
     assert run2["status"] == "completed"
@@ -702,7 +711,10 @@ async def test_tenable_v2_nested_schema_chunks_failed_and_export_uuid_validation
         if request.method == "POST" and path == "/assets/v2/export":
             recorded_asset_start_bodies.append(json.loads(request.content.decode("utf-8")))
             return httpx.Response(200, json={"export_uuid": "12345678-aaaa-4111-8111-1234567890ab"})
-        if request.method == "GET" and path == "/assets/export/12345678-aaaa-4111-8111-1234567890ab/status":
+        if (
+            request.method == "GET"
+            and path == "/assets/export/12345678-aaaa-4111-8111-1234567890ab/status"
+        ):
             return httpx.Response(
                 200,
                 json={
@@ -712,7 +724,10 @@ async def test_tenable_v2_nested_schema_chunks_failed_and_export_uuid_validation
                     "chunks_cancelled": [3],
                 },
             )
-        if request.method == "GET" and path == "/assets/export/12345678-aaaa-4111-8111-1234567890ab/chunks/1":
+        if (
+            request.method == "GET"
+            and path == "/assets/export/12345678-aaaa-4111-8111-1234567890ab/chunks/1"
+        ):
             return httpx.Response(
                 200,
                 json=[
@@ -735,9 +750,15 @@ async def test_tenable_v2_nested_schema_chunks_failed_and_export_uuid_validation
             )
         if request.method == "POST" and path == "/vulns/export":
             return httpx.Response(200, json={"export_uuid": "87654321-bbbb-4222-8222-1234567890cd"})
-        if request.method == "GET" and path == "/vulns/export/87654321-bbbb-4222-8222-1234567890cd/status":
+        if (
+            request.method == "GET"
+            and path == "/vulns/export/87654321-bbbb-4222-8222-1234567890cd/status"
+        ):
             return httpx.Response(200, json={"status": "FINISHED", "chunks_available": [1]})
-        if request.method == "GET" and path == "/vulns/export/87654321-bbbb-4222-8222-1234567890cd/chunks/1":
+        if (
+            request.method == "GET"
+            and path == "/vulns/export/87654321-bbbb-4222-8222-1234567890cd/chunks/1"
+        ):
             return httpx.Response(
                 200,
                 json=[
@@ -788,7 +809,9 @@ async def test_tenable_v2_nested_schema_chunks_failed_and_export_uuid_validation
     assert created.status_code == 201
     connector_id = created.json()["id"]
 
-    run_resp = await client.post(f"/api/v1/connectors/{connector_id}/runs", headers=headers, json={})
+    run_resp = await client.post(
+        f"/api/v1/connectors/{connector_id}/runs", headers=headers, json={}
+    )
     assert run_resp.status_code == 202
     run_data = run_resp.json()
     assert run_data["status"] == "completed"
@@ -805,9 +828,7 @@ async def test_tenable_v2_nested_schema_chunks_failed_and_export_uuid_validation
     )
     assert nested_asset.criticality == 4  # ACR 7 -> ceil(7/2) = 4
     nested_kinds = {
-        (i.kind, i.value)
-        for i in store.asset_identifiers.values()
-        if i.asset_id == nested_asset.id
+        (i.kind, i.value) for i in store.asset_identifiers.values() if i.asset_id == nested_asset.id
     }
     assert ("ip", "10.99.1.9") in nested_kinds
     assert ("ip", "2001:db8::99") in nested_kinds
@@ -842,4 +863,3 @@ async def test_tenable_v2_nested_schema_chunks_failed_and_export_uuid_validation
             deadline_monotonic=9999999999.0,
         )
     assert "invalid 'export_uuid'" in str(exc_info.value).lower()
-

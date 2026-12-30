@@ -35,8 +35,8 @@ MAX_CSV_ROWS = 2000
 
 
 def _asset_to_response(asset: Asset) -> AssetResponse:
-    tenant_id = getattr(asset, "tenant_id", None) or getattr(asset, "organization_id")
-    owner_group_id = getattr(asset, "owner_group_id", None) or getattr(asset, "owner_team_id")
+    tenant_id = getattr(asset, "tenant_id", None) or asset.organization_id
+    owner_group_id = getattr(asset, "owner_group_id", None) or asset.owner_team_id
     return AssetResponse(
         id=asset.id,
         tenant_id=tenant_id,
@@ -293,18 +293,24 @@ class AssetService:
                 name=raw_updates["name"],
             )
             if duplicate is not None and duplicate.id != asset.id:
-                raise ConflictError(f"An active asset named '{raw_updates['name']}' already exists.")
+                raise ConflictError(
+                    f"An active asset named '{raw_updates['name']}' already exists."
+                )
 
         normalized_updates: dict[str, Any] = {}
         audit_diff: dict[str, dict[str, Any]] = {}
         for field_name, new_val in raw_updates.items():
-            serialized_new = new_val.value if isinstance(new_val, (AssetType, Environment)) else new_val
+            serialized_new = (
+                new_val.value if isinstance(new_val, AssetType | Environment) else new_val
+            )
             old_val = getattr(asset, field_name)
             if old_val != serialized_new:
                 normalized_updates[field_name] = serialized_new
                 audit_diff[field_name] = {
                     "from": str(old_val) if isinstance(old_val, UUID) else old_val,
-                    "to": str(serialized_new) if isinstance(serialized_new, UUID) else serialized_new,
+                    "to": (
+                        str(serialized_new) if isinstance(serialized_new, UUID) else serialized_new
+                    ),
                 }
 
         if not normalized_updates:
@@ -767,4 +773,6 @@ class AssetService:
                 outcome="denied",
                 details={"reason": "cross_group_idor", "caller_role": principal.role.value},
             )
-            raise AuthorizationError("You can only manage assets belonging to your assigned groups.")
+            raise AuthorizationError(
+                "You can only manage assets belonging to your assigned groups."
+            )

@@ -137,7 +137,9 @@ def upgrade() -> None:
             nullable=False,
             server_default=sa.text("now()"),
         ),
-        sa.ForeignKeyConstraint(["tenant_id"], ["tenants.id"], name="fk_domains_tenant", ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["tenant_id"], ["tenants.id"], name="fk_domains_tenant", ondelete="CASCADE"
+        ),
         sa.UniqueConstraint("tenant_id", "id", name="uq_domains_tenant_id"),
         sa.UniqueConstraint("tenant_id", "slug", name="uq_domains_tenant_slug"),
     )
@@ -266,15 +268,15 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_domain_memberships_tenant_id", "domain_memberships", ["tenant_id"])
-    op.create_index(
-        "ix_domain_memberships_user_id", "domain_memberships", ["tenant_id", "user_id"]
-    )
+    op.create_index("ix_domain_memberships_user_id", "domain_memberships", ["tenant_id", "user_id"])
 
     # ------------------------------------------------------------------
     # 7. Rename team_memberships -> group_memberships, add role column & composite FKs
     # ------------------------------------------------------------------
     _drop_all_fks_on_table("team_memberships")
-    op.execute("ALTER TABLE team_memberships DROP CONSTRAINT IF EXISTS uq_team_memberships_team_user;")
+    op.execute(
+        "ALTER TABLE team_memberships DROP CONSTRAINT IF EXISTS uq_team_memberships_team_user;"
+    )
     op.execute("DROP INDEX IF EXISTS ix_team_memberships_user_id;")
     op.rename_table("team_memberships", "group_memberships")
     op.alter_column("group_memberships", "organization_id", new_column_name="tenant_id")
@@ -379,7 +381,9 @@ def upgrade() -> None:
     # 9. refresh_tokens: organization_id -> tenant_id + composite FK + tenant-scoped unique
     # ------------------------------------------------------------------
     _drop_all_fks_on_table("refresh_tokens")
-    op.execute("ALTER TABLE refresh_tokens DROP CONSTRAINT IF EXISTS refresh_tokens_token_hash_key;")
+    op.execute(
+        "ALTER TABLE refresh_tokens DROP CONSTRAINT IF EXISTS refresh_tokens_token_hash_key;"
+    )
     op.execute("DROP INDEX IF EXISTS ix_refresh_tokens_family_id;")
     op.execute("DROP INDEX IF EXISTS ix_refresh_tokens_user_active;")
     op.alter_column("refresh_tokens", "organization_id", new_column_name="tenant_id")
@@ -505,7 +509,9 @@ def upgrade() -> None:
     # 12. vulnerabilities: tenant_id + composite unique key
     # ------------------------------------------------------------------
     _drop_all_fks_on_table("vulnerabilities")
-    op.execute("ALTER TABLE vulnerabilities DROP CONSTRAINT IF EXISTS uq_vulnerabilities_org_external;")
+    op.execute(
+        "ALTER TABLE vulnerabilities DROP CONSTRAINT IF EXISTS uq_vulnerabilities_org_external;"
+    )
     op.execute("DROP INDEX IF EXISTS ix_vulnerabilities_org_severity;")
     op.alter_column("vulnerabilities", "organization_id", new_column_name="tenant_id")
     op.create_unique_constraint(
@@ -783,8 +789,12 @@ def downgrade() -> None:
 
     # Vulnerabilities
     _drop_all_fks_on_table("vulnerabilities")
-    op.execute("ALTER TABLE vulnerabilities DROP CONSTRAINT IF EXISTS uq_vulnerabilities_tenant_id;")
-    op.execute("ALTER TABLE vulnerabilities DROP CONSTRAINT IF EXISTS uq_vulnerabilities_tenant_external;")
+    op.execute(
+        "ALTER TABLE vulnerabilities DROP CONSTRAINT IF EXISTS uq_vulnerabilities_tenant_id;"
+    )
+    op.execute(
+        "ALTER TABLE vulnerabilities DROP CONSTRAINT IF EXISTS uq_vulnerabilities_tenant_external;"
+    )
     op.execute("DROP INDEX IF EXISTS ix_vulnerabilities_tenant_id;")
     op.execute("DROP INDEX IF EXISTS ix_vulnerabilities_tenant_severity;")
     op.alter_column("vulnerabilities", "tenant_id", new_column_name="organization_id")
@@ -811,7 +821,9 @@ def downgrade() -> None:
 
     # Refresh tokens & MFA recovery codes
     _drop_all_fks_on_table("refresh_tokens")
-    op.execute("ALTER TABLE refresh_tokens DROP CONSTRAINT IF EXISTS uq_refresh_tokens_tenant_hash;")
+    op.execute(
+        "ALTER TABLE refresh_tokens DROP CONSTRAINT IF EXISTS uq_refresh_tokens_tenant_hash;"
+    )
     op.alter_column("refresh_tokens", "tenant_id", new_column_name="organization_id")
 
     _drop_all_fks_on_table("mfa_recovery_codes")
@@ -819,7 +831,9 @@ def downgrade() -> None:
 
     # Group memberships -> team_memberships
     _drop_all_fks_on_table("group_memberships")
-    op.execute("ALTER TABLE group_memberships DROP CONSTRAINT IF EXISTS uq_group_memberships_tenant_group_user;")
+    op.execute(
+        "ALTER TABLE group_memberships DROP CONSTRAINT IF EXISTS uq_group_memberships_tenant_group_user;"
+    )
     op.drop_column("group_memberships", "role")
     op.alter_column("group_memberships", "tenant_id", new_column_name="organization_id")
     op.alter_column("group_memberships", "group_id", new_column_name="team_id")

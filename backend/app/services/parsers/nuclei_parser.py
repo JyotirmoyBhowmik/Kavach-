@@ -40,7 +40,7 @@ def _decode_nuclei_records(text: str) -> list[tuple[int, Any]]:
                 message="Expected a JSON array or JSONL lines for Nuclei report.",
                 status_code=422,
             )
-        return [(idx, item) for idx, item in enumerate(parsed, start=1)]
+        return list(enumerate(parsed, start=1))
 
     # Try single JSON object first
     if stripped.startswith("{") and "\n" not in stripped:
@@ -118,7 +118,9 @@ class NucleiJsonScanParser(ScanParserPlugin):
                 )
                 continue
 
-            validate_json_depth(entry, max_depth=24, max_nodes=25_000, error_code="MALFORMED_NUCLEI_JSON")
+            validate_json_depth(
+                entry, max_depth=24, max_nodes=25_000, error_code="MALFORMED_NUCLEI_JSON"
+            )
             valid_json_seen = True
             template_id = str(entry.get("template-id") or entry.get("templateID") or "").strip()
             info = entry.get("info") if isinstance(entry.get("info"), dict) else {}

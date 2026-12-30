@@ -4,7 +4,7 @@ import ipaddress
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field, make_dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -12,7 +12,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient, Response as HttpxResponse
+from httpx import ASGITransport, AsyncClient
+from httpx import Response as HttpxResponse
 
 os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("SECRET_KEY", "test-only-secret-key-with-at-least-32-chars!!")
@@ -34,6 +35,7 @@ os.environ.setdefault("MAX_FAILED_LOGIN_ATTEMPTS", "5")
 os.environ.setdefault("AUTH_RATE_LIMIT_REQUESTS", "100")
 os.environ.setdefault("TENANT_API_RATE_LIMIT_REQUESTS", "500")
 
+from app.api.assessments import get_assessment_service
 from app.api.assets import get_asset_service
 from app.api.auth import (
     get_auth_service,
@@ -43,33 +45,30 @@ from app.api.auth import (
 )
 from app.api.collectors import get_collector_machine_service, get_collector_service
 from app.api.connectors import get_connector_alert_service, get_connector_service
-from app.api.identity import get_identity_service
 from app.api.findings import get_finding_service
+from app.api.health import get_health_service
+from app.api.iam import get_iam_service
+from app.api.identity import get_identity_service
 from app.api.integrations import (
     get_api_key_service,
     get_outbound_webhook_service,
     get_ticketing_service,
 )
 from app.api.internal_jobs import get_scheduler_service
-from app.api.webhooks import (
-    get_webhook_connector_service,
-    get_webhook_db_session,
-    get_webhook_ticketing_dependencies,
-)
-from app.api.health import get_health_service
-from app.api.iam import get_iam_service
-from app.api.assessments import get_assessment_service
 from app.api.notifications import get_notification_service
 from app.api.reporting import get_reporting_service
 from app.api.scans import get_scan_service
 from app.api.sessions import get_session_service
 from app.api.tenants import get_platform_tenant_service, get_tenant_service
 from app.api.vulnerabilities import get_vulnerability_risk_service
+from app.api.webhooks import (
+    get_webhook_connector_service,
+    get_webhook_db_session,
+    get_webhook_ticketing_dependencies,
+)
 from app.connectors.base import NormalizedAsset, NormalizedAssetIdentifier, NormalizedFinding
 from app.core.config import Settings, get_settings
 from app.core.crypto import create_access_token, hash_opaque_token, hash_password
-from app.core.encryption import CredentialEncryptionService
-from app.core.errors import AuthenticationError
 from app.core.database import (
     get_auth_db_session,
     get_db_session,
@@ -77,6 +76,8 @@ from app.core.database import (
     get_self_db_session,
     get_tenant_db_session,
 )
+from app.core.encryption import CredentialEncryptionService
+from app.core.errors import AuthenticationError
 from app.core.pagination import decode_cursor, encode_cursor
 from app.core.rate_limit import AuthRateLimiter, get_auth_rate_limiter
 from app.core.security import (
@@ -87,6 +88,7 @@ from app.core.security import (
     get_denial_audit_recorder,
 )
 from app.main import create_app
+from app.models.assessment import AssessmentReportExport, VulnerabilityAssessment
 from app.models.collector import CollectorBatchType, CollectorStatus
 from app.models.connector import (
     AssetIdentifierKind,
@@ -119,7 +121,6 @@ from app.models.remediation import (
     TenantNotificationChannel,
     TenantSlaPolicy,
 )
-from app.models.assessment import AssessmentReportExport, VulnerabilityAssessment
 from app.models.reporting import ReportExport
 from app.models.scan import EnrichmentFeed, EnrichmentSyncStatus, FindingStatus
 from app.repositories.enrichment_repository import (
@@ -130,10 +131,28 @@ from app.repositories.health_repository import ProbeResult
 from app.repositories.scheduler_repository import connector_advisory_lock_key
 from app.schemas.asset import AssetSortField, SortDirection
 from app.services.api_key_service import ApiKeyService
+from app.services.assessment_service import AssessmentService
+from app.services.assessments.engine import (
+    AssessmentAssetInput,
+    AssessmentConfigResultInput,
+    AssessmentFindingInput,
+    AssessmentInventoryInput,
+    AssessmentKbFeedInput,
+)
 from app.services.asset_service import AssetService
 from app.services.auth_service import AuthService
 from app.services.collector_service import CollectorService
 from app.services.connector_service import ConnectorService
+from app.services.dashboard_metrics import (
+    DashboardMetricSnapshotInput,
+    MetricAgentRecord,
+    MetricAssetRecord,
+    MetricCollectorRecord,
+    MetricConnectorRecord,
+    MetricFindingRecord,
+    MetricGroupRecord,
+    MetricSourceLinkRecord,
+)
 from app.services.enrichment_clients import sanitize_reference_urls
 from app.services.enrichment_service import VulnerabilityRiskService
 from app.services.finding_service import FindingService
@@ -153,26 +172,8 @@ from app.services.identity_engine import (
 from app.services.identity_service import IdentityService
 from app.services.jobs import JobDispatchResult, ScanJobRunner
 from app.services.notification_service import NotificationService
-from app.services.dashboard_metrics import (
-    DashboardMetricSnapshotInput,
-    MetricAgentRecord,
-    MetricAssetRecord,
-    MetricCollectorRecord,
-    MetricConnectorRecord,
-    MetricFindingRecord,
-    MetricGroupRecord,
-    MetricSourceLinkRecord,
-)
 from app.services.oidc_pkce_service import OidcPkceService
 from app.services.outbound_webhook_service import OutboundWebhookService
-from app.services.assessment_service import AssessmentService
-from app.services.assessments.engine import (
-    AssessmentAssetInput,
-    AssessmentConfigResultInput,
-    AssessmentFindingInput,
-    AssessmentInventoryInput,
-    AssessmentKbFeedInput,
-)
 from app.services.remediation_loop import (
     AgentCandidate,
     ScanScopeCandidate,
@@ -733,7 +734,9 @@ class InMemoryStore:
         self.dashboard_cache_misses: int = 0
         self.dashboard_snapshot_loads: int = 0
 
-    def ensure_tenant(self, tenant_id: UUID, *, name: str | None = None, slug: str | None = None) -> FakeTenant:
+    def ensure_tenant(
+        self, tenant_id: UUID, *, name: str | None = None, slug: str | None = None
+    ) -> FakeTenant:
         existing = self.tenants.get(tenant_id)
         if existing is not None:
             return existing
@@ -1232,7 +1235,9 @@ class FakeConnectorRepository:
                 expected_sort_dir="desc",
                 value_type=datetime,
             )
-            items = [c for c in items if (c.created_at, c.id) < (decoded.sort_value, decoded.item_id)]
+            items = [
+                c for c in items if (c.created_at, c.id) < (decoded.sort_value, decoded.item_id)
+            ]
         has_more = len(items) > limit
         return items[:limit], total, has_more
 
@@ -1332,7 +1337,9 @@ class FakeConnectorRepository:
                 expected_sort_dir="desc",
                 value_type=datetime,
             )
-            items = [r for r in items if (r.created_at, r.id) < (decoded.sort_value, decoded.item_id)]
+            items = [
+                r for r in items if (r.created_at, r.id) < (decoded.sort_value, decoded.item_id)
+            ]
         has_more = len(items) > limit
         return items[:limit], total, has_more
 
@@ -1353,17 +1360,19 @@ class FakeConnectorRepository:
 
         enriched: list[NormalizedAssetIdentifier] = list(normalized_asset.identifiers)
         seen_pairs = {
-            (i.kind.value, i.value.strip().lower())
-            for i in enriched
-            if i.value and i.value.strip()
+            (i.kind.value, i.value.strip().lower()) for i in enriched if i.value and i.value.strip()
         }
         if normalized_asset.hostname and normalized_asset.hostname.strip():
             hval = normalized_asset.hostname.strip()
             if ("hostname", hval.lower()) not in seen_pairs:
-                enriched.append(NormalizedAssetIdentifier(kind=AssetIdentifierKind.HOSTNAME, value=hval))
+                enriched.append(
+                    NormalizedAssetIdentifier(kind=AssetIdentifierKind.HOSTNAME, value=hval)
+                )
                 seen_pairs.add(("hostname", hval.lower()))
             if "." in hval and ("fqdn", hval.lower()) not in seen_pairs:
-                enriched.append(NormalizedAssetIdentifier(kind=AssetIdentifierKind.FQDN, value=hval))
+                enriched.append(
+                    NormalizedAssetIdentifier(kind=AssetIdentifierKind.FQDN, value=hval)
+                )
                 seen_pairs.add(("fqdn", hval.lower()))
         if normalized_asset.ip_address and normalized_asset.ip_address.strip():
             ipval = normalized_asset.ip_address.strip()
@@ -1388,7 +1397,11 @@ class FakeConnectorRepository:
         matched: FakeAsset | None = None
         if decision.auto_merge and decision.matched_asset_id is not None:
             candidate = self._store.assets.get(decision.matched_asset_id)
-            if candidate is not None and candidate.tenant_id == tenant_id and candidate.deleted_at is None:
+            if (
+                candidate is not None
+                and candidate.tenant_id == tenant_id
+                and candidate.deleted_at is None
+            ):
                 matched = candidate
 
         resolved_criticality = (
@@ -1406,18 +1419,24 @@ class FakeConnectorRepository:
         if matched is None:
             candidate_name = normalized_asset.name.strip()[:160] or "unnamed-asset"
             if any(
-                a.tenant_id == tenant_id and a.deleted_at is None and a.name.lower() == candidate_name.lower()
+                a.tenant_id == tenant_id
+                and a.deleted_at is None
+                and a.name.lower() == candidate_name.lower()
                 for a in self._store.assets.values()
             ):
                 disambiguator = None
                 for ident in enriched:
-                    if ident.kind in (
-                        AssetIdentifierKind.CLOUD_INSTANCE_ID,
-                        AssetIdentifierKind.AZURE_RESOURCE_ID,
-                        AssetIdentifierKind.TENABLE_ASSET_UUID,
-                        AssetIdentifierKind.CROWDSTRIKE_AID,
-                        AssetIdentifierKind.MDE_DEVICE_ID,
-                    ) and ident.value.strip():
+                    if (
+                        ident.kind
+                        in (
+                            AssetIdentifierKind.CLOUD_INSTANCE_ID,
+                            AssetIdentifierKind.AZURE_RESOURCE_ID,
+                            AssetIdentifierKind.TENABLE_ASSET_UUID,
+                            AssetIdentifierKind.CROWDSTRIKE_AID,
+                            AssetIdentifierKind.MDE_DEVICE_ID,
+                        )
+                        and ident.value.strip()
+                    ):
                         disambiguator = ident.value.strip().rsplit("/", 1)[-1][:24]
                         break
                 if not disambiguator:
@@ -1440,7 +1459,10 @@ class FakeConnectorRepository:
             )
             self._store.assets[matched.id] = matched
 
-            if decision.flagged_candidate_asset_id is not None and decision.confidence_tier is not None:
+            if (
+                decision.flagged_candidate_asset_id is not None
+                and decision.confidence_tier is not None
+            ):
                 await identity_repo.create_or_update_match_candidate(
                     tenant_id=tenant_id,
                     source_asset_id=matched.id,
@@ -1870,7 +1892,9 @@ class FakeConnectorRepository:
                 expected_sort_dir="desc",
                 value_type=datetime,
             )
-            items = [t for t in items if (t.created_at, t.id) < (decoded.sort_value, decoded.item_id)]
+            items = [
+                t for t in items if (t.created_at, t.id) < (decoded.sort_value, decoded.item_id)
+            ]
         has_more = len(items) > limit
         return items[:limit], total, has_more
 
@@ -1897,7 +1921,9 @@ class FakeSchedulerRepository:
         acquired_locks_tracker: set[int] | None = None,
     ) -> None:
         self._store = store
-        self._acquired_locks = acquired_locks_tracker if acquired_locks_tracker is not None else set()
+        self._acquired_locks = (
+            acquired_locks_tracker if acquired_locks_tracker is not None else set()
+        )
 
     async def try_acquire_connector_lock(self, connector_id: UUID) -> bool:
         lock_key = connector_advisory_lock_key(connector_id)
@@ -1975,9 +2001,9 @@ class FakeSchedulerRepository:
                 scheduled_candidates.append((connector, None))
 
         prioritized_partials.sort(
-            key=lambda pair: pair[1].started_at
-            if pair[1] is not None
-            else datetime.max.replace(tzinfo=UTC)
+            key=lambda pair: (
+                pair[1].started_at if pair[1] is not None else datetime.max.replace(tzinfo=UTC)
+            )
         )
         return (prioritized_partials + scheduled_candidates)[:limit]
 
@@ -2117,12 +2143,11 @@ class FakeSchedulerRepository:
             connector = self._store.connectors.get(alert.connector_id)
             if connector is None or connector.tenant_id != tenant_id:
                 continue
-            if allowed_group_ids is not None:
-                if (
-                    connector.owner_group_id is not None
-                    and connector.owner_group_id not in allowed_group_ids
-                ):
-                    continue
+            if allowed_group_ids is not None and (
+                connector.owner_group_id is not None
+                and connector.owner_group_id not in allowed_group_ids
+            ):
+                continue
             if connector_id is not None and alert.connector_id != connector_id:
                 continue
             matched.append((alert, connector.name))
@@ -2364,7 +2389,9 @@ class FakeTenantRepository:
         self._store.tenants[tenant.id] = tenant
         return tenant
 
-    async def update_tenant_settings(self, tenant: FakeTenant, *, settings: dict[str, Any]) -> FakeTenant:
+    async def update_tenant_settings(
+        self, tenant: FakeTenant, *, settings: dict[str, Any]
+    ) -> FakeTenant:
         tenant.settings = dict(settings)
         tenant.updated_at = datetime.now(UTC)
         return tenant
@@ -2391,7 +2418,11 @@ class FakeTenantRepository:
     async def get_domain_by_slug(self, *, tenant_id: UUID, slug: str) -> FakeDomain | None:
         target = slug.strip().lower()
         return next(
-            (d for d in self._store.domains.values() if d.tenant_id == tenant_id and d.slug == target),
+            (
+                d
+                for d in self._store.domains.values()
+                if d.tenant_id == tenant_id and d.slug == target
+            ),
             None,
         )
 
@@ -2474,7 +2505,11 @@ class FakeTenantRepository:
     async def get_group_by_slug(self, *, tenant_id: UUID, slug: str) -> FakeGroup | None:
         target = slug.strip().lower()
         return next(
-            (g for g in self._store.groups.values() if g.tenant_id == tenant_id and g.slug == target),
+            (
+                g
+                for g in self._store.groups.values()
+                if g.tenant_id == tenant_id and g.slug == target
+            ),
             None,
         )
 
@@ -2792,7 +2827,9 @@ class FakeIamRepository:
             None,
         )
 
-    async def get_user_by_email_in_org(self, *, organization_id: UUID, email: str) -> FakeUser | None:
+    async def get_user_by_email_in_org(
+        self, *, organization_id: UUID, email: str
+    ) -> FakeUser | None:
         return await self.get_user_by_email_in_tenant(tenant_id=organization_id, email=email)
 
     async def create_user(
@@ -2889,11 +2926,17 @@ class FakeIamRepository:
     async def get_group_by_slug_in_tenant(self, *, tenant_id: UUID, slug: str) -> FakeGroup | None:
         cleaned = slug.strip().lower()
         return next(
-            (g for g in self._store.groups.values() if g.tenant_id == tenant_id and g.slug == cleaned),
+            (
+                g
+                for g in self._store.groups.values()
+                if g.tenant_id == tenant_id and g.slug == cleaned
+            ),
             None,
         )
 
-    async def get_team_by_slug_in_org(self, *, organization_id: UUID, slug: str) -> FakeGroup | None:
+    async def get_team_by_slug_in_org(
+        self, *, organization_id: UUID, slug: str
+    ) -> FakeGroup | None:
         return await self.get_group_by_slug_in_tenant(tenant_id=organization_id, slug=slug)
 
     async def create_group(
@@ -3013,9 +3056,7 @@ class FakeAssetRepository:
         resolved_owner = owner_group_id or owner_team_id
 
         rows = [
-            a
-            for a in self._store.assets.values()
-            if a.tenant_id == tid and a.deleted_at is None
+            a for a in self._store.assets.values() if a.tenant_id == tid and a.deleted_at is None
         ]
         if effective_scope is not None:
             allowed_groups = set(effective_scope)
@@ -3423,7 +3464,9 @@ class FakeScanRepository:
         if asset is None:
             candidate_name = name.strip()[:160] or "unnamed-asset"
             if any(
-                a.tenant_id == tenant_id and a.deleted_at is None and a.name.lower() == candidate_name.lower()
+                a.tenant_id == tenant_id
+                and a.deleted_at is None
+                and a.name.lower() == candidate_name.lower()
                 for a in self._store.assets.values()
             ):
                 suffix = f" ({source}-{uuid4().hex[:6]})"
@@ -3445,7 +3488,10 @@ class FakeScanRepository:
             self._store.assets[asset.id] = asset
             created = True
 
-            if decision.flagged_candidate_asset_id is not None and decision.confidence_tier is not None:
+            if (
+                decision.flagged_candidate_asset_id is not None
+                and decision.confidence_tier is not None
+            ):
                 await identity_repo.create_or_update_match_candidate(
                     tenant_id=tenant_id,
                     source_asset_id=asset.id,
@@ -3564,9 +3610,11 @@ class FakeScanRepository:
                 source_score=None,
                 first_seen=seen_at,
                 last_seen=seen_at,
-                verified_fix_at=seen_at
-                if state in (FindingSourceState.FIXED.value, FindingSourceState.CLOSED.value)
-                else None,
+                verified_fix_at=(
+                    seen_at
+                    if state in (FindingSourceState.FIXED.value, FindingSourceState.CLOSED.value)
+                    else None
+                ),
                 state=state,
                 payload_sha256="0" * 64,
             )
@@ -3639,10 +3687,14 @@ class FakeScanRepository:
             eval_res = evaluate_verification_outcome(
                 current_finding_status=prev_status,
                 detected_in_observation=True,
-                method=VerificationMethod.AGENTLESS_RESCAN.value
-                if source in ("nmap", "nuclei", "trivy")
-                else VerificationMethod.NEXT_SCAN.value,
-                cve_or_id=(vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id),
+                method=(
+                    VerificationMethod.AGENTLESS_RESCAN.value
+                    if source in ("nmap", "nuclei", "trivy")
+                    else VerificationMethod.NEXT_SCAN.value
+                ),
+                cve_or_id=(
+                    (vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id)
+                ),
                 asset_name=asset.name if asset else str(finding.asset_id),
                 evidence_details={"scanner": source, "source_finding_id": source_finding_id},
                 observed_at=seen_at,
@@ -3663,7 +3715,11 @@ class FakeScanRepository:
                 policy=sla_policy,
             )
             for v in self._store.finding_verifications.values():
-                if v.tenant_id == tenant_id and v.finding_id == finding.id and v.status in ("scheduled", "verifying"):
+                if (
+                    v.tenant_id == tenant_id
+                    and v.finding_id == finding.id
+                    and v.status in ("scheduled", "verifying")
+                ):
                     v.status = VerificationStatus.REGRESSED.value
                     v.completed_at = seen_at
                     v.evidence = dict(eval_res.evidence)
@@ -3728,7 +3784,8 @@ class FakeScanRepository:
                     fs.tenant_id == tid
                     and fs.finding_id == finding.id
                     and fs.source != scanner
-                    and fs.state in (FindingSourceState.OPEN.value, FindingSourceState.REOPENED.value)
+                    and fs.state
+                    in (FindingSourceState.OPEN.value, FindingSourceState.REOPENED.value)
                     for fs in self._store.finding_sources.values()
                 )
                 if other_open:
@@ -3758,7 +3815,11 @@ class FakeScanRepository:
         norm_hosts = {h.strip().lower().rstrip(".") for h in hostnames if h and h.strip()}
         matched: set[UUID] = set()
         for asset in self._store.assets.values():
-            if asset.tenant_id != tenant_id or asset.deleted_at is not None or asset.merged_into_asset_id is not None:
+            if (
+                asset.tenant_id != tenant_id
+                or asset.deleted_at is not None
+                or asset.merged_into_asset_id is not None
+            ):
                 continue
             if asset.ip and networks:
                 try:
@@ -3768,12 +3829,15 @@ class FakeScanRepository:
                         continue
                 except ValueError:
                     pass
-            if norm_hosts:
-                if {
+            if (
+                norm_hosts
+                and {
                     (asset.hostname or "").strip().lower().rstrip("."),
                     (asset.name or "").strip().lower().rstrip("."),
-                } & norm_hosts:
-                    matched.add(asset.id)
+                }
+                & norm_hosts
+            ):
+                matched.add(asset.id)
         return matched
 
     async def reconcile_fixed_findings_after_scan(
@@ -3840,7 +3904,9 @@ class FakeScanRepository:
                 detected_in_observation=False,
                 other_active_sources=other_active,
                 method=method_used,
-                cve_or_id=(vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id),
+                cve_or_id=(
+                    (vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id)
+                ),
                 asset_name=asset.name if asset else str(finding.asset_id),
                 evidence_details={
                     "scanner": scanner,
@@ -3863,7 +3929,11 @@ class FakeScanRepository:
             finding.verification_evidence = dict(eval_res.evidence)
             finding.updated_at = ts
             for v in self._store.finding_verifications.values():
-                if v.tenant_id == tenant_id and v.finding_id == finding.id and v.status in ("scheduled", "verifying"):
+                if (
+                    v.tenant_id == tenant_id
+                    and v.finding_id == finding.id
+                    and v.status in ("scheduled", "verifying")
+                ):
                     v.status = VerificationStatus.VERIFIED.value
                     v.completed_at = ts
                     v.evidence = dict(eval_res.evidence)
@@ -4147,7 +4217,9 @@ class FakeNotificationRepository:
         rows.sort(key=lambda t: (t.last_seen_at, t.id), reverse=True)
         return rows
 
-    async def get_push_token_by_id(self, *, tenant_id: UUID, token_id: UUID) -> FakePushToken | None:
+    async def get_push_token_by_id(
+        self, *, tenant_id: UUID, token_id: UUID
+    ) -> FakePushToken | None:
         rec = self._store.push_tokens.get(token_id)
         if rec is None or rec.tenant_id != tenant_id:
             return None
@@ -4376,9 +4448,14 @@ class FakeIdentityRepository:
         reason: str,
         detected_source: str,
     ) -> FakeAssetMatchCandidateRecord:
-        tier_str = confidence_tier.value if hasattr(confidence_tier, "value") else str(confidence_tier)
+        tier_str = (
+            confidence_tier.value if hasattr(confidence_tier, "value") else str(confidence_tier)
+        )
         for existing in self._store.match_candidates.values():
-            if existing.tenant_id != tenant_id or existing.status != AssetMatchCandidateStatus.PENDING.value:
+            if (
+                existing.tenant_id != tenant_id
+                or existing.status != AssetMatchCandidateStatus.PENDING.value
+            ):
                 continue
             pair = {existing.source_asset_id, existing.target_asset_id}
             if pair == {source_asset_id, target_asset_id}:
@@ -4421,9 +4498,7 @@ class FakeIdentityRepository:
         int,
         int,
     ]:
-        all_cands = [
-            c for c in self._store.match_candidates.values() if c.tenant_id == tenant_id
-        ]
+        all_cands = [c for c in self._store.match_candidates.values() if c.tenant_id == tenant_id]
         all_cands.sort(key=lambda c: c.created_at, reverse=True)
         scoped: list[
             tuple[
@@ -4561,7 +4636,12 @@ class FakeIdentityRepository:
                     ident.updated_at = now
                     identifiers_moved += 1
                     moved_idents_log.append(
-                        {"id": str(ident.id), "kind": ident.kind, "value": ident.value, "source": ident.source}
+                        {
+                            "id": str(ident.id),
+                            "kind": ident.kind,
+                            "value": ident.value,
+                            "source": ident.source,
+                        }
                     )
 
             src_findings = [
@@ -4592,7 +4672,11 @@ class FakeIdentityRepository:
                             fs.updated_at = now
                             finding_sources_relinked += 1
                             moved_sources_log.append(
-                                {"id": str(fs.id), "source": fs.source, "source_finding_id": fs.source_finding_id}
+                                {
+                                    "id": str(fs.id),
+                                    "source": fs.source,
+                                    "source_finding_id": fs.source_finding_id,
+                                }
                             )
                     del self._store.findings[src_finding.id]
                     affected_findings[tgt_finding.id] = tgt_finding
@@ -4602,12 +4686,14 @@ class FakeIdentityRepository:
             src_asset.updated_at = now
 
             for cand in self._store.match_candidates.values():
-                if cand.tenant_id == tenant_id and cand.status == AssetMatchCandidateStatus.PENDING.value:
-                    if src_id in (cand.source_asset_id, cand.target_asset_id):
-                        cand.status = AssetMatchCandidateStatus.MERGED.value
-                        cand.resolved_by_user_id = actor_user_id
-                        cand.resolved_at = now
-                        cand.updated_at = now
+                if (
+                    cand.tenant_id == tenant_id
+                    and cand.status == AssetMatchCandidateStatus.PENDING.value
+                ) and src_id in (cand.source_asset_id, cand.target_asset_id):
+                    cand.status = AssetMatchCandidateStatus.MERGED.value
+                    cand.resolved_by_user_id = actor_user_id
+                    cand.resolved_at = now
+                    cand.updated_at = now
 
         conflicts_detected = 0
         for f in affected_findings.values():
@@ -4692,7 +4778,12 @@ class FakeIdentityRepository:
                     ident.updated_at = now
                     identifiers_moved += 1
                     moved_idents_log.append(
-                        {"id": str(ident.id), "kind": ident.kind, "value": ident.value, "source": ident.source}
+                        {
+                            "id": str(ident.id),
+                            "kind": ident.kind,
+                            "value": ident.value,
+                            "source": ident.source,
+                        }
                     )
                     if ident.kind in ("fqdn", "hostname") and not new_asset.hostname:
                         new_asset.hostname = ident.value
@@ -4742,7 +4833,11 @@ class FakeIdentityRepository:
                 fs.updated_at = now
                 finding_sources_moved += 1
                 moved_sources_log.append(
-                    {"id": str(fs.id), "source": fs.source, "source_finding_id": fs.source_finding_id}
+                    {
+                        "id": str(fs.id),
+                        "source": fs.source,
+                        "source_finding_id": fs.source_finding_id,
+                    }
                 )
             await self._reconcile_finding_in_place(
                 tenant_id=tenant_id, finding=new_finding, source_priority=priority
@@ -4816,7 +4911,9 @@ class FakeIdentityRepository:
         int,
         int,
     ]:
-        rows: list[tuple[FakeFinding, FakeAsset, FakeVulnerability, list[FakeFindingSourceRecord]]] = []
+        rows: list[
+            tuple[FakeFinding, FakeAsset, FakeVulnerability, list[FakeFindingSourceRecord]]
+        ] = []
         conflict_count = 0
         multi_source_count = 0
         for finding in sorted(
@@ -5032,7 +5129,12 @@ class FakeEnrichmentRepository:
             for v in self._store.vulnerabilities.values()
             if tenant_id is None or v.tenant_id == tenant_id
         ]
-        vulns.sort(key=lambda v: (v.enriched_at is not None, v.enriched_at or datetime.min.replace(tzinfo=UTC)))
+        vulns.sort(
+            key=lambda v: (
+                v.enriched_at is not None,
+                v.enriched_at or datetime.min.replace(tzinfo=UTC),
+            )
+        )
         seen: list[str] = []
         seen_set: set[str] = set()
         for vuln in vulns:
@@ -5094,7 +5196,9 @@ class FakeEnrichmentRepository:
                 vuln.cwe_id = rec.cwe[:32]
             if rec.references:
                 vuln.references = list(
-                    dict.fromkeys([*(vuln.references or []), *sanitize_reference_urls(rec.references)])
+                    dict.fromkeys(
+                        [*(vuln.references or []), *sanitize_reference_urls(rec.references)]
+                    )
                 )
             if rec.published_at is not None:
                 vuln.nvd_published_at = rec.published_at
@@ -5332,7 +5436,10 @@ class FakeEnrichmentRepository:
         tenant_id: UUID,
         vulnerability_id: UUID,
         allowed_group_ids: set[UUID] | None,
-    ) -> tuple[FakeVulnerability, list[tuple[FakeFinding, FakeAsset, list[FakeFindingSourceRecord]]]] | None:
+    ) -> (
+        tuple[FakeVulnerability, list[tuple[FakeFinding, FakeAsset, list[FakeFindingSourceRecord]]]]
+        | None
+    ):
         vuln = self._store.vulnerabilities.get(vulnerability_id)
         if vuln is None or vuln.tenant_id != tenant_id:
             return None
@@ -5366,7 +5473,9 @@ class _RecordingSlackHttpClient:
     def __init__(self, store: InMemoryStore) -> None:
         self._store = store
 
-    async def post(self, url: str, *, json: dict[str, Any], timeout: float = 8.0) -> _RecordingSlackResponse:
+    async def post(
+        self, url: str, *, json: dict[str, Any], timeout: float = 8.0
+    ) -> _RecordingSlackResponse:
         self._store.sent_slack_webhooks.append({"url": url, "json": json})
         return _RecordingSlackResponse(200)
 
@@ -5463,7 +5572,9 @@ class FakeFindingRepository:
                 continue
             if assigned_to_group_id is not None and f.assigned_to_group_id != assigned_to_group_id:
                 continue
-            if unassigned_only and (f.assigned_to_user_id is not None or f.assigned_to_group_id is not None):
+            if unassigned_only and (
+                f.assigned_to_user_id is not None or f.assigned_to_group_id is not None
+            ):
                 continue
             if scanner and scanner.strip() and scanner.strip().lower() not in f.scanner.lower():
                 continue
@@ -5475,13 +5586,17 @@ class FakeFindingRepository:
                 continue
             if term:
                 hay = " ".join(
-                    filter(None, [vuln.title, vuln.external_id, vuln.cve_id, asset.name, f.location])
+                    filter(
+                        None, [vuln.title, vuln.external_id, vuln.cve_id, asset.name, f.location]
+                    )
                 ).lower()
                 if term not in hay:
                     continue
             rows.append((f, asset, vuln))
 
-        rows.sort(key=lambda item: (float(item[0].risk_score or 0.0), item[0].last_seen_at), reverse=True)
+        rows.sort(
+            key=lambda item: (float(item[0].risk_score or 0.0), item[0].last_seen_at), reverse=True
+        )
         total = len(rows)
         by_status: dict[str, int] = {}
         for f, _a, _v in rows:
@@ -5631,9 +5746,7 @@ class FakeFindingRepository:
                 )
         return out
 
-    async def list_approved_scope_candidates(
-        self, *, tenant_id: UUID
-    ) -> list[ScanScopeCandidate]:
+    async def list_approved_scope_candidates(self, *, tenant_id: UUID) -> list[ScanScopeCandidate]:
         collectors = [
             c
             for c in self._store.collectors.values()
@@ -5643,10 +5756,17 @@ class FakeFindingRepository:
             return []
         out: list[ScanScopeCandidate] = []
         for scope in self._store.scan_scopes.values():
-            if getattr(scope, "tenant_id", None) != tenant_id or getattr(scope, "status", "") != "approved":
+            if (
+                getattr(scope, "tenant_id", None) != tenant_id
+                or getattr(scope, "status", "") != "approved"
+            ):
                 continue
             coll = next(
-                (c for c in collectors if c.owner_group_id == getattr(scope, "owner_group_id", None)),
+                (
+                    c
+                    for c in collectors
+                    if c.owner_group_id == getattr(scope, "owner_group_id", None)
+                ),
                 collectors[0],
             )
             out.append(
@@ -5743,7 +5863,9 @@ class FakeFindingRepository:
         self._store.finding_comments[comment.id] = comment
         return comment
 
-    async def list_attachments(self, *, tenant_id: UUID, finding_id: UUID) -> list[FindingAttachment]:
+    async def list_attachments(
+        self, *, tenant_id: UUID, finding_id: UUID
+    ) -> list[FindingAttachment]:
         rows = [
             a
             for a in self._store.finding_attachments.values()
@@ -6098,11 +6220,7 @@ class _RecordingIntegrationHttpClient:
         headers: dict[str, str] | None = None,
         json: Any = None,
     ) -> HttpxResponse:
-        raw_bytes = (
-            content.encode("utf-8")
-            if isinstance(content, str)
-            else bytes(content or b"")
-        )
+        raw_bytes = content.encode("utf-8") if isinstance(content, str) else bytes(content or b"")
         self._store.outbound_webhook_requests.append(
             {
                 "url": url,
@@ -6248,9 +6366,7 @@ class FakeIntegrationRepository:
         rows.sort(key=lambda k: k.created_at, reverse=True)
         return rows
 
-    async def get_api_key_by_id(
-        self, *, tenant_id: UUID, key_id: UUID
-    ) -> TenantApiKey | None:
+    async def get_api_key_by_id(self, *, tenant_id: UUID, key_id: UUID) -> TenantApiKey | None:
         k = self._store.tenant_api_keys.get(key_id)
         if k is None or k.tenant_id != tenant_id:
             return None
@@ -6326,9 +6442,7 @@ class FakeIntegrationRepository:
             return None
         return d
 
-    async def save_delivery(
-        self, delivery: OutboundWebhookDelivery
-    ) -> OutboundWebhookDelivery:
+    async def save_delivery(self, delivery: OutboundWebhookDelivery) -> OutboundWebhookDelivery:
         now = datetime.now(UTC)
         if getattr(delivery, "id", None) is None:
             delivery.id = uuid4()
@@ -6703,7 +6817,8 @@ class FakeAssessmentRepository:
                 if getattr(a, "tenant_id", None) == tenant_id
                 and getattr(a, "status", "active") in ("active", "offline")
             ),
-            key=lambda a: getattr(a, "last_seen", datetime.min.replace(tzinfo=UTC)) or datetime.min.replace(tzinfo=UTC),
+            key=lambda a: getattr(a, "last_seen", datetime.min.replace(tzinfo=UTC))
+            or datetime.min.replace(tzinfo=UTC),
             reverse=True,
         ):
             aid = agent.asset_id
@@ -6716,7 +6831,11 @@ class FakeAssessmentRepository:
 
         assets: list[AssessmentAssetInput] = []
         for a in self._store.assets.values():
-            if a.tenant_id != tenant_id or a.deleted_at is not None or a.merged_into_asset_id is not None:
+            if (
+                a.tenant_id != tenant_id
+                or a.deleted_at is not None
+                or a.merged_into_asset_id is not None
+            ):
                 continue
             if gset is not None and a.owner_group_id not in gset:
                 continue
@@ -6874,7 +6993,9 @@ class FakeAssessmentRepository:
                 return cand
             if scope_type == "tenant":
                 return cand
-            if scope_type == "assets" and sorted(cand.asset_ids or []) == sorted(normalized_asset_ids):
+            if scope_type == "assets" and sorted(cand.asset_ids or []) == sorted(
+                normalized_asset_ids
+            ):
                 return cand
         return None
 
@@ -7033,6 +7154,7 @@ def app(
         enrichment_repo=FakeEnrichmentRepository(store),
     )
     application.dependency_overrides[get_scan_service] = lambda: scan_service
+
     def _make_connector_service() -> ConnectorService:
         return ConnectorService(
             connector_repo=FakeConnectorRepository(store),  # type: ignore[arg-type]
@@ -7188,8 +7310,9 @@ def app(
     application.dependency_overrides[get_api_key_service] = _make_api_key_service
     application.dependency_overrides[get_outbound_webhook_service] = _make_outbound_webhook_service
     application.dependency_overrides[get_ticketing_service] = _make_ticketing_service
-    application.dependency_overrides[get_webhook_ticketing_dependencies] = (
-        lambda: (_make_ticketing_service(), _make_finding_service())
+    application.dependency_overrides[get_webhook_ticketing_dependencies] = lambda: (
+        _make_ticketing_service(),
+        _make_finding_service(),
     )
     application.dependency_overrides[get_finding_service] = _make_finding_service
     application.dependency_overrides[get_reporting_service] = _make_reporting_service

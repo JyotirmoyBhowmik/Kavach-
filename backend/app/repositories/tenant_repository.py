@@ -240,13 +240,17 @@ class TenantRepository(TenantScopedRepository):
                 .values(domain_id=reassign_to_domain_id, updated_at=deleted_at)
             )
             src_members = (
-                await self._session.execute(
-                    select(DomainMembership).where(
-                        DomainMembership.tenant_id == tid,
-                        DomainMembership.domain_id == domain.id,
+                (
+                    await self._session.execute(
+                        select(DomainMembership).where(
+                            DomainMembership.tenant_id == tid,
+                            DomainMembership.domain_id == domain.id,
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             existing_target_users = set(
                 (
                     await self._session.execute(
@@ -255,7 +259,9 @@ class TenantRepository(TenantScopedRepository):
                             DomainMembership.domain_id == reassign_to_domain_id,
                         )
                     )
-                ).scalars().all()
+                )
+                .scalars()
+                .all()
             )
             for member in src_members:
                 if member.user_id not in existing_target_users:
@@ -286,7 +292,9 @@ class TenantRepository(TenantScopedRepository):
     async def save_domain(self, domain: Domain) -> Domain:
         self._session.add(domain)
         await self._session.flush()
-        return await self.get_domain_by_id(tenant_id=domain.tenant_id, domain_id=domain.id) or domain
+        return (
+            await self.get_domain_by_id(tenant_id=domain.tenant_id, domain_id=domain.id) or domain
+        )
 
     # ------------------------------------------------------------------
     # Groups (Domain -> Group) & effective hierarchy resolution
@@ -506,13 +514,17 @@ class TenantRepository(TenantScopedRepository):
         tid = self._require_tenant_id(tenant_id)
         if reassign_to_group_id is not None:
             src_members = (
-                await self._session.execute(
-                    select(GroupMembership).where(
-                        GroupMembership.tenant_id == tid,
-                        GroupMembership.group_id == group.id,
+                (
+                    await self._session.execute(
+                        select(GroupMembership).where(
+                            GroupMembership.tenant_id == tid,
+                            GroupMembership.group_id == group.id,
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             existing_target_users = set(
                 (
                     await self._session.execute(
@@ -521,7 +533,9 @@ class TenantRepository(TenantScopedRepository):
                             GroupMembership.group_id == reassign_to_group_id,
                         )
                     )
-                ).scalars().all()
+                )
+                .scalars()
+                .all()
             )
             for member in src_members:
                 if member.user_id not in existing_target_users:

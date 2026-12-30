@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import secrets
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
@@ -181,13 +180,7 @@ def _mock_feed_clients() -> tuple[NvdClient, CisaKevClient, EpssClient]:
                                     }
                                 ]
                             },
-                            "weaknesses": [
-                                {
-                                    "description": [
-                                        {"lang": "en", "value": "CWE-506"}
-                                    ]
-                                }
-                            ],
+                            "weaknesses": [{"description": [{"lang": "en", "value": "CWE-506"}]}],
                             "references": [
                                 {"url": "https://nvd.nist.gov/vuln/detail/CVE-2024-3094"},
                                 {"url": "javascript:alert(1)"},
@@ -293,7 +286,9 @@ def test_pure_risk_scoring_monotonicity_and_custom_weights() -> None:
         cvss_score=7.5,
         epss_score=0.20,
         is_kev=False,
-        vendor_scores=(VendorScoreInput(source="aws_inspector", label="AWS Inspector", raw_value=6.5),),
+        vendor_scores=(
+            VendorScoreInput(source="aws_inspector", label="AWS Inspector", raw_value=6.5),
+        ),
         asset_criticality=2,
         internet_exposed=False,
     )
@@ -301,9 +296,15 @@ def test_pure_risk_scoring_monotonicity_and_custom_weights() -> None:
 
     # Flip KEV -> True, increase EPSS, raise criticality, expose to internet
     with_kev = compute_finding_risk_score(RiskScoreInputs(**{**base.__dict__, "is_kev": True}))
-    higher_epss = compute_finding_risk_score(RiskScoreInputs(**{**base.__dict__, "epss_score": 0.85}))
-    higher_crit = compute_finding_risk_score(RiskScoreInputs(**{**base.__dict__, "asset_criticality": 5}))
-    exposed = compute_finding_risk_score(RiskScoreInputs(**{**base.__dict__, "internet_exposed": True}))
+    higher_epss = compute_finding_risk_score(
+        RiskScoreInputs(**{**base.__dict__, "epss_score": 0.85})
+    )
+    higher_crit = compute_finding_risk_score(
+        RiskScoreInputs(**{**base.__dict__, "asset_criticality": 5})
+    )
+    exposed = compute_finding_risk_score(
+        RiskScoreInputs(**{**base.__dict__, "internet_exposed": True})
+    )
 
     assert with_kev.score > base_res.score
     assert higher_epss.score > base_res.score
@@ -362,7 +363,9 @@ def test_extract_vendor_scores_reads_references_and_finding_sources() -> None:
 
 def test_compute_sla_due_applies_tier_days_kev_cap_and_closed_none() -> None:
     first_seen = datetime(2026, 4, 1, 10, 0, 0, tzinfo=UTC)
-    policy = SlaPolicy(critical_days=7, high_days=14, medium_days=30, low_days=90, kev_sla_override=True)
+    policy = SlaPolicy(
+        critical_days=7, high_days=14, medium_days=30, low_days=90, kev_sla_override=True
+    )
 
     # Critical score -> 7 days
     crit_due = compute_sla_due(
@@ -481,17 +484,23 @@ async def test_cisa_kev_client_etag_304_idempotency_and_epss_batching() -> None:
         return None
 
     kev_transport = httpx.MockTransport(
-        lambda req: httpx.Response(304, headers={"ETag": '"kev-etag-1"'})
-        if req.headers.get("If-None-Match") == '"kev-etag-1"'
-        else httpx.Response(
-            200,
-            headers={"ETag": '"kev-etag-1"'},
-            json={
-                "catalogVersion": "2026.04.01",
-                "vulnerabilities": [
-                    {"cveID": "CVE-2021-44228", "vulnerabilityName": "Log4Shell", "dueDate": "2021-12-24"}
-                ],
-            },
+        lambda req: (
+            httpx.Response(304, headers={"ETag": '"kev-etag-1"'})
+            if req.headers.get("If-None-Match") == '"kev-etag-1"'
+            else httpx.Response(
+                200,
+                headers={"ETag": '"kev-etag-1"'},
+                json={
+                    "catalogVersion": "2026.04.01",
+                    "vulnerabilities": [
+                        {
+                            "cveID": "CVE-2021-44228",
+                            "vulnerabilityName": "Log4Shell",
+                            "dueDate": "2021-12-24",
+                        }
+                    ],
+                },
+            )
         )
     )
     kev = CisaKevClient(
@@ -540,18 +549,15 @@ def test_enrichment_url_allowlist_and_reference_sanitization() -> None:
     with pytest.raises(EnrichmentClientError):
         validate_enrichment_url("https://evil.attacker.example/feed.json")
 
-    assert (
-        sanitize_reference_urls(
-            [
-                "https://www.cisa.gov/kev",
-                "javascript:alert(1)",
-                "vbscript:msgbox(1)",
-                "data:text/html,hi",
-                "http://example.com/advisory",
-            ]
-        )
-        == ["https://www.cisa.gov/kev", "http://example.com/advisory"]
-    )
+    assert sanitize_reference_urls(
+        [
+            "https://www.cisa.gov/kev",
+            "javascript:alert(1)",
+            "vbscript:msgbox(1)",
+            "data:text/html,hi",
+            "http://example.com/advisory",
+        ]
+    ) == ["https://www.cisa.gov/kev", "http://example.com/advisory"]
     assert parse_nvd_cve_item({"cve": {"id": "NOT-A-CVE"}}) is None
 
 

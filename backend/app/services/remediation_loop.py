@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-import ipaddress
 from typing import Any
 
 
@@ -155,9 +155,7 @@ def select_verification_plan(
 ) -> VerificationPlan:
     """Choose how to verify a finding marked fixed: agent inventory > authorized agentless rescan > next scan."""
     eligible_agents = [
-        a
-        for a in agents
-        if a.asset_id == asset_id and a.status in ("active", "offline")
+        a for a in agents if a.asset_id == asset_id and a.status in ("active", "offline")
     ]
     if eligible_agents:
         # Prefer active agent over offline agent
@@ -324,14 +322,11 @@ def evaluate_verification_outcome(
 
     # Evidence disappeared in fresh observation: auto-verify if already marked fixed OR
     # if the new inventory concretely shows the fixed package version is now installed.
-    can_auto_verify = (
-        norm_status == "fixed"
-        or (
-            auto_verify_on_fixed_version
-            and norm_status not in ("verified", "false_positive", "risk_accepted", "accepted_risk")
-            and bool(after_version)
-            and bool(fixed_version)
-        )
+    can_auto_verify = norm_status == "fixed" or (
+        auto_verify_on_fixed_version
+        and norm_status not in ("verified", "false_positive", "risk_accepted", "accepted_risk")
+        and bool(after_version)
+        and bool(fixed_version)
     )
     if can_auto_verify and not other_active_sources:
         base_evidence["previous_status"] = norm_status
@@ -339,7 +334,11 @@ def evaluate_verification_outcome(
         upgrade_note = (
             f" ({before_version} -> {after_version}, requires >= {fixed_version})"
             if before_version and after_version and fixed_version
-            else (f" (observed {after_version} >= {fixed_version})" if after_version and fixed_version else "")
+            else (
+                f" (observed {after_version} >= {fixed_version})"
+                if after_version and fixed_version
+                else ""
+            )
         )
         return VerificationEvaluation(
             outcome="verified",

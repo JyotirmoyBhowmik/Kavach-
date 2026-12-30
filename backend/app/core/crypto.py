@@ -326,7 +326,11 @@ def validate_external_https_url(url: str, *, field_name: str = "OIDC endpoint") 
         )
 
     host = parsed.hostname.lower().rstrip(".")
-    if host in ("localhost", "localhost.localdomain") or host.endswith(".local") or host.endswith(".internal"):
+    if (
+        host in ("localhost", "localhost.localdomain")
+        or host.endswith(".local")
+        or host.endswith(".internal")
+    ):
         raise OidcPkceError(
             f"{field_name} host is not permitted.",
             code=ErrorCode.OIDC_EXCHANGE_FAILED,
@@ -353,4 +357,3 @@ def validate_external_https_url(url: str, *, field_name: str = "OIDC endpoint") 
         )
 
     return url.strip()
-

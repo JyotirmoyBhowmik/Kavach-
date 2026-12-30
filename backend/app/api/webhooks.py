@@ -312,4 +312,3 @@ async def receive_servicenow_ticketing_webhook(
     except Exception:
         await session.commit()
         raise
-

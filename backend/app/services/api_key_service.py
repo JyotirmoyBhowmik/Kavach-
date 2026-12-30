@@ -53,7 +53,9 @@ class ApiKeyService:
 
     def _require_admin_or_auditor_read(self, principal: Principal) -> None:
         if not principal.has_tenant_wide_read:
-            raise AuthorizationError("Only tenant_admin or auditor users can view automation API keys.")
+            raise AuthorizationError(
+                "Only tenant_admin or auditor users can view automation API keys."
+            )
 
     async def _require_admin_write(
         self,
@@ -75,7 +77,9 @@ class ApiKeyService:
                 ip_address=ip_address,
                 details={"reason": "tenant_admin_required"},
             )
-            raise AuthorizationError("Only tenant_admin users can create, update, or revoke automation API keys.")
+            raise AuthorizationError(
+                "Only tenant_admin users can create, update, or revoke automation API keys."
+            )
 
     async def list_api_keys(self, *, principal: Principal) -> ApiKeyListResponse:
         self._require_admin_or_auditor_read(principal)

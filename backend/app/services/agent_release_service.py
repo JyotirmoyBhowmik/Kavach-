@@ -66,7 +66,11 @@ class AgentReleaseService:
         version = payload.version.strip().lstrip("v")
         parse_semver(version)
 
-        min_ver = payload.min_supported_version.strip().lstrip("v") if payload.min_supported_version else None
+        min_ver = (
+            payload.min_supported_version.strip().lstrip("v")
+            if payload.min_supported_version
+            else None
+        )
         if min_ver is not None:
             parse_semver(min_ver)
             if compare_semver(min_ver, version) > 0:
@@ -80,7 +84,9 @@ class AgentReleaseService:
             tenant_id=principal.tenant_id, version=version
         )
         if existing is not None:
-            raise ConflictError(f"Agent release version '{version}' already exists for this tenant.")
+            raise ConflictError(
+                f"Agent release version '{version}' already exists for this tenant."
+            )
 
         group_strs: list[str] = []
         for gid in payload.target_group_ids:
@@ -442,7 +448,9 @@ class AgentReleaseService:
     @staticmethod
     def _require_admin(principal: Principal) -> None:
         if principal.role not in (Role.PLATFORM_ADMIN, Role.TENANT_ADMIN):
-            raise AuthorizationError("Administrator privileges are required for agent release management.")
+            raise AuthorizationError(
+                "Administrator privileges are required for agent release management."
+            )
 
     def _to_response(self, row: AgentRelease) -> AgentReleaseResponse:
         return AgentReleaseResponse(

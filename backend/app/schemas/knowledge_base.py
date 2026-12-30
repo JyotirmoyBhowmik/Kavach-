@@ -292,4 +292,3 @@ class KbPruneResponse(BaseModel):
     superseded_pruned: int = 0
     orphaned_pruned: int = 0
     db_guard: KbDbSizeGuardResponse
-

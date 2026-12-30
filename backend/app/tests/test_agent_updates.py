@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from cryptography import x509
@@ -231,7 +231,11 @@ async def test_staged_rollout_group_targeting_min_version_and_halt(
     assert pub.json()["key_id"].startswith("rel-")
 
     # Cross-tenant isolation: Tenant B cannot view or mutate Tenant A release
-    assert (await release_client.patch(f"/api/v1/agents/releases/{rel_id}", headers=h_b, json={"rollout_percent": 50})).status_code == 404
+    assert (
+        await release_client.patch(
+            f"/api/v1/agents/releases/{rel_id}", headers=h_b, json={"rollout_percent": 50}
+        )
+    ).status_code == 404
     assert (await release_client.get("/api/v1/agents/releases", headers=h_b)).json()["total"] == 0
 
     # Canary agent gets the update; prod (stable + wrong group) and pinned do not
@@ -251,9 +255,7 @@ async def test_staged_rollout_group_targeting_min_version_and_halt(
     assert poll_p.json()["update_available"] is False
 
     # 2. Publish 1.2.0 on stable with deterministic bucket threshold below ag_prod's bucket
-    prod_bucket = compute_rollout_cohort_bucket(
-        agent_id=UUID(ag_prod["agent_id"]), version="1.2.0"
-    )
+    prod_bucket = compute_rollout_cohort_bucket(agent_id=UUID(ag_prod["agent_id"]), version="1.2.0")
     low_pct = prod_bucket  # strictly excludes ag_prod since cohort < rollout_percent is required
     pub_stable = await release_client.post(
         "/api/v1/agents/releases",
@@ -329,7 +331,11 @@ async def test_release_validation_and_heartbeat_rollback_telemetry(
     tenant = seed_tenant(store, name="Delta Sec", slug="delta-sec")
     group = seed_group(store, tenant_id=tenant.id, name="SecOps", slug="secops")
     admin = seed_user(
-        store, tenant_id=tenant.id, role=Role.TENANT_ADMIN, email="sec@delta.test", group_ids=(group.id,)
+        store,
+        tenant_id=tenant.id,
+        role=Role.TENANT_ADMIN,
+        email="sec@delta.test",
+        group_ids=(group.id,),
     )
     headers = auth_headers_for(admin, test_settings, store=store)
 
@@ -385,6 +391,4 @@ async def test_release_validation_and_heartbeat_rollback_telemetry(
     assert summary.status_code == 200
     assert summary.json()["update_status"]["state"] == "rolled_back"
     assert summary.json()["update_status"]["target_version"] == "1.2.0"
-    assert any(
-        ev.action == "agent.update_rolled_back" for ev in store.audit_logs
-    )
+    assert any(ev.action == "agent.update_rolled_back" for ev in store.audit_logs)

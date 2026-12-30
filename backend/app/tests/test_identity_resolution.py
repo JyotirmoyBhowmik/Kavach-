@@ -6,6 +6,11 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import AsyncClient
 
+from app.connectors.base import (
+    NormalizedAsset,
+    NormalizedAssetIdentifier,
+    NormalizedFinding,
+)
 from app.core.config import Settings
 from app.core.security import Role
 from app.models.asset import AssetType, Environment
@@ -16,11 +21,6 @@ from app.models.connector import (
     MatchConfidenceTier,
 )
 from app.models.scan import FindingStatus, Severity
-from app.connectors.base import (
-    NormalizedAsset,
-    NormalizedAssetIdentifier,
-    NormalizedFinding,
-)
 from app.services.identity_engine import (
     CONFIDENCE_SCORES,
     DEFAULT_SOURCE_PRIORITY,
@@ -468,7 +468,9 @@ async def test_cloud_ip_reuse_and_ip_only_review_queue_workflow(
     assert asset_ip_only.id not in (asset_a.id, asset_b.id)
 
     # Review queue surfaces the pending low-confidence IP-only match candidate
-    resp_list = await client.get("/api/v1/identity/match-candidates?status=pending", headers=headers)
+    resp_list = await client.get(
+        "/api/v1/identity/match-candidates?status=pending", headers=headers
+    )
     assert resp_list.status_code == 200
     body = resp_list.json()
     assert body["pending_count"] == 1
@@ -837,7 +839,9 @@ async def test_cross_source_dedup_and_tenant_source_priority_re_reconciliation(
     assert len(items_before) == 1
     assert items_before[0]["status"] == "fixed"
     assert items_before[0]["winning_source"] == "crowdstrike"
-    assert items_before[0]["seen_by_label"] == format_seen_by_label(["crowdstrike", "tenable", "trivy"])
+    assert items_before[0]["seen_by_label"] == format_seen_by_label(
+        ["crowdstrike", "tenable", "trivy"]
+    )
     assert len(items_before[0]["sources"]) == 3
 
     # Analyst cannot mutate tenant source priority (403)

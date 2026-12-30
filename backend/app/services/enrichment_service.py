@@ -14,11 +14,9 @@ from app.models.scan import (
     EnrichmentFeed,
     EnrichmentSyncState,
     EnrichmentSyncStatus,
-    Finding,
     FindingStatus,
     Severity,
     TenantRiskScoringConfig,
-    Vulnerability,
 )
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.enrichment_repository import (
@@ -108,12 +106,10 @@ def _breakdown_dict_to_schema(raw: dict[str, Any]) -> RiskScoreBreakdownResponse
         score=float(raw.get("score", 0.0)),
         tier=str(raw.get("tier", "low")),
         factors=[
-            RiskFactorBreakdownResponse.model_validate(item)
-            for item in (raw.get("factors") or [])
+            RiskFactorBreakdownResponse.model_validate(item) for item in (raw.get("factors") or [])
         ],
         vendor_scores=[
-            VendorScoreBadge.model_validate(item)
-            for item in (raw.get("vendor_scores") or [])
+            VendorScoreBadge.model_validate(item) for item in (raw.get("vendor_scores") or [])
         ],
     )
 
@@ -133,9 +129,7 @@ class EnrichmentSyncService:
         self._repo = enrichment_repo
         self._settings = settings
         api_key = (
-            settings.nvd_api_key.get_secret_value()
-            if settings.nvd_api_key is not None
-            else None
+            settings.nvd_api_key.get_secret_value() if settings.nvd_api_key is not None else None
         )
         self._nvd = nvd_client or NvdClient(api_key=api_key)
         self._kev = kev_client or CisaKevClient()
@@ -243,11 +237,18 @@ class EnrichmentSyncService:
                 should_incremental = (
                     mode == "incremental"
                     or (bool(last_completed_raw) and not force)
-                    or (bool(last_mod_end_raw) and state.status == EnrichmentSyncStatus.PARTIAL.value)
+                    or (
+                        bool(last_mod_end_raw)
+                        and state.status == EnrichmentSyncStatus.PARTIAL.value
+                    )
                 )
                 findings_recomputed = 0
                 if should_incremental:
-                    if state.status == EnrichmentSyncStatus.PARTIAL.value and next_cursor.get("last_mod_start") and last_mod_end_raw:
+                    if (
+                        state.status == EnrichmentSyncStatus.PARTIAL.value
+                        and next_cursor.get("last_mod_start")
+                        and last_mod_end_raw
+                    ):
                         win_start = datetime.fromisoformat(str(next_cursor["last_mod_start"]))
                         win_end = datetime.fromisoformat(str(last_mod_end_raw))
                         start_idx = int(next_cursor.get("start_index", 0) or 0)
@@ -283,7 +284,9 @@ class EnrichmentSyncService:
                         "last_mod_end": win_end.isoformat(),
                         "start_index": next_idx if has_more else 0,
                         "total_results": total_results,
-                        "last_completed_at": win_end.isoformat() if not has_more else last_completed_raw,
+                        "last_completed_at": (
+                            win_end.isoformat() if not has_more else last_completed_raw
+                        ),
                     }
                     if has_more:
                         state.status = EnrichmentSyncStatus.PARTIAL.value
@@ -313,7 +316,9 @@ class EnrichmentSyncService:
                             "mode": "incremental" if not has_more else "backfill",
                             "offset": next_offset if has_more else 0,
                             "total_tracked": len(tracked_cves),
-                            "last_completed_at": ts.isoformat() if not has_more else last_completed_raw,
+                            "last_completed_at": (
+                                ts.isoformat() if not has_more else last_completed_raw
+                            ),
                         }
                         if has_more:
                             state.status = EnrichmentSyncStatus.PARTIAL.value
@@ -455,7 +460,12 @@ class VulnerabilityRiskService:
             open_count = sum(
                 1
                 for f, _ in finding_pairs
-                if f.status in (FindingStatus.OPEN.value, FindingStatus.REOPENED.value, FindingStatus.IN_PROGRESS.value)
+                if f.status
+                in (
+                    FindingStatus.OPEN.value,
+                    FindingStatus.REOPENED.value,
+                    FindingStatus.IN_PROGRESS.value,
+                )
             )
             max_risk = max((float(f.risk_score or 0.0) for f, _ in finding_pairs), default=0.0)
             slas = [f.sla_due for f, _ in finding_pairs if f.sla_due is not None]
@@ -474,7 +484,13 @@ class VulnerabilityRiskService:
                     cvss_version=getattr(vuln, "cvss_version", None),
                     cvss_source=getattr(vuln, "cvss_source", None),
                     cvss_retrieved_at=getattr(vuln, "cvss_retrieved_at", None),
-                    cvss_status=str(getattr(vuln, "cvss_status", "scored" if vuln.cvss_score is not None else "pending")),
+                    cvss_status=str(
+                        getattr(
+                            vuln,
+                            "cvss_status",
+                            "scored" if vuln.cvss_score is not None else "pending",
+                        )
+                    ),
                     cvss_display=format_cvss_display(
                         vuln.cvss_score,
                         getattr(vuln, "cvss_status", None),
@@ -527,7 +543,11 @@ class VulnerabilityRiskService:
 
         affected_responses: list[VulnerabilityAffectedFindingResponse] = []
         for finding, asset, fs_rows in finding_triples:
-            if finding.risk_breakdown and isinstance(finding.risk_breakdown, dict) and finding.risk_breakdown.get("factors"):
+            if (
+                finding.risk_breakdown
+                and isinstance(finding.risk_breakdown, dict)
+                and finding.risk_breakdown.get("factors")
+            ):
                 breakdown_schema = _breakdown_dict_to_schema(finding.risk_breakdown)
                 score_val = float(finding.risk_score or breakdown_schema.score)
                 sla_due = finding.sla_due
@@ -612,7 +632,9 @@ class VulnerabilityRiskService:
             cvss_version=getattr(vuln, "cvss_version", None),
             cvss_source=getattr(vuln, "cvss_source", None),
             cvss_retrieved_at=getattr(vuln, "cvss_retrieved_at", None),
-            cvss_status=str(getattr(vuln, "cvss_status", "scored" if vuln.cvss_score is not None else "pending")),
+            cvss_status=str(
+                getattr(vuln, "cvss_status", "scored" if vuln.cvss_score is not None else "pending")
+            ),
             cvss_display=format_cvss_display(
                 vuln.cvss_score,
                 getattr(vuln, "cvss_status", None),

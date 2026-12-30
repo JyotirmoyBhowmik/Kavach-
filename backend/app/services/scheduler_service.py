@@ -87,7 +87,7 @@ def compute_internal_job_signature(
     raw_body: bytes,
 ) -> str:
     """Compute ``sha256=<hex>`` HMAC-SHA256 over ``f"{timestamp}.{nonce}." + raw_body``."""
-    signed_payload = f"{timestamp}.{nonce}.".encode("utf-8") + raw_body
+    signed_payload = f"{timestamp}.{nonce}.".encode() + raw_body
     digest = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
     return f"sha256={digest}"
 
@@ -543,7 +543,9 @@ class SchedulerService:
             match_tenants: list[UUID] = []
             async with self._sessions.open_system_session() as sys_ctx:
                 if sys_ctx.matching_repo is not None:
-                    match_tenants = await sys_ctx.matching_repo.list_tenants_needing_matching(limit=25)
+                    match_tenants = await sys_ctx.matching_repo.list_tenants_needing_matching(
+                        limit=25
+                    )
             for tid in match_tenants:
                 if not budget.can_start_step(0.15):
                     break
@@ -566,7 +568,11 @@ class SchedulerService:
 
         # Phase 5: Remediation SLA approaching/breached & expired-exception auto-reopen sweep
         remediation_sweep: RemediationSweepSummaryResponse | None = None
-        if payload.include_remediation_sweep and not payload.dry_run and budget.can_start_step(0.05):
+        if (
+            payload.include_remediation_sweep
+            and not payload.dry_run
+            and budget.can_start_step(0.05)
+        ):
             tenant_ids_to_sweep: list[UUID] = []
             async with self._sessions.open_system_session() as sys_ctx:
                 if sys_ctx.finding_repo is not None:
@@ -606,8 +612,10 @@ class SchedulerService:
             webhook_tenant_ids: list[UUID] = []
             async with self._sessions.open_system_session() as sys_ctx:
                 if sys_ctx.integration_repo is not None:
-                    webhook_tenant_ids = await sys_ctx.integration_repo.list_tenants_with_due_webhook_deliveries(
-                        now=invoked_at
+                    webhook_tenant_ids = (
+                        await sys_ctx.integration_repo.list_tenants_with_due_webhook_deliveries(
+                            now=invoked_at
+                        )
                     )
             agg_wh = OutboundWebhookRetrySummaryResponse()
             for tid in webhook_tenant_ids:
@@ -865,7 +873,9 @@ class SchedulerService:
                         resumed=has_partial,
                         status="dry_run",
                         has_more_work=True,
-                        consecutive_failures=int(getattr(connector, "consecutive_failures", 0) or 0),
+                        consecutive_failures=int(
+                            getattr(connector, "consecutive_failures", 0) or 0
+                        ),
                         next_retry_at=getattr(connector, "next_retry_at", None),
                     ),
                     False,
@@ -893,10 +903,7 @@ class SchedulerService:
 
             alert_raised = False
             step_now = now
-            if (
-                sync_resp.status == SyncRunStatus.COMPLETED
-                and sync_resp.failed_count == 0
-            ):
+            if sync_resp.status == SyncRunStatus.COMPLETED and sync_resp.failed_count == 0:
                 connector.consecutive_failures = 0
                 connector.next_retry_at = None
                 connector.failure_alerted_at = None

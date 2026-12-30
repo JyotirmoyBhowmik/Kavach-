@@ -99,14 +99,10 @@ class IntegrationRepository(TenantScopedRepository):
     # Tenant API Keys
     # ------------------------------------------------------------------
     async def list_api_keys(self, *, tenant_id: UUID) -> list[TenantApiKey]:
-        stmt = self._scoped_select(TenantApiKey, tenant_id).order_by(
-            desc(TenantApiKey.created_at)
-        )
+        stmt = self._scoped_select(TenantApiKey, tenant_id).order_by(desc(TenantApiKey.created_at))
         return list((await self._session.execute(stmt)).scalars().all())
 
-    async def get_api_key_by_id(
-        self, *, tenant_id: UUID, key_id: UUID
-    ) -> TenantApiKey | None:
+    async def get_api_key_by_id(self, *, tenant_id: UUID, key_id: UUID) -> TenantApiKey | None:
         stmt = self._scoped_select(TenantApiKey, tenant_id).where(TenantApiKey.id == key_id)
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
@@ -181,9 +177,7 @@ class IntegrationRepository(TenantScopedRepository):
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
-    async def save_delivery(
-        self, delivery: OutboundWebhookDelivery
-    ) -> OutboundWebhookDelivery:
+    async def save_delivery(self, delivery: OutboundWebhookDelivery) -> OutboundWebhookDelivery:
         delivery.updated_at = datetime.now(UTC)
         self._session.add(delivery)
         await self._session.flush()

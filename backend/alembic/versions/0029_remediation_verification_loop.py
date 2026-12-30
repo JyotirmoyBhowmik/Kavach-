@@ -132,7 +132,9 @@ def upgrade() -> None:
 
     op.execute("ALTER TABLE finding_verifications ENABLE ROW LEVEL SECURITY;")
     op.execute("ALTER TABLE finding_verifications FORCE ROW LEVEL SECURITY;")
-    op.execute("DROP POLICY IF EXISTS p_finding_verifications_tenant_isolation ON finding_verifications;")
+    op.execute(
+        "DROP POLICY IF EXISTS p_finding_verifications_tenant_isolation ON finding_verifications;"
+    )
     op.execute(
         """
         CREATE POLICY p_finding_verifications_tenant_isolation ON finding_verifications
@@ -160,7 +162,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("DROP POLICY IF EXISTS p_finding_verifications_tenant_isolation ON finding_verifications;")
+    op.execute(
+        "DROP POLICY IF EXISTS p_finding_verifications_tenant_isolation ON finding_verifications;"
+    )
     op.execute(
         """
         DO $$

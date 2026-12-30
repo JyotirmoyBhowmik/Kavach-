@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import hmac
-import hashlib
 import json
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -22,7 +20,6 @@ from app.core.encoding import (
     sanitize_csv_cell,
     sanitize_download_filename,
     sanitize_reference_url,
-    validate_json_depth,
 )
 from app.core.encryption import CredentialEncryptionService, generate_encryption_key
 from app.core.errors import (
@@ -37,8 +34,6 @@ from app.core.middleware import RequestBodyLimitMiddleware, SecurityHeadersMiddl
 from app.core.rate_limit import (
     AuthRateLimiter,
     extract_client_ip,
-    rate_limit_ip,
-    rate_limit_tenant,
 )
 from app.core.security import Principal, Role, get_current_principal, require_role, require_scope
 from app.main import create_app
@@ -200,7 +195,9 @@ def test_field_level_encryption_prevents_cross_tenant_replay_and_rotates_keys() 
     tenant_b = str(uuid4())
 
     svc_v1 = CredentialEncryptionService(active_key=key_v1)
-    ciphertext, kid_v1 = svc_v1.encrypt_dict({"api_token": "super-secret-value"}, tenant_id=tenant_a)
+    ciphertext, kid_v1 = svc_v1.encrypt_dict(
+        {"api_token": "super-secret-value"}, tenant_id=tenant_a
+    )
 
     # Plaintext never appears in ciphertext envelope
     assert "super-secret-value" not in ciphertext
@@ -211,12 +208,16 @@ def test_field_level_encryption_prevents_cross_tenant_replay_and_rotates_keys() 
 
     # Rotate under new active key_v2 while keeping key_v1 in previous_keys
     svc_v2 = CredentialEncryptionService(active_key=key_v2, previous_keys=[key_v1])
-    assert svc_v2.decrypt_dict(ciphertext, tenant_id=tenant_a) == {"api_token": "super-secret-value"}
+    assert svc_v2.decrypt_dict(ciphertext, tenant_id=tenant_a) == {
+        "api_token": "super-secret-value"
+    }
 
     rotated_ct, kid_v2, did_rotate = svc_v2.rotate_ciphertext(ciphertext, tenant_id=tenant_a)
     assert did_rotate is True
     assert kid_v2 != kid_v1
-    assert svc_v2.decrypt_dict(rotated_ct, tenant_id=tenant_a) == {"api_token": "super-secret-value"}
+    assert svc_v2.decrypt_dict(rotated_ct, tenant_id=tenant_a) == {
+        "api_token": "super-secret-value"
+    }
 
     # After dropping key_v1, rotated ciphertext still decrypts with key_v2 only
     svc_v2_only = CredentialEncryptionService(active_key=key_v2)
@@ -249,7 +250,9 @@ def test_ssrf_allowlist_and_webhook_validation_blocks_all_bypass_vectors() -> No
         == "https://cloud.tenable.com/scans"
     )
     assert (
-        validate_webhook_target_url("https://hooks.customer.example/events", dns_resolver=public_dns)
+        validate_webhook_target_url(
+            "https://hooks.customer.example/events", dns_resolver=public_dns
+        )
         == "https://hooks.customer.example/events"
     )
 
@@ -303,11 +306,7 @@ def test_parsers_block_xml_bombs_deep_json_and_malicious_references() -> None:
 
     # Structural XML depth bomb (no DTD)
     deep_xml = (
-        b"<NessusClientData_v2>"
-        + (b"<a>" * 40)
-        + b"x"
-        + (b"</a>" * 40)
-        + b"</NessusClientData_v2>"
+        b"<NessusClientData_v2>" + (b"<a>" * 40) + b"x" + (b"</a>" * 40) + b"</NessusClientData_v2>"
     )
     with pytest.raises(KavachError) as depth_exc:
         NessusXmlScanParser().parse(deep_xml)
@@ -322,13 +321,17 @@ data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;</see_also>
       </ReportItem>
     </ReportHost></Report></NessusClientData_v2>"""
     parsed_nessus = NessusXmlScanParser().parse(safe_nessus)
-    assert parsed_nessus.findings[0].references == ("https://nvd.nist.gov/vuln/detail/CVE-2025-0001",)
+    assert parsed_nessus.findings[0].references == (
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-0001",
+    )
 
     # Deeply nested JSON bomb rejected across SARIF, Trivy, Nuclei
     nested: dict[str, object] = {"leaf": 1}
     for _ in range(40):
         nested = {"child": nested}
-    sarif_bomb = json.dumps({"runs": [{"tool": {"driver": {"name": "s"}}, "results": [nested]}]}).encode()
+    sarif_bomb = json.dumps(
+        {"runs": [{"tool": {"driver": {"name": "s"}}, "results": [nested]}]}
+    ).encode()
     with pytest.raises(KavachError):
         SarifScanParser().parse(sarif_bomb)
 
@@ -336,7 +339,9 @@ data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;</see_also>
     with pytest.raises(KavachError):
         TrivyJsonScanParser().parse(trivy_bomb)
 
-    nuclei_bomb = json.dumps([{"template-id": "t", "host": "https://a.test", "extra": nested}]).encode()
+    nuclei_bomb = json.dumps(
+        [{"template-id": "t", "host": "https://a.test", "extra": nested}]
+    ).encode()
     with pytest.raises(KavachError):
         NucleiJsonScanParser().parse(nuclei_bomb)
 
@@ -364,7 +369,10 @@ def test_output_encoding_neutralizes_injection_payloads() -> None:
     assert sanitize_reference_url("javascript:alert(1)") is None
     assert sanitize_reference_url("data:text/html,hi") is None
     assert sanitize_reference_url("https://example.com/advisory") == "https://example.com/advisory"
-    assert encode_html_text('<script>alert("x")</script>') == "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"
+    assert (
+        encode_html_text('<script>alert("x")</script>')
+        == "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -378,7 +386,14 @@ def test_cookie_csrf_verification_blocks_cross_site_and_mismatched_tokens() -> N
         if cookies:
             cookie_hdr = "; ".join(f"{k}={v}" for k, v in cookies.items())
             raw_headers.append((b"cookie", cookie_hdr.encode()))
-        return Request({"type": "http", "method": "POST", "path": "/api/v1/auth/refresh", "headers": raw_headers})
+        return Request(
+            {
+                "type": "http",
+                "method": "POST",
+                "path": "/api/v1/auth/refresh",
+                "headers": raw_headers,
+            }
+        )
 
     # Missing Origin, Referer, CSRF token, and X-Requested-With -> 403
     with pytest.raises(AuthorizationError):
@@ -452,7 +467,9 @@ async def test_internal_job_secret_str_verification_and_replay_rejection() -> No
     raw_body = b'{"max_connectors": 1}'
     ts = str(int(time.time()))
     nonce = "nonce_" + "a" * 24
-    sig = compute_internal_job_signature(secret=secret_val, timestamp=ts, nonce=nonce, raw_body=raw_body)
+    sig = compute_internal_job_signature(
+        secret=secret_val, timestamp=ts, nonce=nonce, raw_body=raw_body
+    )
 
     # Valid signature succeeds (previously crashed with AttributeError on SecretStr.strip())
     await svc.verify_internal_request(
@@ -544,10 +561,18 @@ async def test_rate_limit_isolates_tenants_and_ignores_spoofed_xff() -> None:
     tenant_b = uuid4()
 
     # Exhaust Tenant A's bucket (limit=2)
-    await limiter.check(key="scope:findings_read", tenant_id=tenant_a, max_requests=2, window_seconds=60)
-    await limiter.check(key="scope:findings_read", tenant_id=tenant_a, max_requests=2, window_seconds=60)
+    await limiter.check(
+        key="scope:findings_read", tenant_id=tenant_a, max_requests=2, window_seconds=60
+    )
+    await limiter.check(
+        key="scope:findings_read", tenant_id=tenant_a, max_requests=2, window_seconds=60
+    )
     with pytest.raises(RateLimitError):
-        await limiter.check(key="scope:findings_read", tenant_id=tenant_a, max_requests=2, window_seconds=60)
+        await limiter.check(
+            key="scope:findings_read", tenant_id=tenant_a, max_requests=2, window_seconds=60
+        )
 
     # Tenant B MUST NOT be starved by Tenant A
-    await limiter.check(key="scope:findings_read", tenant_id=tenant_b, max_requests=2, window_seconds=60)
+    await limiter.check(
+        key="scope:findings_read", tenant_id=tenant_b, max_requests=2, window_seconds=60
+    )

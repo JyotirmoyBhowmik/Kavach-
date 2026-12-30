@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any, Literal
 
@@ -38,9 +38,7 @@ DISTRO_AUTHORITATIVE_SOURCES: frozenset[str] = frozenset(
 LANGUAGE_ECOSYSTEMS: frozenset[str] = frozenset(
     {"pypi", "npm", "go", "cargo", "crates.io", "maven", "nuget", "gem", "rubygems"}
 )
-OS_PACKAGE_ECOSYSTEMS: frozenset[str] = frozenset(
-    {"deb", "rpm", "apk", "windows_update"}
-)
+OS_PACKAGE_ECOSYSTEMS: frozenset[str] = frozenset({"deb", "rpm", "apk", "windows_update"})
 SEVERITY_RANK: dict[str, int] = {
     "critical": 4,
     "high": 3,
@@ -361,9 +359,7 @@ def _is_range_distro_authoritative(rng: AffectedRangeInput) -> bool:
     src = (rng.advisory_source or "").strip().lower()
     if src in DISTRO_AUTHORITATIVE_SOURCES:
         return True
-    if src == "osv" and rng.distro:
-        return True
-    return False
+    return bool(src == "osv" and rng.distro)
 
 
 def _canonical_vuln_key(rng: AffectedRangeInput) -> tuple[str, str | None]:
@@ -378,7 +374,9 @@ def _canonical_vuln_key(rng: AffectedRangeInput) -> tuple[str, str | None]:
         # Check if advisory aliases or summary contains a matching primary CVE; keep CVE sorted first
         # Note: if a multi-CVE RHSA has multiple CVEs, each advisory row preserves its advisory_id,
         # while the coverage index registers ALL rng.cve_ids to suppress upstream duplicates.
-        return rng.cve_ids[0].strip().upper() if adv_up.startswith(("RHSA", "USN", "DSA")) else adv_up, rng.cve_ids[0].strip().upper()
+        return (
+            rng.cve_ids[0].strip().upper() if adv_up.startswith(("RHSA", "USN", "DSA")) else adv_up
+        ), rng.cve_ids[0].strip().upper()
     for al in rng.aliases:
         al_u = al.strip().upper()
         if al_u.startswith("CVE-"):
@@ -407,7 +405,20 @@ def is_kernel_package(pkg: InstalledPackageInput) -> bool:
         return True
     if src in ("linux", "kernel") or src.startswith("linux-signed") or src.startswith("linux-hwe"):
         # Exclude tools/headers if source is linux
-        if any(tok in name for tok in ("image", "kernel", "generic", "virtual", "lts", "virt", "aws", "azure", "gcp")):
+        if any(
+            tok in name
+            for tok in (
+                "image",
+                "kernel",
+                "generic",
+                "virtual",
+                "lts",
+                "virt",
+                "aws",
+                "azure",
+                "gcp",
+            )
+        ):
             return True
     return False
 
@@ -447,9 +458,13 @@ def _evaluate_running_kernel(
     # Alpine: linux-lts 6.6.32-r0 vs kernel_release 6.6.32-0-lts
     upstream_prefix = ver_clean.split("-", 1)[0].split("+", 1)[0]
     kr_upstream = kr_clean.split("-", 1)[0].split("+", 1)[0]
-    if upstream_prefix and kr_upstream:
-        if upstream_prefix == kr_upstream and ("-r" in ver_clean or "-lts" in kr_clean or "-virt" in kr_clean or "-edge" in kr_clean):
-            return True
+    if (
+        upstream_prefix
+        and kr_upstream
+        and upstream_prefix == kr_upstream
+        and ("-r" in ver_clean or "-lts" in kr_clean or "-virt" in kr_clean or "-edge" in kr_clean)
+    ):
+        return True
 
     # Meta-packages like linux-image-generic / linux-image-amd64 represent the active kernel track
     if pkg_name in (
@@ -493,13 +508,9 @@ def _distro_matches(active_distro: str | None, rng_distro: str | None) -> bool:
             return True
         if rd == "windows:10" and ad.startswith("windows:10"):
             return True
-        if ad.startswith(rd) or rd.startswith(ad):
-            return True
-        return False
+        return bool(ad.startswith(rd) or rd.startswith(ad))
     # Debian/Ubuntu/RHEL coarse distro without version matches specific distro version
-    if ":" not in rd and ad.startswith(f"{rd}:"):
-        return True
-    return False
+    return bool(":" not in rd and ad.startswith(f"{rd}:"))
 
 
 def _arch_matches(pkg_arch: str | None, rng_arch: str | None) -> bool:
@@ -513,14 +524,18 @@ def _arch_matches(pkg_arch: str | None, rng_arch: str | None) -> bool:
     return pa == ra or aliases.get(pa) == ra
 
 
-def _ecosystem_matches_package(pkg_eco_raw: str, rng: AffectedRangeInput, active_distro: str | None) -> bool:
+def _ecosystem_matches_package(
+    pkg_eco_raw: str, rng: AffectedRangeInput, active_distro: str | None
+) -> bool:
     pkg_base = _base_ecosystem(pkg_eco_raw)
     rng_base = _base_ecosystem(rng.ecosystem)
     if pkg_base != rng_base:
         # Allow generic/c/c++ NVD/OSV fallback ranges on OS packages if advisory has no distro
-        if rng_base in ("generic", "c/c++", "osv", "nvd") and not rng.distro and pkg_base in ("deb", "rpm", "apk"):
-            return True
-        return False
+        return bool(
+            rng_base in ("generic", "c/c++", "osv", "nvd")
+            and not rng.distro
+            and pkg_base in ("deb", "rpm", "apk")
+        )
     # If package itself had an explicit distro qualifier (e.g. deb:debian:12), respect it
     if ":" in pkg_eco_raw and pkg_eco_raw.lower().count(":") >= 2:
         pkg_distro = pkg_eco_raw.lower().split(":", 1)[1]
@@ -565,9 +580,17 @@ def _windows_target_matches_endpoint(
         targets_low = " ".join(rng.target_products).lower()
         if "server" in os_low and "server" not in targets_low and "windows 1" in targets_low:
             return False
-        if "windows 11" in os_low and "windows 11" not in targets_low and ("windows 10" in targets_low or "server" in targets_low):
+        if (
+            "windows 11" in os_low
+            and "windows 11" not in targets_low
+            and ("windows 10" in targets_low or "server" in targets_low)
+        ):
             return False
-        if "windows 10" in os_low and "windows 10" not in targets_low and ("windows 11" in targets_low or "server" in targets_low):
+        if (
+            "windows 10" in os_low
+            and "windows 10" not in targets_low
+            and ("windows 11" in targets_low or "server" in targets_low)
+        ):
             return False
     return True
 
@@ -616,19 +639,21 @@ def _find_matching_vex(
         if not sup.active:
             continue
         if sup.expires_at is not None:
-            exp = sup.expires_at if sup.expires_at.tzinfo is not None else sup.expires_at.replace(tzinfo=UTC)
+            exp = (
+                sup.expires_at
+                if sup.expires_at.tzinfo is not None
+                else sup.expires_at.replace(tzinfo=UTC)
+            )
             if exp <= now:
                 continue
         if sup.asset_id and sup.asset_id != asset_id:
             continue
         if sup.cve_or_advisory_id.strip().upper() not in keys_upper:
             continue
-        if sup.package_name:
-            if sup.package_name.strip().lower() not in package_names:
-                continue
-        if sup.ecosystem:
-            if _base_ecosystem(sup.ecosystem) not in ecosystems:
-                continue
+        if sup.package_name and sup.package_name.strip().lower() not in package_names:
+            continue
+        if sup.ecosystem and _base_ecosystem(sup.ecosystem) not in ecosystems:
+            continue
         # Prefer asset-specific + package-specific over global
         if best is None:
             best = sup
@@ -668,12 +693,17 @@ def _format_decision(
         key=lambda h: SEVERITY_RANK.get((h.rng.severity or "info").lower(), 0),
     ).rng.severity
     # Authoritative CVSS: highest-authority source (NVD > CNA > vendor > OSV), never naive max().
-    scored_hits = [h for h in hits if h.rng.cvss_score is not None and h.rng.cvss_status != "rejected"]
+    scored_hits = [
+        h for h in hits if h.rng.cvss_score is not None and h.rng.cvss_status != "rejected"
+    ]
     rejected_hit = next((h for h in hits if h.rng.cvss_status == "rejected"), None)
     if scored_hits:
         cvss_hit = max(
             scored_hits,
-            key=lambda h: (cvss_source_rank(h.rng.cvss_source), 1 if h.rng.cvss_version == "3.1" else 0),
+            key=lambda h: (
+                cvss_source_rank(h.rng.cvss_source),
+                1 if h.rng.cvss_version == "3.1" else 0,
+            ),
         )
         best_cvss = cvss_hit.rng.cvss_score
         best_cvss_vector = cvss_hit.rng.cvss_vector
@@ -716,8 +746,12 @@ def _format_decision(
         default=rng.epss_percentile,
     )
     is_kev = any(h.rng.is_kev for h in hits) or rng.is_kev
-    kev_due = next((h.rng.kev_due_date for h in hits if h.rng.kev_due_date is not None), rng.kev_due_date)
-    kev_added = next((h.rng.kev_date_added for h in hits if h.rng.kev_date_added is not None), rng.kev_date_added)
+    kev_due = next(
+        (h.rng.kev_due_date for h in hits if h.rng.kev_due_date is not None), rng.kev_due_date
+    )
+    kev_added = next(
+        (h.rng.kev_date_added for h in hits if h.rng.kev_date_added is not None), rng.kev_date_added
+    )
 
     refs: list[str] = []
     seen_refs: set[str] = set()
@@ -760,9 +794,7 @@ def _format_decision(
 
     base_expl = primary.explanation_detail
     if is_wont_fix:
-        base_expl = (
-            f"{base_expl} Upstream/distro status is wont_fix with no vendor patch planned."
-        )
+        base_expl = f"{base_expl} Upstream/distro status is wont_fix with no vendor patch planned."
     if primary.is_running_kernel is False:
         base_expl = (
             f"{base_expl} Note: Installed kernel package is not the running kernel "
@@ -814,11 +846,7 @@ def _format_decision(
             "impact_statement": vex.impact_statement,
         }
 
-    pkg_label = (
-        primary.pkg.name
-        if primary.pkg
-        else (endpoint.os_name or "Windows OS")
-    )
+    pkg_label = primary.pkg.name if primary.pkg else (endpoint.os_name or "Windows OS")
     if primary.pkg and primary.pkg.source and primary.matched_on == "source_package":
         location = f"{primary.pkg.ecosystem}:{pkg_label} (src:{primary.pkg.source})"
     elif primary.pkg:
@@ -970,8 +998,12 @@ def match_endpoint_inventory(
             return
 
         # Windows OS MSRC_KB / KB logic
-        if is_windows and (rng.ecosystem == "windows_update" or rng.range_type.upper() == "MSRC_KB"):
-            if not _windows_target_matches_endpoint(rng, endpoint_win_build, active_distro, endpoint):
+        if is_windows and (
+            rng.ecosystem == "windows_update" or rng.range_type.upper() == "MSRC_KB"
+        ):
+            if not _windows_target_matches_endpoint(
+                rng, endpoint_win_build, active_distro, endpoint
+            ):
                 return
             all_win_keys = _all_cve_keys(rng)
             if is_distro_auth:
@@ -1003,13 +1035,19 @@ def match_endpoint_inventory(
                 else:
                     # OS build/UBR is already at or above FixedBuild -> patched!
                     return
-            elif not rng.fixed_version and rng.status in ("affected", "wont_fix") and (rng_kbs or rng.target_products):
+            elif (
+                not rng.fixed_version
+                and rng.status in ("affected", "wont_fix")
+                and (rng_kbs or rng.target_products)
+            ):
                 build_vuln = True
 
             if not (matched_missing_kbs or build_vuln):
                 return
 
-            matched_on = "wua_missing" if matched_missing_kbs and not build_checked else "windows_build"
+            matched_on = (
+                "wua_missing" if matched_missing_kbs and not build_checked else "windows_build"
+            )
             win_conf: ConfidenceLevel = "high" if is_distro_auth else "low"
             if matched_missing_kbs and build_checked:
                 expl = (
@@ -1177,10 +1215,7 @@ def match_endpoint_inventory(
             )
             if name
         }
-        ecosystems = {
-            _base_ecosystem(h.pkg.ecosystem if h.pkg else h.rng.ecosystem)
-            for h in hits
-        }
+        ecosystems = {_base_ecosystem(h.pkg.ecosystem if h.pkg else h.rng.ecosystem) for h in hits}
         adv_keys = tuple(sorted(advisory_keys_by_canonical.get(canon_key, {canon_key})))
         vex = _find_matching_vex(
             sup_tuple,

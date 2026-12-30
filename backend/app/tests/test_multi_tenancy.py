@@ -122,7 +122,9 @@ async def test_tenant_a_cannot_read_write_or_enumerate_tenant_b_via_every_endpoi
         "/api/v1/scans/upload",
         headers=headers_b,
         data={"scanner": "sarif", "owner_group_id": str(group_b.id)},
-        files={"file": ("beta.sarif", _load_scan_fixture("sample_sarif.sarif"), "application/json")},
+        files={
+            "file": ("beta.sarif", _load_scan_fixture("sample_sarif.sarif"), "application/json")
+        },
     )
     assert scan_b_resp.status_code == 202
     scan_b_id = scan_b_resp.json()["id"]
@@ -176,8 +178,18 @@ async def test_tenant_a_cannot_read_write_or_enumerate_tenant_b_via_every_endpoi
     # Guessed Tenant B UUIDs MUST return identical 404 NOT_FOUND to random nonexistent UUIDs
     ghost_id = uuid4()
     cross_tenant_probes: list[tuple[str, str, str, dict[str, Any] | None]] = [
-        ("PATCH", f"/api/v1/users/{victim_b.id}/role", f"/api/v1/users/{ghost_id}/role", {"role": "analyst"}),
-        ("PATCH", f"/api/v1/users/{victim_b.id}/status", f"/api/v1/users/{ghost_id}/status", {"is_active": False}),
+        (
+            "PATCH",
+            f"/api/v1/users/{victim_b.id}/role",
+            f"/api/v1/users/{ghost_id}/role",
+            {"role": "analyst"},
+        ),
+        (
+            "PATCH",
+            f"/api/v1/users/{victim_b.id}/status",
+            f"/api/v1/users/{ghost_id}/status",
+            {"is_active": False},
+        ),
         ("GET", f"/api/v1/domains/{domain_b.id}", f"/api/v1/domains/{ghost_id}", None),
         (
             "POST",
@@ -218,11 +230,17 @@ async def test_tenant_a_cannot_read_write_or_enumerate_tenant_b_via_every_endpoi
         ("GET", f"/api/v1/scans/{scan_b_id}/findings", f"/api/v1/scans/{ghost_id}/findings", None),
     ]
     for method, foreign_path, ghost_path, body in cross_tenant_probes:
-        foreign_resp = await client.request(method, foreign_path, headers=headers_admin_a, json=body)
-        assert foreign_resp.status_code == 404, f"Expected 404 on {method} {foreign_path}, got {foreign_resp.status_code}"
+        foreign_resp = await client.request(
+            method, foreign_path, headers=headers_admin_a, json=body
+        )
+        assert (
+            foreign_resp.status_code == 404
+        ), f"Expected 404 on {method} {foreign_path}, got {foreign_resp.status_code}"
         assert foreign_resp.json()["code"] == "NOT_FOUND"
         if foreign_path != ghost_path:
-            ghost_resp = await client.request(method, ghost_path, headers=headers_admin_a, json=body)
+            ghost_resp = await client.request(
+                method, ghost_path, headers=headers_admin_a, json=body
+            )
             assert ghost_resp.status_code == foreign_resp.status_code
             assert ghost_resp.json()["code"] == foreign_resp.json()["code"]
 
@@ -686,7 +704,9 @@ async def test_tenant_scoped_rate_limiting_isolates_noisy_neighbor(
     rate_limiter: AuthRateLimiter,
 ) -> None:
     admin_a = seed_user(store, tenant_id=org_id, role=Role.TENANT_ADMIN, email="rl-a@alpha.sec")
-    admin_b = seed_user(store, tenant_id=other_org_id, role=Role.TENANT_ADMIN, email="rl-b@beta.sec")
+    admin_b = seed_user(
+        store, tenant_id=other_org_id, role=Role.TENANT_ADMIN, email="rl-b@beta.sec"
+    )
     headers_a = auth_headers_for(admin_a, test_settings, store=store)
     headers_b = auth_headers_for(admin_b, test_settings, store=store)
 

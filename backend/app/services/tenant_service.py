@@ -91,19 +91,14 @@ def _domain_to_response(domain: Domain) -> DomainResponse:
             MembershipRoleEntry(user_id=m.user_id, role=Role(m.role))
             for m in (domain.memberships or [])
         ],
-        group_ids=[
-            g.id
-            for g in (domain.groups or [])
-            if getattr(g, "deleted_at", None) is None
-        ],
+        group_ids=[g.id for g in (domain.groups or []) if getattr(g, "deleted_at", None) is None],
         created_at=domain.created_at,
     )
 
 
 def _group_to_response(group: Group) -> GroupResponse:
     members = [
-        MembershipRoleEntry(user_id=m.user_id, role=Role(m.role))
-        for m in (group.memberships or [])
+        MembershipRoleEntry(user_id=m.user_id, role=Role(m.role)) for m in (group.memberships or [])
     ]
     return GroupResponse(
         id=group.id,
@@ -221,9 +216,7 @@ class TenantService:
         )
 
         raw_token = generate_opaque_token(36)
-        expires_at = datetime.now(UTC) + timedelta(
-            hours=self._settings.tenant_invite_expire_hours
-        )
+        expires_at = datetime.now(UTC) + timedelta(hours=self._settings.tenant_invite_expire_hours)
         invite = await self._tenant_repo.create_invite(
             tenant_id=tenant.id,
             email=str(payload.admin_email),
@@ -284,12 +277,8 @@ class TenantService:
             raise ConflictError("A user with this email already exists in this tenant.")
 
         raw_token = generate_opaque_token(36)
-        expires_at = datetime.now(UTC) + timedelta(
-            hours=self._settings.tenant_invite_expire_hours
-        )
-        inviter_id = (
-            principal.audit_actor_user_id if tenant_id == principal.tenant_id else None
-        )
+        expires_at = datetime.now(UTC) + timedelta(hours=self._settings.tenant_invite_expire_hours)
+        inviter_id = principal.audit_actor_user_id if tenant_id == principal.tenant_id else None
         invite = await self._tenant_repo.create_invite(
             tenant_id=tenant_id,
             email=str(payload.email),
@@ -647,10 +636,13 @@ class TenantService:
             user_id=user.id,
             role=payload.role.value,
         )
-        refreshed = await self._tenant_repo.get_domain_by_id(
-            tenant_id=principal.tenant_id,
-            domain_id=domain.id,
-        ) or domain
+        refreshed = (
+            await self._tenant_repo.get_domain_by_id(
+                tenant_id=principal.tenant_id,
+                domain_id=domain.id,
+            )
+            or domain
+        )
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
             actor_user_id=principal.audit_actor_user_id,
@@ -852,10 +844,13 @@ class TenantService:
             user_id=user.id,
             role=payload.role.value,
         )
-        refreshed = await self._tenant_repo.get_group_by_id(
-            tenant_id=principal.tenant_id,
-            group_id=group.id,
-        ) or group
+        refreshed = (
+            await self._tenant_repo.get_group_by_id(
+                tenant_id=principal.tenant_id,
+                group_id=group.id,
+            )
+            or group
+        )
         await self._audit_repo.create_event(
             tenant_id=principal.tenant_id,
             actor_user_id=principal.audit_actor_user_id,

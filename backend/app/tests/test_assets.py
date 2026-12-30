@@ -204,7 +204,7 @@ async def test_bulk_csv_import_row_validation_and_error_report(
             "bad-crit-app,application,app.acme.sec,10.0.0.5,staging,9,false,platform,",
             f"other-team-asset,container,pay.internal,10.0.0.8,prod,4,false,{team_pay.slug},",
             "ingress-proxy,host,dup.acme.sec,10.0.0.9,prod,3,false,platform,",
-            "auth-container,container,auth.internal,10.0.0.12,dev,2,false,platform,{\"service\":\"iam\"}",
+            'auth-container,container,auth.internal,10.0.0.12,dev,2,false,platform,{"service":"iam"}',
         ]
     ).encode("utf-8")
 
@@ -305,7 +305,9 @@ async def test_assets_rbac_matrix_all_roles(
     del_resp = await client.delete(f"/api/v1/assets/{existing.id}", headers=headers)
     assert del_resp.status_code == delete_status
 
-    csv_bytes = f"name,type,environment,owner_team_slug\ncsv-{role.value},host,dev,platform\n".encode()
+    csv_bytes = (
+        f"name,type,environment,owner_team_slug\ncsv-{role.value},host,dev,platform\n".encode()
+    )
     imp_resp = await client.post(
         "/api/v1/assets/import",
         headers=headers,

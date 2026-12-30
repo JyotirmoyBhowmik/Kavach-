@@ -56,11 +56,15 @@ async def test_postgresql_migrations_rls_and_roundtrip() -> None:
 
     try:
         async with engine.begin() as conn:
-            version_row = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one()
+            version_row = (
+                await conn.execute(text("SELECT version_num FROM alembic_version"))
+            ).scalar_one()
             assert isinstance(version_row, str)
             assert version_row == expected_head
 
-        session_factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+        session_factory = async_sessionmaker(
+            bind=engine, class_=AsyncSession, expire_on_commit=False
+        )
         async with session_factory() as session:
             await set_rls_context(session, tenant_id=tenant_id, bypass_rls=True)
             gucs = (

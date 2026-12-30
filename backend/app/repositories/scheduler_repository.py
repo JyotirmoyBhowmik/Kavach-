@@ -29,7 +29,7 @@ def connector_advisory_lock_key(connector_id: UUID) -> int:
     in ``[-2^63, 2^63 - 1]``. Hashing the namespaced UUID produces a collision-resistant
     key without requiring Redis or a separate lock table.
     """
-    digest = hashlib.sha256(f"kavach:connector-sync:{connector_id}".encode("utf-8")).digest()
+    digest = hashlib.sha256(f"kavach:connector-sync:{connector_id}".encode()).digest()
     return int.from_bytes(digest[:8], byteorder="big", signed=True)
 
 
@@ -147,7 +147,9 @@ class SchedulerRepository:
 
         # Order partials oldest-first so unfinished work completes promptly
         prioritized_partials.sort(
-            key=lambda pair: pair[1].started_at if pair[1] is not None else datetime.max.replace(tzinfo=UTC)
+            key=lambda pair: (
+                pair[1].started_at if pair[1] is not None else datetime.max.replace(tzinfo=UTC)
+            )
         )
         combined = prioritized_partials + scheduled_candidates
         return combined[:limit]

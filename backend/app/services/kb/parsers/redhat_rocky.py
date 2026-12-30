@@ -94,15 +94,13 @@ def _index_csaf_product_tree(
         next_ctx = dict(ctx)
         if cat == "architecture" and name:
             next_ctx["arch"] = name.lower()
-        elif cat == "product_version" and name:
-            m = (
-                _ROCKY_PRODUCT_MAJOR_RE.search(name)
-                if vendor_source == "rocky"
-                else _RHEL_PRODUCT_MAJOR_RE.search(name)
-            )
-            if m:
-                next_ctx["major"] = m.group(1)
-        elif cat == "product_family" and name and "major" not in next_ctx:
+        elif (
+            cat == "product_version"
+            and name
+            or cat == "product_family"
+            and name
+            and "major" not in next_ctx
+        ):
             m = (
                 _ROCKY_PRODUCT_MAJOR_RE.search(name)
                 if vendor_source == "rocky"
@@ -225,7 +223,9 @@ def parse_csaf_v2_payload(
     pub_at = parse_iso_datetime(tracking.get("initial_release_date"))
     mod_at = parse_iso_datetime(tracking.get("current_release_date")) or pub_at
 
-    product_tree = payload.get("product_tree") if isinstance(payload.get("product_tree"), dict) else {}
+    product_tree = (
+        payload.get("product_tree") if isinstance(payload.get("product_tree"), dict) else {}
+    )
     product_index = _index_csaf_product_tree(product_tree, vendor_source=vendor_source)
 
     distro_prefix = "rocky" if vendor_source == "rocky" else "rhel"

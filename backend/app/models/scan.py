@@ -20,7 +20,8 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -153,7 +154,9 @@ class Vulnerability(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     cvss_vector: Mapped[str | None] = mapped_column(String(128), nullable=True)
     cvss_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
     cvss_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    cvss_retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cvss_retrieved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     cvss_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
     cvss_mismatch: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     cvss_calculated_score: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -169,7 +172,9 @@ class Vulnerability(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     kev_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     kev_date_added: Mapped[date | None] = mapped_column(Date, nullable=True)
     kev_ransomware_use: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    nvd_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    nvd_published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     nvd_last_modified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -364,7 +369,9 @@ class Finding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     asset_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
     vulnerability_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
     scanner: Mapped[str] = mapped_column(String(64), nullable=False)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, default=FindingStatus.OPEN.value)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=FindingStatus.OPEN.value
+    )
     severity: Mapped[str] = mapped_column(String(16), nullable=False, default=Severity.INFO.value)
     port: Mapped[int | None] = mapped_column(Integer, nullable=True)
     protocol: Mapped[str | None] = mapped_column(String(16), nullable=True)
@@ -497,4 +504,3 @@ class TenantRiskScoringConfig(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), nullable=True
     )
-

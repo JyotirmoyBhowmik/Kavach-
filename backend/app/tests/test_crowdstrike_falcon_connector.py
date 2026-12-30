@@ -147,9 +147,7 @@ SAMPLE_VULN_CLOSED: dict[str, Any] = {
         "exprt_rating": "HIGH",
         "description": "Type confusion in WebAssembly.",
     },
-    "remediation": {
-        "entities": [{"action": "Upgrade Chrome to 123.0.6312.86"}]
-    },
+    "remediation": {"entities": [{"action": "Upgrade Chrome to 123.0.6312.86"}]},
     "host_info": {
         "hostname": "wkstn-stg-04",
         "local_ip": "10.42.8.15",
@@ -181,9 +179,7 @@ SAMPLE_VULN_EXPIRED: dict[str, Any] = {
         "exprt_rating": "CRITICAL",
         "description": "Heap buffer overflow in libwebp.",
     },
-    "remediation": {
-        "entities": [{"action": "Upgrade libwebp to 1.3.2 or later"}]
-    },
+    "remediation": {"entities": [{"action": "Upgrade libwebp to 1.3.2 or later"}]},
     "host_info": {
         "hostname": "wkstn-stg-04",
         "local_ip": "10.42.8.15",
@@ -250,7 +246,9 @@ def test_normalize_spotlight_all_statuses_and_expired_is_stale_not_fixed() -> No
     assert expired_f.state != FindingSourceState.FIXED
     assert "spotlight_status:expired" in expired_f.extra_references
     assert "stale_reason:falcon_host_expired_stopped_reporting" in expired_f.extra_references
-    assert expired_f.evidence is not None and "host_stopped_reporting_not_fixed" in expired_f.evidence
+    assert (
+        expired_f.evidence is not None and "host_stopped_reporting_not_fixed" in expired_f.evidence
+    )
     assert "exprt_rating:CRITICAL" in expired_f.extra_references
 
 
@@ -259,8 +257,7 @@ def test_falcon_cloud_allowlist_and_setup_guide() -> None:
     assert resolve_falcon_base_url({"cloud": "us-2"}) == "https://api.us-2.crowdstrike.com"
     assert resolve_falcon_base_url({"cloud": "eu-1"}) == "https://api.eu-1.crowdstrike.com"
     assert (
-        resolve_falcon_base_url({"cloud": "us-gov-1"})
-        == "https://api.laggar.gcw.crowdstrike.com"
+        resolve_falcon_base_url({"cloud": "us-gov-1"}) == "https://api.laggar.gcw.crowdstrike.com"
     )
     assert (
         resolve_falcon_base_url({"base_url": "https://api.eu-1.crowdstrike.com/"})
@@ -300,7 +297,9 @@ async def test_falcon_token_provider_caches_and_refreshes_near_expiry() -> None:
         assert form["client_id"] == ["cs-client-1"]
         assert form["client_secret"] == ["cs-secret-1"]
         issued += 1
-        return httpx.Response(201, json={"access_token": f"falcon-tok-{issued}", "expires_in": 1799})
+        return httpx.Response(
+            201, json={"access_token": f"falcon-tok-{issued}", "expires_in": 1799}
+        )
 
     http_client = SafeVendorHttpClient(
         allowed_hosts=("api.crowdstrike.com",),
@@ -581,9 +580,7 @@ async def test_crowdstrike_falcon_api_e2e_resumable_sync_and_tenant_isolation(
         ident for ident in store.asset_identifiers.values() if ident.tenant_id == tenant_a.id
     ]
     aids = {
-        ident.value
-        for ident in tenant_a_ids
-        if ident.kind == AssetIdentifierKind.CROWDSTRIKE_AID
+        ident.value for ident in tenant_a_ids if ident.kind == AssetIdentifierKind.CROWDSTRIKE_AID
     }
     assert aids == {SAMPLE_AID_PROD, SAMPLE_AID_STAGING}
 
@@ -606,8 +603,12 @@ async def test_crowdstrike_falcon_api_e2e_resumable_sync_and_tenant_isolation(
     assert any("updated_timestamp:>='2026-12-13T06:15:00Z'" in f for f in observed_filters)
 
     # 6. Cross-tenant isolation: Tenant B receives 404 on GET/test/runs
-    assert (await client.get(f"/api/v1/connectors/{connector_id}", headers=headers_b)).status_code == 404
-    assert (await client.post(f"/api/v1/connectors/{connector_id}/test", headers=headers_b)).status_code == 404
+    assert (
+        await client.get(f"/api/v1/connectors/{connector_id}", headers=headers_b)
+    ).status_code == 404
+    assert (
+        await client.post(f"/api/v1/connectors/{connector_id}/test", headers=headers_b)
+    ).status_code == 404
     assert (
         await client.post(f"/api/v1/connectors/{connector_id}/runs", headers=headers_b, json={})
     ).status_code == 404

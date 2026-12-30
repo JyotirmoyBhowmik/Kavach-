@@ -1,17 +1,15 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import secrets
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
 
 from app.core.config import Settings
-from app.core.security import Principal, Role
+from app.core.security import Role
 from app.models.remediation import ExceptionStatus, NotificationEventType
 from app.models.scan import FindingStatus
 from app.services.finding_workflow import (
@@ -115,14 +113,16 @@ def _seed_finding_fixture(
         first_seen_at=first_seen,
         last_seen_at=now,
         risk_score=risk_score,
-        sla_due=sla_due
-        if sla_due is not None
-        else compute_severity_sla_due(
-            severity=severity,
-            first_seen_at=first_seen,
-            status=status,
-            is_kev=is_kev,
-            kev_due_date=kev_due_date,
+        sla_due=(
+            sla_due
+            if sla_due is not None
+            else compute_severity_sla_due(
+                severity=severity,
+                first_seen_at=first_seen,
+                status=status,
+                is_kev=is_kev,
+                kev_due_date=kev_due_date,
+            )
         ),
     )
     store.findings[finding.id] = finding
@@ -174,20 +174,22 @@ def test_workflow_state_machine_exhaustively_validates_every_transition_and_role
 
             # Remediator restrictions
             ok_rem, _ = can_role_perform_transition(Role.REMEDIATOR, src, dst)
-            if dst not in expected_targets:
-                assert ok_rem is False
-            elif dst in (
-                FindingStatus.VERIFIED.value,
-                FindingStatus.RISK_ACCEPTED.value,
-                FindingStatus.ACCEPTED_RISK.value,
-                FindingStatus.FALSE_POSITIVE.value,
-            ):
-                assert ok_rem is False
-            elif src in (
-                FindingStatus.VERIFIED.value,
-                FindingStatus.RISK_ACCEPTED.value,
-                FindingStatus.ACCEPTED_RISK.value,
-                FindingStatus.FALSE_POSITIVE.value,
+            if (
+                dst not in expected_targets
+                or dst
+                in (
+                    FindingStatus.VERIFIED.value,
+                    FindingStatus.RISK_ACCEPTED.value,
+                    FindingStatus.ACCEPTED_RISK.value,
+                    FindingStatus.FALSE_POSITIVE.value,
+                )
+                or src
+                in (
+                    FindingStatus.VERIFIED.value,
+                    FindingStatus.RISK_ACCEPTED.value,
+                    FindingStatus.ACCEPTED_RISK.value,
+                    FindingStatus.FALSE_POSITIVE.value,
+                )
             ):
                 assert ok_rem is False
 
@@ -306,27 +308,47 @@ async def test_transition_api_lifecycle_invalid_edges_role_rbac_and_tenant_isola
     grp_beta = seed_group(store, tenant_id=other_org_id, name="BetaSec", slug="beta-sec")
 
     admin = seed_user(
-        store, tenant_id=org_id, role=Role.TENANT_ADMIN, email="admin@alpha.test", group_ids=(grp_a.id,)
+        store,
+        tenant_id=org_id,
+        role=Role.TENANT_ADMIN,
+        email="admin@alpha.test",
+        group_ids=(grp_a.id,),
     )
     analyst = seed_user(
-        store, tenant_id=org_id, role=Role.ANALYST, email="analyst@alpha.test", group_ids=(grp_a.id,)
+        store,
+        tenant_id=org_id,
+        role=Role.ANALYST,
+        email="analyst@alpha.test",
+        group_ids=(grp_a.id,),
     )
     remediator = seed_user(
         store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem@alpha.test", group_ids=(grp_a.id,)
     )
     auditor = seed_user(
-        store, tenant_id=org_id, role=Role.AUDITOR, email="auditor@alpha.test", group_ids=(grp_a.id,)
+        store,
+        tenant_id=org_id,
+        role=Role.AUDITOR,
+        email="auditor@alpha.test",
+        group_ids=(grp_a.id,),
     )
     exec_user = seed_user(
         store, tenant_id=org_id, role=Role.EXECUTIVE, email="exec@alpha.test", group_ids=(grp_a.id,)
     )
     beta_admin = seed_user(
-        store, tenant_id=other_org_id, role=Role.TENANT_ADMIN, email="admin@beta.test", group_ids=(grp_beta.id,)
+        store,
+        tenant_id=other_org_id,
+        role=Role.TENANT_ADMIN,
+        email="admin@beta.test",
+        group_ids=(grp_beta.id,),
     )
 
     asset_a = seed_asset(store, tenant_id=org_id, owner_group_id=grp_a.id, name="api-edge-01")
-    asset_other_grp = seed_asset(store, tenant_id=org_id, owner_group_id=grp_other.id, name="erp-db-01")
-    asset_beta = seed_asset(store, tenant_id=other_org_id, owner_group_id=grp_beta.id, name="beta-api-01")
+    asset_other_grp = seed_asset(
+        store, tenant_id=org_id, owner_group_id=grp_other.id, name="erp-db-01"
+    )
+    asset_beta = seed_asset(
+        store, tenant_id=other_org_id, owner_group_id=grp_beta.id, name="beta-api-01"
+    )
 
     _, finding_a = _seed_finding_fixture(
         store,
@@ -471,11 +493,29 @@ async def test_assignment_comments_attachments_limits_and_safe_download_headers(
 ) -> None:
     grp = seed_group(store, tenant_id=org_id, name="AppSec", slug="appsec")
     grp_beta = seed_group(store, tenant_id=other_org_id, name="Beta", slug="beta")
-    admin = seed_user(store, tenant_id=org_id, role=Role.TENANT_ADMIN, email="admin@alpha.test", group_ids=(grp.id,))
-    rem1 = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem1@alpha.test", group_ids=(grp.id,))
-    rem2 = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem2@alpha.test", group_ids=(grp.id,))
-    auditor = seed_user(store, tenant_id=org_id, role=Role.AUDITOR, email="auditor@alpha.test", group_ids=(grp.id,))
-    beta_user = seed_user(store, tenant_id=other_org_id, role=Role.REMEDIATOR, email="rem@beta.test", group_ids=(grp_beta.id,))
+    admin = seed_user(
+        store,
+        tenant_id=org_id,
+        role=Role.TENANT_ADMIN,
+        email="admin@alpha.test",
+        group_ids=(grp.id,),
+    )
+    rem1 = seed_user(
+        store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem1@alpha.test", group_ids=(grp.id,)
+    )
+    rem2 = seed_user(
+        store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem2@alpha.test", group_ids=(grp.id,)
+    )
+    auditor = seed_user(
+        store, tenant_id=org_id, role=Role.AUDITOR, email="auditor@alpha.test", group_ids=(grp.id,)
+    )
+    beta_user = seed_user(
+        store,
+        tenant_id=other_org_id,
+        role=Role.REMEDIATOR,
+        email="rem@beta.test",
+        group_ids=(grp_beta.id,),
+    )
 
     asset = seed_asset(store, tenant_id=org_id, owner_group_id=grp.id, name="checkout-svc")
     _, finding = _seed_finding_fixture(store, tenant_id=org_id, asset=asset)
@@ -515,7 +555,11 @@ async def test_assignment_comments_attachments_limits_and_safe_download_headers(
     # Assign to rem2 + grp -> transitions open -> assigned and notifies via in-app, email, Slack
     r_assign = await client.post(
         f"/api/v1/findings/{finding.id}/assign",
-        json={"assigned_to_user_id": str(rem2.id), "assigned_to_group_id": str(grp.id), "note": "Take ownership"},
+        json={
+            "assigned_to_user_id": str(rem2.id),
+            "assigned_to_group_id": str(grp.id),
+            "note": "Take ownership",
+        },
         headers=auth_headers_for(admin, test_settings, store=store),
     )
     assert r_assign.status_code == 200
@@ -529,7 +573,10 @@ async def test_assignment_comments_attachments_limits_and_safe_download_headers(
     )
     assert any(e["to_email"] == rem2.email for e in store.sent_emails)
     assert len(store.sent_slack_webhooks) == 1
-    assert store.sent_slack_webhooks[0]["url"] == "https://hooks.slack.com/services/T0001/B0002/secretToken99"
+    assert (
+        store.sent_slack_webhooks[0]["url"]
+        == "https://hooks.slack.com/services/T0001/B0002/secretToken99"
+    )
 
     # Comments: auditor forbidden, remediator allowed
     r_aud_cmt = await client.post(
@@ -621,14 +668,28 @@ async def test_exception_four_eyes_approval_rejection_and_expiry_auto_reopen(
     test_settings: Settings,
 ) -> None:
     grp = seed_group(store, tenant_id=org_id, name="CloudSec", slug="cloudsec")
-    admin = seed_user(store, tenant_id=org_id, role=Role.TENANT_ADMIN, email="admin@alpha.test", group_ids=(grp.id,))
-    analyst = seed_user(store, tenant_id=org_id, role=Role.ANALYST, email="analyst@alpha.test", group_ids=(grp.id,))
-    rem = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem@alpha.test", group_ids=(grp.id,))
-    auditor = seed_user(store, tenant_id=org_id, role=Role.AUDITOR, email="auditor@alpha.test", group_ids=(grp.id,))
+    admin = seed_user(
+        store,
+        tenant_id=org_id,
+        role=Role.TENANT_ADMIN,
+        email="admin@alpha.test",
+        group_ids=(grp.id,),
+    )
+    analyst = seed_user(
+        store, tenant_id=org_id, role=Role.ANALYST, email="analyst@alpha.test", group_ids=(grp.id,)
+    )
+    rem = seed_user(
+        store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem@alpha.test", group_ids=(grp.id,)
+    )
+    auditor = seed_user(
+        store, tenant_id=org_id, role=Role.AUDITOR, email="auditor@alpha.test", group_ids=(grp.id,)
+    )
 
     asset = seed_asset(store, tenant_id=org_id, owner_group_id=grp.id, name="worker-01")
     _, finding_1 = _seed_finding_fixture(store, tenant_id=org_id, asset=asset)
-    _, finding_2 = _seed_finding_fixture(store, tenant_id=org_id, asset=asset, cve_id="CVE-2025-1111", title="Kernel issue")
+    _, finding_2 = _seed_finding_fixture(
+        store, tenant_id=org_id, asset=asset, cve_id="CVE-2025-1111", title="Kernel issue"
+    )
 
     future_exp = (datetime.now(UTC) + timedelta(days=14)).isoformat()
     past_exp = (datetime.now(UTC) - timedelta(days=1)).isoformat()
@@ -636,7 +697,11 @@ async def test_exception_four_eyes_approval_rejection_and_expiry_auto_reopen(
     # Auditor cannot request exception -> 403
     r_aud = await client.post(
         f"/api/v1/findings/{finding_1.id}/exceptions",
-        json={"exception_type": "risk_accepted", "reason": "Compensating WAF control", "expires_at": future_exp},
+        json={
+            "exception_type": "risk_accepted",
+            "reason": "Compensating WAF control",
+            "expires_at": future_exp,
+        },
         headers=auth_headers_for(auditor, test_settings, store=store),
     )
     assert r_aud.status_code == 403
@@ -644,7 +709,11 @@ async def test_exception_four_eyes_approval_rejection_and_expiry_auto_reopen(
     # Past expiry date rejected -> 422
     r_past = await client.post(
         f"/api/v1/findings/{finding_1.id}/exceptions",
-        json={"exception_type": "risk_accepted", "reason": "Compensating WAF control", "expires_at": past_exp},
+        json={
+            "exception_type": "risk_accepted",
+            "reason": "Compensating WAF control",
+            "expires_at": past_exp,
+        },
         headers=auth_headers_for(rem, test_settings, store=store),
     )
     assert r_past.status_code == 422
@@ -652,7 +721,11 @@ async def test_exception_four_eyes_approval_rejection_and_expiry_auto_reopen(
     # Admin requests exception -> cannot approve their OWN request (4-eyes 403!)
     r_admin_req = await client.post(
         f"/api/v1/findings/{finding_1.id}/exceptions",
-        json={"exception_type": "risk_accepted", "reason": "Isolated VPC + mTLS enforced", "expires_at": future_exp},
+        json={
+            "exception_type": "risk_accepted",
+            "reason": "Isolated VPC + mTLS enforced",
+            "expires_at": future_exp,
+        },
         headers=auth_headers_for(admin, test_settings, store=store),
     )
     assert r_admin_req.status_code == 201
@@ -697,7 +770,11 @@ async def test_exception_four_eyes_approval_rejection_and_expiry_auto_reopen(
     # Reject path leaves finding open
     r_exc_2 = await client.post(
         f"/api/v1/findings/{finding_2.id}/exceptions",
-        json={"exception_type": "false_positive", "reason": "Scanner version mismatch", "expires_at": future_exp},
+        json={
+            "exception_type": "false_positive",
+            "reason": "Scanner version mismatch",
+            "expires_at": future_exp,
+        },
         headers=auth_headers_for(rem, test_settings, store=store),
     )
     assert r_exc_2.status_code == 201
@@ -753,9 +830,19 @@ async def test_sla_policy_update_sla_notifications_dedup_slack_ssrf_saved_filter
     test_settings: Settings,
 ) -> None:
     grp = seed_group(store, tenant_id=org_id, name="CoreInfra", slug="core-infra")
-    admin = seed_user(store, tenant_id=org_id, role=Role.TENANT_ADMIN, email="admin@alpha.test", group_ids=(grp.id,))
-    analyst = seed_user(store, tenant_id=org_id, role=Role.ANALYST, email="analyst@alpha.test", group_ids=(grp.id,))
-    rem = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem@alpha.test", group_ids=(grp.id,))
+    admin = seed_user(
+        store,
+        tenant_id=org_id,
+        role=Role.TENANT_ADMIN,
+        email="admin@alpha.test",
+        group_ids=(grp.id,),
+    )
+    analyst = seed_user(
+        store, tenant_id=org_id, role=Role.ANALYST, email="analyst@alpha.test", group_ids=(grp.id,)
+    )
+    rem = seed_user(
+        store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem@alpha.test", group_ids=(grp.id,)
+    )
 
     asset = seed_asset(store, tenant_id=org_id, owner_group_id=grp.id, name="edge-gw-01")
     now = datetime.now(UTC)
@@ -813,7 +900,15 @@ async def test_sla_policy_update_sla_notifications_dedup_slack_ssrf_saved_filter
 
     r_sla_denied = await client.put(
         "/api/v1/findings/sla-policy",
-        json={"critical_days": 3, "high_days": 14, "medium_days": 60, "low_days": 120, "info_days": 365, "approaching_threshold_hours": 24, "kev_sla_override": True},
+        json={
+            "critical_days": 3,
+            "high_days": 14,
+            "medium_days": 60,
+            "low_days": 120,
+            "info_days": 365,
+            "approaching_threshold_hours": 24,
+            "kev_sla_override": True,
+        },
         headers=auth_headers_for(analyst, test_settings, store=store),
     )
     assert r_sla_denied.status_code == 403
@@ -960,11 +1055,20 @@ async def test_fixed_schedules_targeted_verification_auto_verifies_and_reopens_o
     test_settings: Settings,
 ) -> None:
     from types import SimpleNamespace
+
     from app.tests.conftest import FakeFindingRepository
 
     grp = seed_group(store, tenant_id=org_id, name="SecOps", slug="secops")
-    admin = seed_user(store, tenant_id=org_id, role=Role.TENANT_ADMIN, email="admin@loop.test", group_ids=(grp.id,))
-    rem = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem@loop.test", group_ids=(grp.id,))
+    admin = seed_user(
+        store,
+        tenant_id=org_id,
+        role=Role.TENANT_ADMIN,
+        email="admin@loop.test",
+        group_ids=(grp.id,),
+    )
+    rem = seed_user(
+        store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem@loop.test", group_ids=(grp.id,)
+    )
 
     asset_agent = seed_asset(
         store,
@@ -1006,7 +1110,10 @@ async def test_fixed_schedules_targeted_verification_auto_verifies_and_reopens_o
     assert body_fixed["verification_status"] == "scheduled"
     assert body_fixed["verification_method"] == "agent_inventory"
     assert len(body_fixed["verifications"]) == 1
-    assert any(act["event_type"] == "verification_scheduled" and act["details"] for act in body_fixed["activities"])
+    assert any(
+        act["event_type"] == "verification_scheduled" and act["details"]
+        for act in body_fixed["activities"]
+    )
 
     # Manual verify-check endpoint re-schedules / refreshes targeted check
     r_recheck = await client.post(
@@ -1045,7 +1152,8 @@ async def test_fixed_schedules_targeted_verification_auto_verifies_and_reopens_o
     assert store.findings[f_agent.id].verification_status == "regressed"
     assert store.findings[f_agent.id].sla_due is not None
     assert any(
-        act.finding_id == f_agent.id and act.event_type == "regression_reopened" and act.details.get("regression_detected")
+        act.finding_id == f_agent.id
+        and act.event_type == "regression_reopened"
+        and act.details.get("regression_detected")
         for act in store.finding_activities.values()
     )
-

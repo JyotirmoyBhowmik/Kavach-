@@ -6,7 +6,6 @@ import sys
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import patch
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 if str(BACKEND_ROOT) not in sys.path:
@@ -146,11 +145,17 @@ class CvssCalculatorAndAuthorityTests(unittest.TestCase):
         self.assertIsNone(meta.calculated_score)
 
     def test_awaiting_analysis_cna_fallback_and_pending(self) -> None:
-        awaiting_no_score = {"id": "CVE-2025-20001", "vulnStatus": "Awaiting Analysis", "metrics": {}}
+        awaiting_no_score = {
+            "id": "CVE-2025-20001",
+            "vulnStatus": "Awaiting Analysis",
+            "metrics": {},
+        }
         meta_pending = select_authoritative_nvd_cvss(awaiting_no_score, retrieved_at=SAMPLE_TS)
         self.assertEqual(meta_pending.status, "pending")
         self.assertIsNone(meta_pending.base_score)
-        self.assertEqual(format_cvss_display(meta_pending.base_score, meta_pending.status), CVSS_PENDING_LABEL)
+        self.assertEqual(
+            format_cvss_display(meta_pending.base_score, meta_pending.status), CVSS_PENDING_LABEL
+        )
 
         awaiting_with_cna = {
             "id": "CVE-2025-20002",
@@ -196,7 +201,9 @@ class CvssCalculatorAndAuthorityTests(unittest.TestCase):
         meta_rej = select_authoritative_nvd_cvss(rejected, retrieved_at=SAMPLE_TS)
         self.assertEqual(meta_rej.status, "rejected")
         self.assertIsNone(meta_rej.base_score)
-        self.assertEqual(format_cvss_display(meta_rej.base_score, meta_rej.status), CVSS_REJECTED_LABEL)
+        self.assertEqual(
+            format_cvss_display(meta_rej.base_score, meta_rej.status), CVSS_REJECTED_LABEL
+        )
 
         tampered = {
             "id": "CVE-2025-30002",
@@ -277,7 +284,9 @@ class CvssCalculatorAndAuthorityTests(unittest.TestCase):
             {
                 "distroversion": "v3.20",
                 "reponame": "main",
-                "packages": [{"pkg": {"name": "openssl", "secfixes": {"3.3.1-r0": ["CVE-2024-0727"]}}}],
+                "packages": [
+                    {"pkg": {"name": "openssl", "secfixes": {"3.3.1-r0": ["CVE-2024-0727"]}}}
+                ],
             },
             fetched_at=SAMPLE_TS,
         )
@@ -293,7 +302,9 @@ class CvssCalculatorAndAuthorityTests(unittest.TestCase):
                         "title": "OpenSSL vulnerabilities",
                         "priority": "medium",
                         "cves": ["CVE-2024-0727"],
-                        "releases": {"jammy": {"sources": {"openssl": {"version": "3.0.2-0ubuntu1.14"}}}},
+                        "releases": {
+                            "jammy": {"sources": {"openssl": {"version": "3.0.2-0ubuntu1.14"}}}
+                        },
                     }
                 ]
             },
@@ -366,7 +377,9 @@ class CvssCalculatorAndAuthorityTests(unittest.TestCase):
 
     def test_default_seed_bundle_parses_cleanly_with_no_mismatches(self) -> None:
         bundle = load_default_seed_bundle()
-        version, advisories, epss_scores, malformed = parse_seed_bundle(bundle, fetched_at=SAMPLE_TS)
+        version, advisories, epss_scores, malformed = parse_seed_bundle(
+            bundle, fetched_at=SAMPLE_TS
+        )
         self.assertTrue(version)
         self.assertEqual(malformed, 0)
         self.assertGreaterEqual(len(advisories), 4)

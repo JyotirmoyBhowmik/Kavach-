@@ -192,7 +192,11 @@ def parse_cisa_kev_payload(
         date_added = parse_iso_date(raw.get("dateAdded"))
         due_date = parse_iso_date(raw.get("dueDate"))
         ransom = str(raw.get("knownRansomwareCampaignUse") or "").strip()[:32] or None
-        pub_dt = datetime(date_added.year, date_added.month, date_added.day, tzinfo=UTC) if date_added else None
+        pub_dt = (
+            datetime(date_added.year, date_added.month, date_added.day, tzinfo=UTC)
+            if date_added
+            else None
+        )
 
         batch.advisories.append(
             NormalizedAdvisory(
@@ -210,7 +214,9 @@ def parse_cisa_kev_payload(
                 cve_ids=(cve_id,),
                 published_at=pub_dt,
                 modified_at=pub_dt,
-                references=tuple(sanitize_http_urls([f"https://nvd.nist.gov/vuln/detail/{cve_id}"])),
+                references=tuple(
+                    sanitize_http_urls([f"https://nvd.nist.gov/vuln/detail/{cve_id}"])
+                ),
                 provenance=NormalizedProvenance(
                     source="cisa_kev",
                     source_record_id=cve_id,

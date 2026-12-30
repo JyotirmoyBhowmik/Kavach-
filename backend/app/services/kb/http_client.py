@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -209,10 +210,8 @@ class KbHttpClient:
                     retry_after = resp.headers.get("Retry-After")
                     delay = self._backoff_base * (2 ** (attempt - 1))
                     if retry_after:
-                        try:
+                        with contextlib.suppress(ValueError):
                             delay = max(0.05, min(float(retry_after.strip()), 30.0))
-                        except ValueError:
-                            pass
                     await self._sleep_fn(delay)
                     continue
 

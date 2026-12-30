@@ -131,7 +131,9 @@ class KbAdvisory(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     cvss_vector: Mapped[str | None] = mapped_column(String(128), nullable=True)
     cvss_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
     cvss_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    cvss_retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cvss_retrieved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     cvss_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
     cvss_mismatch: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     cvss_calculated_score: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -249,9 +251,7 @@ class KbSyncState(TimestampMixin, Base):
     feed_key: Mapped[str] = mapped_column(String(96), primary_key=True)
     source: Mapped[str] = mapped_column(String(32), nullable=False)
     scope: Mapped[str] = mapped_column(String(64), nullable=False, default="global")
-    status: Mapped[str] = mapped_column(
-        String(24), nullable=False, default=KbSyncStatus.IDLE.value
-    )
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default=KbSyncStatus.IDLE.value)
     etag: Mapped[str | None] = mapped_column(String(256), nullable=True)
     last_modified: Mapped[str | None] = mapped_column(String(128), nullable=True)
     cursor: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
@@ -288,9 +288,7 @@ class KbSyncAlert(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     first_triggered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     last_triggered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    acknowledged_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     acknowledged_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), nullable=True
     )

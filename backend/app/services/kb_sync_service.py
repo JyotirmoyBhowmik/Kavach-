@@ -92,7 +92,9 @@ class KbTargetSpec:
     extra: dict[str, Any]
 
 
-def _compute_kb_backoff(consecutive_failures: int, *, base_minutes: int = 15, max_hours: int = 24) -> timedelta:
+def _compute_kb_backoff(
+    consecutive_failures: int, *, base_minutes: int = 15, max_hours: int = 24
+) -> timedelta:
     if consecutive_failures <= 0:
         return timedelta(0)
     delay_mins = base_minutes * (2 ** min(consecutive_failures - 1, 12))
@@ -172,7 +174,9 @@ class KbFeedSyncService:
         )
         self._matching_repo = matching_repo
 
-    async def get_effective_config_and_scope(self) -> tuple[KbIngestionConfig | None, EffectiveKbScope]:
+    async def get_effective_config_and_scope(
+        self,
+    ) -> tuple[KbIngestionConfig | None, EffectiveKbScope]:
         cfg = await self._repo.get_ingestion_config()
         auto_discover = (
             cfg.auto_discover_from_inventory
@@ -194,7 +198,9 @@ class KbFeedSyncService:
             if cfg is not None
             else list(self._settings.kb_enabled_distros)
         )
-        inv_ecos, inv_os, tenant_ecos, tenant_distros = await self._repo.discover_active_inventory_targets()
+        inv_ecos, inv_os, tenant_ecos, tenant_distros = (
+            await self._repo.discover_active_inventory_targets()
+        )
         scope = resolve_effective_kb_scope(
             enabled_sources=enabled_sources,
             inventory_ecosystems=inv_ecos,
@@ -233,7 +239,9 @@ class KbFeedSyncService:
                     feed_key="cisa_kev",
                     source=KbSource.CISA_KEV.value,
                     scope="global",
-                    interval_hours=_interval(KbSource.CISA_KEV.value, self._settings.enrichment_kev_sync_interval_hours),
+                    interval_hours=_interval(
+                        KbSource.CISA_KEV.value, self._settings.enrichment_kev_sync_interval_hours
+                    ),
                     extra={},
                 )
             )
@@ -243,7 +251,10 @@ class KbFeedSyncService:
                     feed_key="nvd:cve2",
                     source=KbSource.NVD.value,
                     scope="global",
-                    interval_hours=_interval(KbSource.NVD.value, max(2, self._settings.enrichment_nvd_sync_interval_hours)),
+                    interval_hours=_interval(
+                        KbSource.NVD.value,
+                        max(2, self._settings.enrichment_nvd_sync_interval_hours),
+                    ),
                     extra={},
                 )
             )
@@ -265,7 +276,9 @@ class KbFeedSyncService:
                     feed_key="debian:tracker",
                     source=KbSource.DEBIAN.value,
                     scope=",".join(sorted(scope.debian_codenames)),
-                    interval_hours=_interval(KbSource.DEBIAN.value, self._settings.kb_distro_sync_interval_hours),
+                    interval_hours=_interval(
+                        KbSource.DEBIAN.value, self._settings.kb_distro_sync_interval_hours
+                    ),
                     extra={"codenames": sorted(scope.debian_codenames)},
                 )
             )
@@ -287,7 +300,9 @@ class KbFeedSyncService:
                     feed_key="redhat:csaf",
                     source=KbSource.REDHAT.value,
                     scope=",".join(f"rhel:{m}" for m in sorted(scope.redhat_majors)),
-                    interval_hours=_interval(KbSource.REDHAT.value, self._settings.kb_distro_sync_interval_hours),
+                    interval_hours=_interval(
+                        KbSource.REDHAT.value, self._settings.kb_distro_sync_interval_hours
+                    ),
                     extra={"majors": sorted(scope.redhat_majors)},
                 )
             )
@@ -297,7 +312,9 @@ class KbFeedSyncService:
                     feed_key="rocky:csaf",
                     source=KbSource.ROCKY.value,
                     scope=",".join(f"rocky:{m}" for m in sorted(scope.rocky_majors)),
-                    interval_hours=_interval(KbSource.ROCKY.value, self._settings.kb_distro_sync_interval_hours),
+                    interval_hours=_interval(
+                        KbSource.ROCKY.value, self._settings.kb_distro_sync_interval_hours
+                    ),
                     extra={"majors": sorted(scope.rocky_majors)},
                 )
             )
@@ -319,7 +336,9 @@ class KbFeedSyncService:
                     feed_key="msrc:updates",
                     source=KbSource.MSRC.value,
                     scope="windows",
-                    interval_hours=_interval(KbSource.MSRC.value, self._settings.kb_msrc_sync_interval_hours),
+                    interval_hours=_interval(
+                        KbSource.MSRC.value, self._settings.kb_msrc_sync_interval_hours
+                    ),
                     extra={"windows_distros": sorted(scope.active_distros)},
                 )
             )
@@ -330,7 +349,9 @@ class KbFeedSyncService:
                     feed_key="epss:csv",
                     source=KbSource.EPSS.value,
                     scope="global",
-                    interval_hours=_interval(KbSource.EPSS.value, self._settings.enrichment_epss_sync_interval_hours),
+                    interval_hours=_interval(
+                        KbSource.EPSS.value, self._settings.enrichment_epss_sync_interval_hours
+                    ),
                     extra={},
                 )
             )
@@ -349,9 +370,13 @@ class KbFeedSyncService:
         cfg, scope = await self.get_effective_config_and_scope()
         plan = self.build_target_plan(cfg=cfg, scope=scope, sources_filter=sources)[:max_targets]
         results: list[KbSyncStepResult] = []
-        epss_store_all = bool(cfg.epss_store_all) if cfg is not None else self._settings.kb_epss_store_all
+        epss_store_all = (
+            bool(cfg.epss_store_all) if cfg is not None else self._settings.kb_epss_store_all
+        )
         should_prune = prune_unused and (
-            bool(cfg.prune_unused_ranges) if cfg is not None else self._settings.kb_prune_unused_ranges
+            bool(cfg.prune_unused_ranges)
+            if cfg is not None
+            else self._settings.kb_prune_unused_ranges
         )
 
         # Enforce Neon Free / small-DB size guard before ingesting new batches.
@@ -363,7 +388,10 @@ class KbFeedSyncService:
             block_pct=self._settings.kb_db_block_percent,
         )
         if guard.ingestion_blocked:
-            logger.warning("kb_sync.blocked_db_size_guard", extra={"usage_pct": guard.usage_pct, "used_mb": guard.used_mb})
+            logger.warning(
+                "kb_sync.blocked_db_size_guard",
+                extra={"usage_pct": guard.usage_pct, "used_mb": guard.used_mb},
+            )
             if should_prune:
                 await self._repo.prune_rejected_and_superseded_advisories(
                     active_ecosystems=scope.normalized_ecosystems,
@@ -380,7 +408,10 @@ class KbFeedSyncService:
                 for t in plan
             ]
         if guard.status == "warning":
-            logger.warning("kb_sync.db_size_warning", extra={"usage_pct": guard.usage_pct, "used_mb": guard.used_mb})
+            logger.warning(
+                "kb_sync.db_size_warning",
+                extra={"usage_pct": guard.usage_pct, "used_mb": guard.used_mb},
+            )
 
         for target in plan:
             step = await self._sync_single_target(
@@ -577,7 +608,9 @@ class KbFeedSyncService:
                     not_modified=True,
                 )
             payload = json.loads(resp.content.decode("utf-8"))
-            batch = parse_cisa_kev_payload(payload, feed_key=target.feed_key, source_url=CISA_KEV_URL, fetched_at=now)
+            batch = parse_cisa_kev_payload(
+                payload, feed_key=target.feed_key, source_url=CISA_KEV_URL, fetched_at=now
+            )
             state.etag = resp.etag
             state.last_modified = resp.last_modified
             state.cursor = {**cursor, **batch.feed_metadata}
@@ -629,7 +662,11 @@ class KbFeedSyncService:
 
         if target.source == KbSource.NVD.value:
             last_mod_raw = cursor.get("last_mod_end")
-            mod_start = parse_iso_datetime(last_mod_raw) if isinstance(last_mod_raw, str) else (now - timedelta(days=7))
+            mod_start = (
+                parse_iso_datetime(last_mod_raw)
+                if isinstance(last_mod_raw, str)
+                else (now - timedelta(days=7))
+            )
             assert mod_start is not None
             # NVD enforces <= 120 consecutive days per request window
             mod_end = min(now, mod_start + timedelta(days=119))
@@ -645,7 +682,9 @@ class KbFeedSyncService:
                 },
             )
             payload = json.loads(resp.content.decode("utf-8"))
-            batch = parse_nvd_cve_20_payload(payload, feed_key=target.feed_key, source_url=NVD_CVE2_URL, fetched_at=now)
+            batch = parse_nvd_cve_20_payload(
+                payload, feed_key=target.feed_key, source_url=NVD_CVE2_URL, fetched_at=now
+            )
             total_results = int(batch.feed_metadata.get("total_results") or 0)
             next_index = start_index + len(payload.get("vulnerabilities") or [])
             if next_index < total_results:
@@ -658,7 +697,11 @@ class KbFeedSyncService:
             eco = str(target.extra["ecosystem"])
             csv_url = f"{OSV_BUCKET_BASE}{eco}/modified_id.csv"
             zip_url = f"{OSV_BUCKET_BASE}{eco}/all.zip"
-            watermark_dt = parse_iso_datetime(cursor.get("watermark")) if isinstance(cursor.get("watermark"), str) else None
+            watermark_dt = (
+                parse_iso_datetime(cursor.get("watermark"))
+                if isinstance(cursor.get("watermark"), str)
+                else None
+            )
             csv_resp = await self._http.fetch_bytes(
                 source=target.source,
                 url=csv_url,
@@ -707,7 +750,9 @@ class KbFeedSyncService:
                     status=KbSyncStatus.NOT_MODIFIED,
                     not_modified=True,
                 )
-            target_ids = {p for _, p in mod_rows} if (watermark_dt is not None and mod_rows) else None
+            target_ids = (
+                {p for _, p in mod_rows} if (watermark_dt is not None and mod_rows) else None
+            )
             batch = parse_osv_zip_bytes(
                 zip_resp.content,
                 feed_key=target.feed_key,
@@ -803,7 +848,11 @@ class KbFeedSyncService:
                     status=KbSyncStatus.NOT_MODIFIED,
                     not_modified=True,
                 )
-            wm = parse_iso_datetime(cursor.get("watermark")) if isinstance(cursor.get("watermark"), str) else None
+            wm = (
+                parse_iso_datetime(cursor.get("watermark"))
+                if isinstance(cursor.get("watermark"), str)
+                else None
+            )
             entries, csv_malformed = parse_csaf_changes_csv(
                 resp.content.decode("utf-8", errors="replace"),
                 since_watermark=wm,
@@ -872,7 +921,11 @@ class KbFeedSyncService:
                 last_modified=cursor.get("last_update_modified"),
                 accept="text/plain",
             )
-            lu_token = lu_resp.content.decode("utf-8", errors="replace").strip() if not lu_resp.not_modified else None
+            lu_token = (
+                lu_resp.content.decode("utf-8", errors="replace").strip()
+                if not lu_resp.not_modified
+                else None
+            )
             if lu_resp.not_modified or (lu_token and lu_token == cursor.get("last_update_token")):
                 return KbSyncStepResult(
                     feed_key=target.feed_key,
@@ -924,7 +977,11 @@ class KbFeedSyncService:
             raw_idx = idx_resp.content.decode("utf-8").strip()
             if not raw_idx:
                 raise ValueError("MSRC updates index returned an empty response body.")
-            wm = parse_iso_datetime(cursor.get("last_release_date")) if isinstance(cursor.get("last_release_date"), str) else None
+            wm = (
+                parse_iso_datetime(cursor.get("last_release_date"))
+                if isinstance(cursor.get("last_release_date"), str)
+                else None
+            )
             releases, idx_malformed = parse_msrc_updates_index(
                 json.loads(raw_idx),
                 since_modified=wm,
@@ -947,7 +1004,9 @@ class KbFeedSyncService:
                     continue
                 sub = parse_msrc_cvrf_json(
                     json.loads(raw_doc),
-                    allowed_windows_distros=frozenset(target.extra.get("windows_distros") or ("windows",)),
+                    allowed_windows_distros=frozenset(
+                        target.extra.get("windows_distros") or ("windows",)
+                    ),
                     feed_key=target.feed_key,
                     source_url=cvrf_url,
                     fetched_at=now,
@@ -1347,8 +1406,16 @@ class KbQueryService:
                     cvss_version=getattr(adv, "cvss_version", None),
                     cvss_source=getattr(adv, "cvss_source", None),
                     cvss_retrieved_at=getattr(adv, "cvss_retrieved_at", None),
-                    cvss_status=str(getattr(adv, "cvss_status", "scored" if adv.cvss_score is not None else "pending")),
-                    cvss_display=format_cvss_display(adv.cvss_score, getattr(adv, "cvss_status", None)),
+                    cvss_status=str(
+                        getattr(
+                            adv,
+                            "cvss_status",
+                            "scored" if adv.cvss_score is not None else "pending",
+                        )
+                    ),
+                    cvss_display=format_cvss_display(
+                        adv.cvss_score, getattr(adv, "cvss_status", None)
+                    ),
                     cvss_mismatch=bool(getattr(adv, "cvss_mismatch", False)),
                     cvss_calculated_score=getattr(adv, "cvss_calculated_score", None),
                     cvss_v4_score=getattr(adv, "cvss_v4_score", None),
@@ -1392,7 +1459,9 @@ class KbQueryService:
             cvss_version=getattr(adv, "cvss_version", None),
             cvss_source=getattr(adv, "cvss_source", None),
             cvss_retrieved_at=getattr(adv, "cvss_retrieved_at", None),
-            cvss_status=str(getattr(adv, "cvss_status", "scored" if adv.cvss_score is not None else "pending")),
+            cvss_status=str(
+                getattr(adv, "cvss_status", "scored" if adv.cvss_score is not None else "pending")
+            ),
             cvss_display=format_cvss_display(adv.cvss_score, getattr(adv, "cvss_status", None)),
             cvss_mismatch=bool(getattr(adv, "cvss_mismatch", False)),
             cvss_calculated_score=getattr(adv, "cvss_calculated_score", None),

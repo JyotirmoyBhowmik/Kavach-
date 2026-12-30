@@ -156,7 +156,9 @@ class NotificationDispatcher:
         self._http_client = http_client
         self._email_sender = email_sender
 
-    async def _send_email(self, *, to_email: str, subject: str, body: str) -> tuple[str, str | None]:
+    async def _send_email(
+        self, *, to_email: str, subject: str, body: str
+    ) -> tuple[str, str | None]:
         if self._email_sender is not None:
             try:
                 await self._email_sender(to_email, subject, body)
@@ -259,9 +261,7 @@ class NotificationDispatcher:
         sev_lower = (severity or "").lower()
         if sev_lower == "critical" and not bool(getattr(pref, "critical_findings_enabled", True)):
             return False
-        if sev_lower == "high" and not bool(getattr(pref, "high_findings_enabled", True)):
-            return False
-        return True
+        return not (sev_lower == "high" and not bool(getattr(pref, "high_findings_enabled", True)))
 
     async def dispatch_event(
         self,
@@ -314,9 +314,7 @@ class NotificationDispatcher:
 
         # 1. In-app notification inbox persistence
         if in_app_enabled:
-            recipient_uids: list[UUID | None] = (
-                list(dedup_user_ids) if dedup_user_ids else [None]
-            )
+            recipient_uids: list[UUID | None] = list(dedup_user_ids) if dedup_user_ids else [None]
             for uid in recipient_uids:
                 notif = InAppNotification(
                     tenant_id=tenant_id,
@@ -386,11 +384,7 @@ class NotificationDispatcher:
                     failures += 1
 
         # 3. Slack incoming webhook (honors per-user Slack opt-out for user-targeted events and attaches @handles when opted in)
-        if (
-            slack_enabled
-            and channel_cfg is not None
-            and channel_cfg.slack_webhook_encrypted
-        ):
+        if slack_enabled and channel_cfg is not None and channel_cfg.slack_webhook_encrypted:
             mention_handles: list[str] = []
             if prefs_by_email and event_type == NotificationEventType.FINDING_ASSIGNED:
                 any_opted_in = False
@@ -398,14 +392,16 @@ class NotificationDispatcher:
                     pref = prefs_by_email.get(email)
                     if pref is None or (
                         bool(getattr(pref, "slack_enabled", True))
-                        and self._pref_allows_event(
-                            pref, event_type=event_type, severity=severity
-                        )
+                        and self._pref_allows_event(pref, event_type=event_type, severity=severity)
                     ):
                         any_opted_in = True
                         if pref is not None and getattr(pref, "slack_handle", None):
                             mention_handles.append(str(pref.slack_handle))
-                if dedup_emails and all(e in prefs_by_email for e in dedup_emails) and not any_opted_in:
+                if (
+                    dedup_emails
+                    and all(e in prefs_by_email for e in dedup_emails)
+                    and not any_opted_in
+                ):
                     await repo.create_delivery_log(
                         NotificationDeliveryLog(
                             tenant_id=tenant_id,

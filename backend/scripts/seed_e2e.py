@@ -52,9 +52,7 @@ def _det_id(key: str) -> uuid.UUID:
 
 
 async def _ensure_roles(session: AsyncSession) -> dict[str, RoleModel]:
-    existing = {
-        row.name: row for row in (await session.execute(select(RoleModel))).scalars().all()
-    }
+    existing = {row.name: row for row in (await session.execute(select(RoleModel))).scalars().all()}
     now = datetime.now(UTC)
     for name, desc, is_ro in CANONICAL_ROLES:
         if name not in existing:
@@ -146,9 +144,7 @@ async def _ensure_user(
 ) -> User:
     now = datetime.now(UTC)
     user = (
-        await session.execute(
-            select(User).where(User.tenant_id == tenant.id, User.email == email)
-        )
+        await session.execute(select(User).where(User.tenant_id == tenant.id, User.email == email))
     ).scalar_one_or_none()
     if user is None:
         user = User(
@@ -300,9 +296,7 @@ async def seed_e2e_data() -> None:
 
     tenant_a_admin_pw = os.environ.get("E2E_TENANT_A_ADMIN_PASSWORD", "KavachE2E!Admin#2026")
     tenant_a_admin_totp = os.environ.get("E2E_TENANT_A_ADMIN_TOTP", "JBSWY3DPEHPK3PXP")
-    tenant_a_analyst_pw = os.environ.get(
-        "E2E_TENANT_A_ANALYST_PASSWORD", "KavachE2E!Analyst#2026"
-    )
+    tenant_a_analyst_pw = os.environ.get("E2E_TENANT_A_ANALYST_PASSWORD", "KavachE2E!Analyst#2026")
     tenant_a_analyst_totp = os.environ.get("E2E_TENANT_A_ANALYST_TOTP", "KRSXG5CTMVRXEZLU")
     tenant_b_admin_pw = os.environ.get("E2E_TENANT_B_ADMIN_PASSWORD", "KavachE2E!TenantB#2026")
     tenant_b_admin_totp = os.environ.get("E2E_TENANT_B_ADMIN_TOTP", "MFRGGZDFMZTWQ2LK")

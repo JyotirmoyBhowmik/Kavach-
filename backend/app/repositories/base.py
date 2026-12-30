@@ -28,5 +28,5 @@ class TenantScopedRepository:
     @classmethod
     def _scoped_select(cls, model: type[ModelT], tenant_id: UUID) -> Select[tuple[ModelT]]:
         tid = cls._require_tenant_id(tenant_id)
-        tenant_col: Any = getattr(model, "tenant_id")
+        tenant_col: Any = model.tenant_id
         return select(model).where(tenant_col == tid)

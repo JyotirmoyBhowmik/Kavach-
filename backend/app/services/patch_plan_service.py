@@ -89,9 +89,19 @@ class PatchPlanService:
             offset=0,
         )
         inputs = [self._entry_to_input(r) for r in rows]
-        asset_name = asset.name if asset is not None else (inputs[0].asset_name if inputs else str(asset_id))
-        os_name = getattr(asset, "os", None) if asset is not None else (inputs[0].os_name if inputs else None)
-        os_ver = getattr(asset, "os_version", None) if asset is not None else (inputs[0].os_version if inputs else None)
+        asset_name = (
+            asset.name if asset is not None else (inputs[0].asset_name if inputs else str(asset_id))
+        )
+        os_name = (
+            getattr(asset, "os", None)
+            if asset is not None
+            else (inputs[0].os_name if inputs else None)
+        )
+        os_ver = (
+            getattr(asset, "os_version", None)
+            if asset is not None
+            else (inputs[0].os_version if inputs else None)
+        )
         plan = build_asset_patch_plan(
             asset_id=str(asset_id),
             asset_name=asset_name,

@@ -80,9 +80,7 @@ def get_connector_alert_service(
 async def list_connector_types(
     request: Request,
     response: Response,
-    _principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
-    ),
+    _principal: Principal = Depends(require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)),
     service: ConnectorService = Depends(get_connector_service),
 ) -> list[ConnectorDescriptorResponse] | Response:
     descriptors = service.list_supported_types()
@@ -112,9 +110,7 @@ async def list_connectors(
     status_filter: ConnectorStatus | None = Query(default=None, alias="status"),
     limit: int = Query(default=25, ge=1, le=100),
     cursor: str | None = Query(default=None, max_length=512),
-    principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
-    ),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)),
     service: ConnectorService = Depends(get_connector_service),
 ) -> ConnectorListResponse | Response:
     result = await service.list_connectors(
@@ -237,9 +233,7 @@ async def list_connector_alerts(
     status_filter: ConnectorAlertStatus | None = Query(default=None, alias="status"),
     connector_id: UUID | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
-    principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
-    ),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)),
     alert_service: ConnectorAlertService = Depends(get_connector_alert_service),
 ) -> ConnectorAlertListResponse | Response:
     result = await alert_service.list_alerts(
@@ -319,9 +313,7 @@ async def list_mapping_templates(
     mode_filter: str | None = Query(default=None, alias="mode"),
     limit: int = Query(default=50, ge=1, le=100),
     cursor: str | None = Query(default=None, max_length=512),
-    principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
-    ),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)),
     service: ConnectorService = Depends(get_connector_service),
 ) -> MappingTemplateListResponse | Response:
     result = await service.list_mapping_templates(
@@ -409,9 +401,7 @@ async def import_mapping_template(
 )
 async def export_mapping_template(
     template_id: UUID,
-    principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
-    ),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)),
     service: ConnectorService = Depends(get_connector_service),
 ) -> MappingTemplateExportResponse:
     return await service.export_mapping_template(
@@ -464,9 +454,7 @@ async def get_connector(
     connector_id: UUID,
     request: Request,
     response: Response,
-    principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
-    ),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)),
     service: ConnectorService = Depends(get_connector_service),
 ) -> ConnectorResponse | Response:
     client_ip = request.client.host if request.client else None
@@ -651,9 +639,7 @@ async def list_connector_runs(
     status_filter: SyncRunStatus | None = Query(default=None, alias="status"),
     limit: int = Query(default=25, ge=1, le=100),
     cursor: str | None = Query(default=None, max_length=512),
-    principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
-    ),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)),
     service: ConnectorService = Depends(get_connector_service),
 ) -> SyncRunListResponse | Response:
     client_ip = request.client.host if request.client else None
@@ -688,9 +674,7 @@ async def get_connector_run(
     run_id: UUID,
     request: Request,
     response: Response,
-    principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
-    ),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)),
     service: ConnectorService = Depends(get_connector_service),
 ) -> SyncRunResponse | Response:
     client_ip = request.client.host if request.client else None

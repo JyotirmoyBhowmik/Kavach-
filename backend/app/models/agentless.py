@@ -336,7 +336,9 @@ class ScanJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     allow_intrusive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     rate_limit_rps: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
     concurrency: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default=ScanJobStatus.QUEUED.value)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default=ScanJobStatus.QUEUED.value
+    )
     job_nonce: Mapped[str] = mapped_column(String(64), nullable=False)
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

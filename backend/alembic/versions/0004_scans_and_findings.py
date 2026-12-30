@@ -27,7 +27,9 @@ def upgrade() -> None:
         sa.Column("external_id", sa.String(length=160), nullable=False),
         sa.Column("title", sa.String(length=300), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
-        sa.Column("severity", sa.String(length=16), nullable=False, server_default=sa.text("'info'")),
+        sa.Column(
+            "severity", sa.String(length=16), nullable=False, server_default=sa.text("'info'")
+        ),
         sa.Column("cvss_score", sa.Float(), nullable=True),
         sa.Column("cwe_id", sa.String(length=32), nullable=True),
         sa.Column("remediation", sa.Text(), nullable=True),
@@ -55,7 +57,9 @@ def upgrade() -> None:
             name="fk_vulnerabilities_organization_id",
             ondelete="CASCADE",
         ),
-        sa.UniqueConstraint("organization_id", "external_id", name="uq_vulnerabilities_org_external"),
+        sa.UniqueConstraint(
+            "organization_id", "external_id", name="uq_vulnerabilities_org_external"
+        ),
         sa.CheckConstraint(
             "severity IN ('critical', 'high', 'medium', 'low', 'info')",
             name="ck_vulnerabilities_severity_valid",
@@ -74,14 +78,18 @@ def upgrade() -> None:
         sa.Column("owner_team_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("uploaded_by_user_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("scanner", sa.String(length=32), nullable=False),
-        sa.Column("scan_type", sa.String(length=16), nullable=False, server_default=sa.text("'full'")),
+        sa.Column(
+            "scan_type", sa.String(length=16), nullable=False, server_default=sa.text("'full'")
+        ),
         sa.Column(
             "default_environment",
             sa.String(length=16),
             nullable=False,
             server_default=sa.text("'prod'"),
         ),
-        sa.Column("status", sa.String(length=32), nullable=False, server_default=sa.text("'queued'")),
+        sa.Column(
+            "status", sa.String(length=32), nullable=False, server_default=sa.text("'queued'")
+        ),
         sa.Column("original_filename", sa.String(length=255), nullable=False),
         sa.Column("stored_path", sa.String(length=512), nullable=False),
         sa.Column("file_sha256", sa.String(length=64), nullable=False),
@@ -90,9 +98,13 @@ def upgrade() -> None:
         sa.Column("new_count", sa.Integer(), nullable=False, server_default=sa.text("0")),
         sa.Column("updated_count", sa.Integer(), nullable=False, server_default=sa.text("0")),
         sa.Column("reopened_count", sa.Integer(), nullable=False, server_default=sa.text("0")),
-        sa.Column("possibly_fixed_count", sa.Integer(), nullable=False, server_default=sa.text("0")),
+        sa.Column(
+            "possibly_fixed_count", sa.Integer(), nullable=False, server_default=sa.text("0")
+        ),
         sa.Column("failed_count", sa.Integer(), nullable=False, server_default=sa.text("0")),
-        sa.Column("assets_created_count", sa.Integer(), nullable=False, server_default=sa.text("0")),
+        sa.Column(
+            "assets_created_count", sa.Integer(), nullable=False, server_default=sa.text("0")
+        ),
         sa.Column(
             "error_log",
             postgresql.JSONB(astext_type=sa.Text()),
@@ -157,7 +169,9 @@ def upgrade() -> None:
         sa.Column("vulnerability_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("scanner", sa.String(length=32), nullable=False),
         sa.Column("status", sa.String(length=32), nullable=False, server_default=sa.text("'open'")),
-        sa.Column("severity", sa.String(length=16), nullable=False, server_default=sa.text("'info'")),
+        sa.Column(
+            "severity", sa.String(length=16), nullable=False, server_default=sa.text("'info'")
+        ),
         sa.Column("port", sa.Integer(), nullable=True),
         sa.Column("protocol", sa.String(length=16), nullable=True),
         sa.Column("location", sa.String(length=512), nullable=True),

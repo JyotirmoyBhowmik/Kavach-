@@ -263,7 +263,12 @@ async def test_oidc_pkce_s256_happy_path_and_validation_failures(
         app,
         store=store,
         base_settings=test_settings,
-        id_claims={"sub": "idp-sub-42", "email": user.email, "email_verified": True, "amr": ["mfa"]},
+        id_claims={
+            "sub": "idp-sub-42",
+            "email": user.email,
+            "email_verified": True,
+            "amr": ["mfa"],
+        },
     )
 
     verifier = "kavach_pkce_verifier_with_high_entropy_0123456789abcdef_XYZ"
@@ -354,7 +359,10 @@ async def test_oidc_pkce_s256_happy_path_and_validation_failures(
 
 
 def test_ssrf_protection_blocks_private_and_http_oidc_urls() -> None:
-    assert validate_external_https_url("https://idp.example.com/token") == "https://idp.example.com/token"
+    assert (
+        validate_external_https_url("https://idp.example.com/token")
+        == "https://idp.example.com/token"
+    )
     for unsafe_url in (
         "http://idp.example.com/token",
         "https://localhost/token",
@@ -399,7 +407,9 @@ async def test_device_sessions_list_revoke_and_isolation(
         assert resp.status_code == 200
         sid = resp.json()["session_id"]
         rt = resp.json()["refresh_token"]
-        store.device_sessions[UUID(sid)].last_seen_at = datetime.now(UTC) + timedelta(seconds=idx * 5)
+        store.device_sessions[UUID(sid)].last_seen_at = datetime.now(UTC) + timedelta(
+            seconds=idx * 5
+        )
         sessions.append((sid, rt))
 
     alice_headers = auth_headers_for(alice, test_settings, store=store)
@@ -476,7 +486,9 @@ async def test_push_tokens_and_notification_preferences_lifecycle(
 ) -> None:
     user_a = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="rem@alpha.local")
     peer_a = seed_user(store, tenant_id=org_id, role=Role.REMEDIATOR, email="peer@alpha.local")
-    admin_b = seed_user(store, tenant_id=other_org_id, role=Role.TENANT_ADMIN, email="adm@beta.local")
+    admin_b = seed_user(
+        store, tenant_id=other_org_id, role=Role.TENANT_ADMIN, email="adm@beta.local"
+    )
 
     headers_a = auth_headers_for(user_a, test_settings, store=store)
     headers_peer = auth_headers_for(peer_a, test_settings, store=store)
@@ -536,7 +548,9 @@ async def test_push_tokens_and_notification_preferences_lifecycle(
     ).status_code == 404
 
     # Owner deletes push token
-    deleted = await client.delete(f"/api/v1/notifications/push-tokens/{t1['id']}", headers=headers_a)
+    deleted = await client.delete(
+        f"/api/v1/notifications/push-tokens/{t1['id']}", headers=headers_a
+    )
     assert deleted.status_code == 200
     assert deleted.json()["deleted"] is True
 

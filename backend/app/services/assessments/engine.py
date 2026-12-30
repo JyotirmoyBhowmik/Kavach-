@@ -41,7 +41,9 @@ def _iso_or_none(value: datetime | None) -> str | None:
 
 
 def _canonical_sha256(payload: Any) -> str:
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode(
+        "utf-8"
+    )
     return hashlib.sha256(encoded).hexdigest()
 
 
@@ -205,8 +207,7 @@ def build_assessment_snapshot(
         key=lambda item: (str(item.asset_id), str(item.agent_id), -item.sequence),
     )
     inv_digest_pairs = [
-        [str(inv.asset_id), str(inv.agent_id), inv.sequence, inv.state_hash]
-        for inv in sorted_inv
+        [str(inv.asset_id), str(inv.agent_id), inv.sequence, inv.state_hash] for inv in sorted_inv
     ]
     inventory_records = [
         {
@@ -238,9 +239,7 @@ def build_assessment_snapshot(
         for f in sorted_feeds
     ]
     success_timestamps = [
-        _ensure_utc(f.last_success_at)
-        for f in sorted_feeds
-        if f.last_success_at is not None
+        _ensure_utc(f.last_success_at) for f in sorted_feeds if f.last_success_at is not None
     ]
     kb_watermark = max((ts for ts in success_timestamps if ts is not None), default=None)
 
@@ -356,7 +355,9 @@ def build_assessment_snapshot(
             if f.is_kev:
                 acc["kev_count"] += 1
             acc["max_risk_score"] = max(float(acc["max_risk_score"]), round(float(f.risk_score), 1))
-            acc["aggregate_risk_score"] = round(float(acc["aggregate_risk_score"]) + float(f.risk_score), 1)
+            acc["aggregate_risk_score"] = round(
+                float(acc["aggregate_risk_score"]) + float(f.risk_score), 1
+            )
 
         me = dict(f.match_evidence or {})
         remediation = build_remediation_guidance(
@@ -473,7 +474,9 @@ def build_assessment_snapshot(
             "compliance_pct": compliance_pct,
         },
         "max_risk_score": round(max(open_scores), 1) if open_scores else 0.0,
-        "avg_open_risk_score": round(sum(open_scores) / len(open_scores), 1) if open_scores else 0.0,
+        "avg_open_risk_score": (
+            round(sum(open_scores) / len(open_scores), 1) if open_scores else 0.0
+        ),
         "posture_grade": posture_grade,
         "top_risky_assets": top_risky_assets,
     }
@@ -538,10 +541,15 @@ def build_assessment_snapshot(
         )
 
     evaluated_checks = (
-        status_counts["pass"] + status_counts["fail"] + status_counts["warn"] + status_counts["error"]
+        status_counts["pass"]
+        + status_counts["fail"]
+        + status_counts["warn"]
+        + status_counts["error"]
     )
     cfg_compliance_pct = (
-        round((status_counts["pass"] / evaluated_checks) * 100.0, 1) if evaluated_checks > 0 else 100.0
+        round((status_counts["pass"] / evaluated_checks) * 100.0, 1)
+        if evaluated_checks > 0
+        else 100.0
     )
 
     by_asset_cfg: list[dict[str, Any]] = []
@@ -639,14 +647,18 @@ def compute_assessment_diff(
     for item in previous_findings:
         key = _finding_identity_key(item)
         existing = prev_by_key.get(key)
-        if existing is None or (_is_snapshot_item_open(item) and not _is_snapshot_item_open(existing)):
+        if existing is None or (
+            _is_snapshot_item_open(item) and not _is_snapshot_item_open(existing)
+        ):
             prev_by_key[key] = dict(item)
 
     curr_by_key: dict[tuple[str, str], dict[str, Any]] = {}
     for item in current_findings:
         key = _finding_identity_key(item)
         existing = curr_by_key.get(key)
-        if existing is None or (_is_snapshot_item_open(item) and not _is_snapshot_item_open(existing)):
+        if existing is None or (
+            _is_snapshot_item_open(item) and not _is_snapshot_item_open(existing)
+        ):
             curr_by_key[key] = dict(item)
 
     all_keys = sorted(set(prev_by_key) | set(curr_by_key))

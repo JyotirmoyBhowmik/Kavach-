@@ -128,14 +128,12 @@ def is_transient_db_connect_error(exc: BaseException) -> bool:
     for item in chain:
         if isinstance(
             item,
-            (
-                ConnectionRefusedError,
-                ConnectionResetError,
-                ConnectionAbortedError,
-                BrokenPipeError,
-                TimeoutError,
-                asyncio.TimeoutError,
-            ),
+            ConnectionRefusedError
+            | ConnectionResetError
+            | ConnectionAbortedError
+            | BrokenPipeError
+            | TimeoutError
+            | asyncio.TimeoutError,
         ):
             return True
 
@@ -156,9 +154,7 @@ def is_transient_db_connect_error(exc: BaseException) -> bool:
                 continue
             if name == "OperationalError" or name == "InterfaceError":
                 # Do not retry clearly permanent syntax/auth OperationalErrors
-                if "password authentication failed" in msg or "permission denied" in msg:
-                    return False
-                return True
+                return not ("password authentication failed" in msg or "permission denied" in msg)
             return True
 
         if any(snippet in msg for snippet in _TRANSIENT_MESSAGE_SUBSTRINGS):
@@ -258,7 +254,9 @@ class InlineJobBudget:
         return max(0.0, self._clamped_total - self.elapsed_seconds())
 
     def can_start_step(self, min_step_seconds: float = 0.2) -> bool:
-        return (self.remaining_seconds() - self.reserve_seconds) >= max(0.0, float(min_step_seconds))
+        return (self.remaining_seconds() - self.reserve_seconds) >= max(
+            0.0, float(min_step_seconds)
+        )
 
     def slice_budget(
         self,

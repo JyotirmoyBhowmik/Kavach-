@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import logging
 import time
-
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
@@ -146,11 +145,7 @@ async def _run_inline_inventory_matching(
     agent: object,
     result: AgentInventoryIngestResponse,
 ) -> None:
-    if (
-        not settings.matching_auto_match_on_ingest
-        or result.deduplicated
-        or result.replayed
-    ):
+    if not settings.matching_auto_match_on_ingest or result.deduplicated or result.replayed:
         return
     match_start = time.perf_counter()
     try:
@@ -191,8 +186,17 @@ async def _run_inline_inventory_matching(
 @agent_machine_v1_router.post(
     "/enroll",
     response_model=AgentEnrollResponse,
-    dependencies=[Depends(rate_limit_ip("agent_enroll", max_requests_override=10, window_seconds_override=60))],
-    responses={400: {"model": ErrorEnvelope}, 401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 413: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
+    dependencies=[
+        Depends(rate_limit_ip("agent_enroll", max_requests_override=10, window_seconds_override=60))
+    ],
+    responses={
+        400: {"model": ErrorEnvelope},
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        413: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
+    },
     summary="Exchange a short-lived enrollment token and CSR for an agent mTLS certificate",
 )
 async def agent_enroll(
@@ -238,8 +242,16 @@ def _precheck_agent_auth_headers(
 @agent_machine_v1_router.post(
     "/rotate",
     response_model=AgentRotateResponse,
-    dependencies=[Depends(rate_limit_ip("agent_rotate", max_requests_override=30, window_seconds_override=60))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 413: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
+    dependencies=[
+        Depends(rate_limit_ip("agent_rotate", max_requests_override=30, window_seconds_override=60))
+    ],
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        413: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
+    },
     summary="Rotate endpoint agent mTLS client certificate with grace window",
 )
 async def agent_rotate(
@@ -295,8 +307,19 @@ async def agent_rotate(
 @agent_machine_v1_router.post(
     "/heartbeat",
     response_model=AgentHeartbeatResponse,
-    dependencies=[Depends(rate_limit_ip("agent_heartbeat", max_requests_override=120, window_seconds_override=60))],
-    responses={400: {"model": ErrorEnvelope}, 401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 413: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
+    dependencies=[
+        Depends(
+            rate_limit_ip("agent_heartbeat", max_requests_override=120, window_seconds_override=60)
+        )
+    ],
+    responses={
+        400: {"model": ErrorEnvelope},
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        413: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
+    },
     summary="Report agent liveness, resource use, and collector health",
 )
 async def agent_heartbeat(
@@ -360,8 +383,20 @@ async def agent_heartbeat(
     "/inventory",
     response_model=AgentInventoryIngestResponse,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(rate_limit_ip("agent_inventory", max_requests_override=60, window_seconds_override=60))],
-    responses={400: {"model": ErrorEnvelope}, 401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}, 413: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
+    dependencies=[
+        Depends(
+            rate_limit_ip("agent_inventory", max_requests_override=60, window_seconds_override=60)
+        )
+    ],
+    responses={
+        400: {"model": ErrorEnvelope},
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+        413: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
+    },
     summary="Ingest full or delta endpoint inventory (OS, kernel, packages, ports, services, config checks)",
 )
 async def agent_ingest_inventory(
@@ -420,7 +455,9 @@ async def agent_ingest_inventory(
         session=session, settings=settings, agent=agent, result=result
     )
     await session.commit()
-    outcome = "replayed" if result.replayed else ("deduplicated" if result.deduplicated else "accepted")
+    outcome = (
+        "replayed" if result.replayed else ("deduplicated" if result.deduplicated else "accepted")
+    )
     metrics_registry.record_ingest_event(
         kind="inventory",
         outcome=outcome,
@@ -433,8 +470,22 @@ async def agent_ingest_inventory(
     "/inventory/delta",
     response_model=AgentInventoryIngestResponse,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(rate_limit_ip("agent_inventory_delta", max_requests_override=60, window_seconds_override=60))],
-    responses={400: {"model": ErrorEnvelope}, 401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}, 413: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
+    dependencies=[
+        Depends(
+            rate_limit_ip(
+                "agent_inventory_delta", max_requests_override=60, window_seconds_override=60
+            )
+        )
+    ],
+    responses={
+        400: {"model": ErrorEnvelope},
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+        413: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
+    },
     summary="Ingest compact incremental endpoint inventory delta",
 )
 async def agent_ingest_inventory_delta(
@@ -493,7 +544,9 @@ async def agent_ingest_inventory_delta(
         session=session, settings=settings, agent=agent, result=result
     )
     await session.commit()
-    outcome = "replayed" if result.replayed else ("deduplicated" if result.deduplicated else "accepted")
+    outcome = (
+        "replayed" if result.replayed else ("deduplicated" if result.deduplicated else "accepted")
+    )
     metrics_registry.record_ingest_event(
         kind="inventory_delta",
         outcome=outcome,
@@ -505,8 +558,17 @@ async def agent_ingest_inventory_delta(
 @agent_machine_v1_router.get(
     "/config",
     response_model=SignedAgentConfigEnvelope,
-    dependencies=[Depends(rate_limit_ip("agent_config", max_requests_override=120, window_seconds_override=60))],
-    responses={304: {"description": "Not Modified (ETag matched If-None-Match)"}, 401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 429: {"model": ErrorEnvelope}},
+    dependencies=[
+        Depends(
+            rate_limit_ip("agent_config", max_requests_override=120, window_seconds_override=60)
+        )
+    ],
+    responses={
+        304: {"description": "Not Modified (ETag matched If-None-Match)"},
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        429: {"model": ErrorEnvelope},
+    },
     summary="Fetch Ed25519-signed read-only configuration policy for the authenticated agent",
 )
 async def agent_get_config(
@@ -536,7 +598,11 @@ async def agent_get_config(
     maybe_304 = apply_etag_or_304(
         request,
         response,
-        {"agent_id": str(agent.id), "config_version": envelope.config_version, "config": envelope.config.model_dump(mode="json")},
+        {
+            "agent_id": str(agent.id),
+            "config_version": envelope.config_version,
+            "config": envelope.config.model_dump(mode="json"),
+        },
     )
     return maybe_304 if maybe_304 is not None else envelope
 
@@ -544,7 +610,13 @@ async def agent_get_config(
 @agent_machine_v1_router.get(
     "/update-manifest",
     response_model=AgentUpdateManifestPollResponse,
-    dependencies=[Depends(rate_limit_ip("agent_update_manifest", max_requests_override=60, window_seconds_override=60))],
+    dependencies=[
+        Depends(
+            rate_limit_ip(
+                "agent_update_manifest", max_requests_override=60, window_seconds_override=60
+            )
+        )
+    ],
     responses={
         304: {"description": "Not Modified (ETag matched If-None-Match)"},
         401: {"model": ErrorEnvelope},
@@ -579,7 +651,9 @@ async def agent_get_update_manifest(
         max_requests=30,
         window_seconds=3600,
     )
-    target_os = os_family or (agent.os_family if agent.os_family in ("linux", "windows") else "linux")
+    target_os = os_family or (
+        agent.os_family if agent.os_family in ("linux", "windows") else "linux"
+    )
     target_arch = arch or (agent.os_arch if agent.os_arch in ("amd64", "arm64") else "amd64")
     poll_resp = await release_service.poll_update_manifest(
         agent=agent,

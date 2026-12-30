@@ -66,7 +66,10 @@ class AgentScheduleTests(unittest.TestCase):
         self.assertGreater(len(set(values)), 10)
 
     def test_apply_group_schedule_overlays_signed_policy_monotonically(self) -> None:
-        base_policy = {"schedule": {"heartbeat_interval_seconds": 60, "delta_interval_seconds": 900}, "features": {"cis": True}}
+        base_policy = {
+            "schedule": {"heartbeat_interval_seconds": 60, "delta_interval_seconds": 900},
+            "features": {"cis": True},
+        }
         spec = GroupScheduleSpec(
             inventory_interval_seconds=21600,
             snapshot_interval_hours=12,
@@ -328,9 +331,13 @@ class OfflineAndCoverageTests(unittest.TestCase):
         self.assertEqual(compare_agent_versions("1.2.0", "1.10.0"), -1)
         self.assertEqual(compare_agent_versions("v1.2.0", "1.2.0"), 0)
         self.assertEqual(compare_agent_versions("1.2.0", "1.2.0-rc1"), 1)
-        self.assertEqual(derive_asset_discovery_source({"source": "aws-connector"}, False), "connector")
+        self.assertEqual(
+            derive_asset_discovery_source({"source": "aws-connector"}, False), "connector"
+        )
         self.assertEqual(derive_asset_discovery_source({"import_source": "csv"}, False), "import")
-        self.assertEqual(derive_asset_discovery_source({"source": "nmap"}, False), "network_discovery")
+        self.assertEqual(
+            derive_asset_discovery_source({"source": "nmap"}, False), "network_discovery"
+        )
         self.assertEqual(derive_asset_discovery_source({}, True), "agent")
 
         old = self.now - timedelta(seconds=900)

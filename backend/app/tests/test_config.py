@@ -119,7 +119,6 @@ def test_normalize_redis_url_conversions(raw_url: str, expected_url: str) -> Non
     assert normalize_redis_url(raw_url) == expected_url
 
 
-
 def test_settings_normalizes_database_url_without_requiring_celery() -> None:
     settings = Settings(
         _env_file=None,  # type: ignore[call-arg]
@@ -228,7 +227,9 @@ def test_settings_loads_comma_separated_and_json_cors_origins_from_env(
         "postgresql://kavach_app:pass@ep-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
     )
     monkeypatch.setenv("REDIS_URL", "rediss://default:token@demo.upstash.io:6379")
-    monkeypatch.setenv("CORS_ORIGINS", "https://kavach.jyotirmoyb.com, https://admin.kavach.jyotirmoyb.com/")
+    monkeypatch.setenv(
+        "CORS_ORIGINS", "https://kavach.jyotirmoyb.com, https://admin.kavach.jyotirmoyb.com/"
+    )
     monkeypatch.setenv("FRONTEND_URL", "https://kavach.jyotirmoyb.com/")
     monkeypatch.setenv("OIDC_REDIRECT_URIS", "")
     monkeypatch.setenv("TRUSTED_MTLS_PROXY_SECRET", "")

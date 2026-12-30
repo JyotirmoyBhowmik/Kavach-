@@ -186,7 +186,11 @@ async def update_api_key(
     "/ticketing/{provider}",
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(rate_limit_tenant("integrations_write"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Remove a configured Jira or ServiceNow integration",
 )
 async def delete_ticketing_integration(
@@ -212,7 +216,11 @@ async def delete_ticketing_integration(
     "/findings/{finding_id}/tickets",
     response_model=FindingTicketListResponse,
     dependencies=[Depends(rate_limit_tenant("findings_read"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="List Jira and ServiceNow tickets linked to a finding",
 )
 async def list_finding_tickets(
@@ -295,7 +303,11 @@ async def list_api_keys(
     response_model=ApiKeyCreatedResponse,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit_tenant("integrations_write"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
     summary="Create a scoped automation API key (plaintext key returned once)",
 )
 async def create_api_key(
@@ -383,7 +395,11 @@ async def list_outbound_webhooks(
     response_model=OutboundWebhookCreatedResponse,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit_tenant("integrations_write"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
     summary="Create an SSRF-validated outbound HMAC-SHA256 webhook subscription",
 )
 async def create_outbound_webhook(

@@ -443,11 +443,21 @@ def test_pure_dashboard_metrics_fixture_calculations() -> None:
         assets=[a1, a2],
         findings=[f_crit_open, f_high_open, f_crit_fixed, f_high_verified],
         source_links=[
-            MetricSourceLinkRecord(finding_id=f_crit_open.id, asset_id=a1.id, source="tenable", state="open"),
-            MetricSourceLinkRecord(finding_id=f_crit_open.id, asset_id=a1.id, source="crowdstrike", state="open"),
-            MetricSourceLinkRecord(finding_id=f_high_open.id, asset_id=a1.id, source="aws_inspector", state="open"),
-            MetricSourceLinkRecord(finding_id=f_crit_fixed.id, asset_id=a2.id, source="tenable", state="fixed"),
-            MetricSourceLinkRecord(finding_id=f_high_verified.id, asset_id=a2.id, source="crowdstrike", state="fixed"),
+            MetricSourceLinkRecord(
+                finding_id=f_crit_open.id, asset_id=a1.id, source="tenable", state="open"
+            ),
+            MetricSourceLinkRecord(
+                finding_id=f_crit_open.id, asset_id=a1.id, source="crowdstrike", state="open"
+            ),
+            MetricSourceLinkRecord(
+                finding_id=f_high_open.id, asset_id=a1.id, source="aws_inspector", state="open"
+            ),
+            MetricSourceLinkRecord(
+                finding_id=f_crit_fixed.id, asset_id=a2.id, source="tenable", state="fixed"
+            ),
+            MetricSourceLinkRecord(
+                finding_id=f_high_verified.id, asset_id=a2.id, source="crowdstrike", state="fixed"
+            ),
         ],
         connectors=[
             MetricConnectorRecord(
@@ -719,7 +729,9 @@ async def test_report_export_streaming_pdf_and_requester_only_download(
     assert list_admin.json()["total"] == 0
 
     # Streaming CSV export (executive role requesting analyst type is safely coerced to executive)
-    stream_csv = await client.get("/api/v1/reports/stream.csv?report_type=analyst", headers=exec_headers)
+    stream_csv = await client.get(
+        "/api/v1/reports/stream.csv?report_type=analyst", headers=exec_headers
+    )
     assert stream_csv.status_code == 200
     assert stream_csv.headers["content-type"].startswith("text/csv")
     assert stream_csv.headers["x-content-type-options"] == "nosniff"

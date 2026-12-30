@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import gzip
-import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -110,7 +109,9 @@ def _enroll_body(token: str, *, hostname: str = "api-host-01.internal") -> dict[
     }
 
 
-def _snapshot_body(*, snapshot_id: UUID, sequence: int, digest: str, pkg_ver: str = "3.0.13-1ubuntu3.4") -> dict[str, Any]:
+def _snapshot_body(
+    *, snapshot_id: UUID, sequence: int, digest: str, pkg_ver: str = "3.0.13-1ubuntu3.4"
+) -> dict[str, Any]:
     return {
         "schema_version": "1.0",
         "mode": "full",
@@ -135,13 +136,23 @@ def _snapshot_body(*, snapshot_id: UUID, sequence: int, digest: str, pkg_ver: st
             }
         ],
         "listening_ports": [
-            {"protocol": "tcp", "bind_address": "0.0.0.0", "port": 443, "process_name": "nginx", "pid": 1200, "loopback_only": False}
+            {
+                "protocol": "tcp",
+                "bind_address": "0.0.0.0",
+                "port": 443,
+                "process_name": "nginx",
+                "pid": 1200,
+                "loopback_only": False,
+            }
         ],
-        "services": [
-            {"name": "nginx", "status": "running", "start_mode": "auto"}
-        ],
+        "services": [{"name": "nginx", "status": "running", "start_mode": "auto"}],
         "configuration_checks": [
-            {"check_id": "CIS-5.2.8", "benchmark": "cis_ubuntu_24_04", "title": "Ensure SSH root login is disabled", "status": "pass"}
+            {
+                "check_id": "CIS-5.2.8",
+                "benchmark": "cis_ubuntu_24_04",
+                "title": "Ensure SSH root login is disabled",
+                "status": "pass",
+            }
         ],
         "state_digest_sha256": digest,
     }
@@ -149,11 +160,20 @@ def _snapshot_body(*, snapshot_id: UUID, sequence: int, digest: str, pkg_ver: st
 
 @pytest.mark.asyncio
 async def test_enrollment_token_security_cases(
-    agent_client: AsyncClient, store: InMemoryStore, test_settings: Settings, agent_mem: AgentMemorySpace
+    agent_client: AsyncClient,
+    store: InMemoryStore,
+    test_settings: Settings,
+    agent_mem: AgentMemorySpace,
 ) -> None:
     tenant = seed_tenant(store, name="Acme Agents", slug="acme-ag")
     group = seed_group(store, tenant_id=tenant.id, name="Infra", slug="infra")
-    admin = seed_user(store, tenant_id=tenant.id, role=Role.TENANT_ADMIN, email="adm@acme.test", group_ids=(group.id,))
+    admin = seed_user(
+        store,
+        tenant_id=tenant.id,
+        role=Role.TENANT_ADMIN,
+        email="adm@acme.test",
+        group_ids=(group.id,),
+    )
     headers = auth_headers_for(admin, test_settings, store=store)
 
     # 1. Create single-use token, enroll once, second attempt rejected (used)
@@ -169,7 +189,9 @@ async def test_enrollment_token_security_cases(
     assert ok_enroll.status_code == 200
     assert ok_enroll.json()["client_certificate_pem"].startswith("-----BEGIN CERTIFICATE-----")
 
-    reuse_enroll = await agent_client.post("/agent/v1/enroll", json=_enroll_body(raw_token, hostname="clone-02"))
+    reuse_enroll = await agent_client.post(
+        "/agent/v1/enroll", json=_enroll_body(raw_token, hostname="clone-02")
+    )
     assert reuse_enroll.status_code == 401
     assert reuse_enroll.json()["code"] == "AGENT_ENROLLMENT_INVALID"
 
@@ -180,8 +202,12 @@ async def test_enrollment_token_security_cases(
         json={"owner_group_id": str(group.id), "label": "expiring"},
     )
     exp_data = exp_resp.json()
-    agent_mem.tokens[UUID(exp_data["token"]["id"])].expires_at = datetime.now(UTC) - timedelta(minutes=1)
-    assert (await agent_client.post("/agent/v1/enroll", json=_enroll_body(exp_data["enrollment_token"]))).status_code == 401
+    agent_mem.tokens[UUID(exp_data["token"]["id"])].expires_at = datetime.now(UTC) - timedelta(
+        minutes=1
+    )
+    assert (
+        await agent_client.post("/agent/v1/enroll", json=_enroll_body(exp_data["enrollment_token"]))
+    ).status_code == 401
 
     # 3. Revoked token -> 401
     rev_resp = await agent_client.post(
@@ -190,8 +216,16 @@ async def test_enrollment_token_security_cases(
         json={"owner_group_id": str(group.id), "label": "revokable"},
     )
     rev_id = rev_resp.json()["token"]["id"]
-    assert (await agent_client.post(f"/api/v1/agents/enrollment-tokens/{rev_id}/revoke", headers=headers)).status_code == 200
-    assert (await agent_client.post("/agent/v1/enroll", json=_enroll_body(rev_resp.json()["enrollment_token"]))).status_code == 401
+    assert (
+        await agent_client.post(
+            f"/api/v1/agents/enrollment-tokens/{rev_id}/revoke", headers=headers
+        )
+    ).status_code == 200
+    assert (
+        await agent_client.post(
+            "/agent/v1/enroll", json=_enroll_body(rev_resp.json()["enrollment_token"])
+        )
+    ).status_code == 401
 
     # 4. CIDR allowlist mismatch -> 403
     cidr_resp = await agent_client.post(
@@ -199,7 +233,9 @@ async def test_enrollment_token_security_cases(
         headers=headers,
         json={"owner_group_id": str(group.id), "label": "cidr", "allowed_cidr": "192.0.2.0/24"},
     )
-    cidr_enroll = await agent_client.post("/agent/v1/enroll", json=_enroll_body(cidr_resp.json()["enrollment_token"]))
+    cidr_enroll = await agent_client.post(
+        "/agent/v1/enroll", json=_enroll_body(cidr_resp.json()["enrollment_token"])
+    )
     assert cidr_enroll.status_code == 403
 
 
@@ -209,16 +245,28 @@ async def test_user_jwt_rejected_revoked_agent_and_cross_tenant_isolation(
 ) -> None:
     t_a = seed_tenant(store, name="Tenant A", slug="ta")
     g_a = seed_group(store, tenant_id=t_a.id, name="GA", slug="ga")
-    admin_a = seed_user(store, tenant_id=t_a.id, role=Role.TENANT_ADMIN, email="a@ta.test", group_ids=(g_a.id,))
+    admin_a = seed_user(
+        store, tenant_id=t_a.id, role=Role.TENANT_ADMIN, email="a@ta.test", group_ids=(g_a.id,)
+    )
     t_b = seed_tenant(store, name="Tenant B", slug="tb")
     g_b = seed_group(store, tenant_id=t_b.id, name="GB", slug="gb")
-    admin_b = seed_user(store, tenant_id=t_b.id, role=Role.TENANT_ADMIN, email="b@tb.test", group_ids=(g_b.id,))
+    admin_b = seed_user(
+        store, tenant_id=t_b.id, role=Role.TENANT_ADMIN, email="b@tb.test", group_ids=(g_b.id,)
+    )
 
     h_a = auth_headers_for(admin_a, test_settings, store=store)
     h_b = auth_headers_for(admin_b, test_settings, store=store)
 
-    tok = (await agent_client.post("/api/v1/agents/enrollment-tokens", headers=h_a, json={"owner_group_id": str(g_a.id), "label": "a1"})).json()
-    enrolled = (await agent_client.post("/agent/v1/enroll", json=_enroll_body(tok["enrollment_token"]))).json()
+    tok = (
+        await agent_client.post(
+            "/api/v1/agents/enrollment-tokens",
+            headers=h_a,
+            json={"owner_group_id": str(g_a.id), "label": "a1"},
+        )
+    ).json()
+    enrolled = (
+        await agent_client.post("/agent/v1/enroll", json=_enroll_body(tok["enrollment_token"]))
+    ).json()
     agent_id = enrolled["agent_id"]
     asset_id = enrolled["asset_id"]
     fp = enrolled["certificate_fingerprint_sha256"]
@@ -229,8 +277,12 @@ async def test_user_jwt_rejected_revoked_agent_and_cross_tenant_isolation(
 
     # Cross-tenant admin attempt on agents, tokens, and asset inventory -> 404
     assert (await agent_client.get(f"/api/v1/agents/{agent_id}", headers=h_b)).status_code == 404
-    assert (await agent_client.post(f"/api/v1/agents/{agent_id}/revoke", headers=h_b)).status_code == 404
-    assert (await agent_client.get(f"/api/v1/assets/{asset_id}/inventory", headers=h_b)).status_code == 404
+    assert (
+        await agent_client.post(f"/api/v1/agents/{agent_id}/revoke", headers=h_b)
+    ).status_code == 404
+    assert (
+        await agent_client.get(f"/api/v1/assets/{asset_id}/inventory", headers=h_b)
+    ).status_code == 404
 
     # Heartbeat works up to per-agent rate limit (4/60s), then 429 RATE_LIMIT_EXCEEDED
     hb_body = {
@@ -241,8 +293,14 @@ async def test_user_jwt_rejected_revoked_agent_and_cross_tenant_isolation(
         "resource_use": {"cpu_pct": 1.2, "memory_rss_bytes": 12_000_000, "spool_bytes": 0},
     }
     for _ in range(4):
-        assert (await agent_client.post("/agent/v1/heartbeat", headers={"X-Client-Cert-SHA256": fp}, json=hb_body)).status_code == 200
-    hb_limited = await agent_client.post("/agent/v1/heartbeat", headers={"X-Client-Cert-SHA256": fp}, json=hb_body)
+        assert (
+            await agent_client.post(
+                "/agent/v1/heartbeat", headers={"X-Client-Cert-SHA256": fp}, json=hb_body
+            )
+        ).status_code == 200
+    hb_limited = await agent_client.post(
+        "/agent/v1/heartbeat", headers={"X-Client-Cert-SHA256": fp}, json=hb_body
+    )
     assert hb_limited.status_code == 429
     assert hb_limited.json()["code"] == "RATE_LIMIT_EXCEEDED"
 
@@ -253,25 +311,51 @@ async def test_user_jwt_rejected_revoked_agent_and_cross_tenant_isolation(
         json={"schema_version": "1.0", "csr_pem": _generate_csr_pem()},
     )
     assert rot.status_code == 200
-    assert (await agent_client.get("/agent/v1/config", headers={"X-Client-Cert-SHA256": fp})).status_code == 200
+    assert (
+        await agent_client.get("/agent/v1/config", headers={"X-Client-Cert-SHA256": fp})
+    ).status_code == 200
 
-    assert (await agent_client.post(f"/api/v1/agents/{agent_id}/revoke", headers=h_a, json={"reason": "host compromised"})).status_code == 200
-    revoked_call = await agent_client.get("/agent/v1/config", headers={"X-Client-Cert-SHA256": rot.json()["certificate_fingerprint_sha256"]})
+    assert (
+        await agent_client.post(
+            f"/api/v1/agents/{agent_id}/revoke", headers=h_a, json={"reason": "host compromised"}
+        )
+    ).status_code == 200
+    revoked_call = await agent_client.get(
+        "/agent/v1/config",
+        headers={"X-Client-Cert-SHA256": rot.json()["certificate_fingerprint_sha256"]},
+    )
     assert revoked_call.status_code == 401
     assert revoked_call.json()["code"] == "AGENT_REVOKED"
 
 
 @pytest.mark.asyncio
 async def test_inventory_idempotency_dedup_delta_size_limits_and_malformed(
-    agent_client: AsyncClient, store: InMemoryStore, test_settings: Settings, agent_mem: AgentMemorySpace
+    agent_client: AsyncClient,
+    store: InMemoryStore,
+    test_settings: Settings,
+    agent_mem: AgentMemorySpace,
 ) -> None:
     tenant = seed_tenant(store, name="Gamma", slug="gamma")
     group = seed_group(store, tenant_id=tenant.id, name="Ops", slug="ops")
-    admin = seed_user(store, tenant_id=tenant.id, role=Role.TENANT_ADMIN, email="adm@gamma.test", group_ids=(group.id,))
+    admin = seed_user(
+        store,
+        tenant_id=tenant.id,
+        role=Role.TENANT_ADMIN,
+        email="adm@gamma.test",
+        group_ids=(group.id,),
+    )
     headers = auth_headers_for(admin, test_settings, store=store)
 
-    tok = (await agent_client.post("/api/v1/agents/enrollment-tokens", headers=headers, json={"owner_group_id": str(group.id), "label": "prod"})).json()
-    enrolled = (await agent_client.post("/agent/v1/enroll", json=_enroll_body(tok["enrollment_token"]))).json()
+    tok = (
+        await agent_client.post(
+            "/api/v1/agents/enrollment-tokens",
+            headers=headers,
+            json={"owner_group_id": str(group.id), "label": "prod"},
+        )
+    ).json()
+    enrolled = (
+        await agent_client.post("/agent/v1/enroll", json=_enroll_body(tok["enrollment_token"]))
+    ).json()
     fp = enrolled["certificate_fingerprint_sha256"]
     asset_id = enrolled["asset_id"]
 
@@ -297,11 +381,13 @@ async def test_inventory_idempotency_dedup_delta_size_limits_and_malformed(
     assert r_replay.status_code == 202 and r_replay.json()["replayed"] is True
 
     snap_diff = _snapshot_body(snapshot_id=snap1_id, sequence=2, digest="2" * 64)
-    assert (await agent_client.post(
-        "/agent/v1/inventory",
-        headers={"X-Client-Cert-SHA256": fp, "Idempotency-Key": "inv:full:000000000001"},
-        json=snap_diff,
-    )).status_code == 409
+    assert (
+        await agent_client.post(
+            "/agent/v1/inventory",
+            headers={"X-Client-Cert-SHA256": fp, "Idempotency-Key": "inv:full:000000000001"},
+            json=snap_diff,
+        )
+    ).status_code == 409
 
     # 3. Same state digest -> deduplicated=True
     r_dedup = await agent_client.post(
@@ -341,7 +427,15 @@ async def test_inventory_idempotency_dedup_delta_size_limits_and_malformed(
         "base_state_digest_sha256": digest1,
         "new_state_digest_sha256": "4" * 64,
         "packages": {
-            "added": [{"ecosystem": "deb", "name": "curl", "version": "8.5.0-2ubuntu10", "architecture": "amd64", "source": "apt"}],
+            "added": [
+                {
+                    "ecosystem": "deb",
+                    "name": "curl",
+                    "version": "8.5.0-2ubuntu10",
+                    "architecture": "amd64",
+                    "source": "apt",
+                }
+            ],
             "updated": [],
             "removed": [],
         },
@@ -361,18 +455,31 @@ async def test_inventory_idempotency_dedup_delta_size_limits_and_malformed(
 
     # 6. Oversized wire payload + gzip zip bomb -> 413; malformed JSON schema -> 422; schema 2.0 -> 400
     oversized = b'{"x":"' + (b"a" * (600 * 1024)) + b'"}'
-    assert (await agent_client.post(
-        "/agent/v1/inventory/delta",
-        headers={"X-Client-Cert-SHA256": fp, "Idempotency-Key": "inv:big:000000000001", "Content-Type": "application/json"},
-        content=oversized,
-    )).status_code == 413
+    assert (
+        await agent_client.post(
+            "/agent/v1/inventory/delta",
+            headers={
+                "X-Client-Cert-SHA256": fp,
+                "Idempotency-Key": "inv:big:000000000001",
+                "Content-Type": "application/json",
+            },
+            content=oversized,
+        )
+    ).status_code == 413
 
     bomb = gzip.compress(b'{"a":"' + (b"b" * (5 * 1024 * 1024)) + b'"}')
-    assert (await agent_client.post(
-        "/agent/v1/inventory/delta",
-        headers={"X-Client-Cert-SHA256": fp, "Idempotency-Key": "inv:bomb:00000000001", "Content-Encoding": "gzip", "Content-Type": "application/json"},
-        content=bomb,
-    )).status_code == 413
+    assert (
+        await agent_client.post(
+            "/agent/v1/inventory/delta",
+            headers={
+                "X-Client-Cert-SHA256": fp,
+                "Idempotency-Key": "inv:bomb:00000000001",
+                "Content-Encoding": "gzip",
+                "Content-Type": "application/json",
+            },
+            content=bomb,
+        )
+    ).status_code == 413
 
     malformed = await agent_client.post(
         "/agent/v1/inventory",

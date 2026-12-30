@@ -79,7 +79,7 @@ def _derive_key(master_key: str, tenant_id: UUID, collector_id: UUID) -> str:
 
     return hmac.new(
         master_key.encode("utf-8"),
-        f"kavach-collector-config-v1:{tenant_id}:{collector_id}".encode("utf-8"),
+        f"kavach-collector-config-v1:{tenant_id}:{collector_id}".encode(),
         hashlib.sha256,
     ).hexdigest()
 
@@ -242,7 +242,9 @@ class AgentlessService:
         payload: KillSwitchToggleRequest,
         ip_address: str | None = None,
     ) -> ScanControlStatusResponse:
-        await self._require_tenant_admin(principal, action="toggle_tenant_kill_switch", ip_address=ip_address)
+        await self._require_tenant_admin(
+            principal, action="toggle_tenant_kill_switch", ip_address=ip_address
+        )
         now = datetime.now(UTC)
         ctrl = await self._repo.get_or_create_tenant_control(tenant_id=principal.tenant_id)
         ctrl.kill_switch_active = payload.active
@@ -292,7 +294,9 @@ class AgentlessService:
                 reason="platform_admin_required_for_global_kill_switch",
                 ip_address=ip_address,
             )
-            raise AuthorizationError("Only platform administrators can toggle the global kill switch.")
+            raise AuthorizationError(
+                "Only platform administrators can toggle the global kill switch."
+            )
 
         now = datetime.now(UTC)
         pctrl = await self._repo.get_platform_control()
@@ -333,7 +337,9 @@ class AgentlessService:
         payload: TenantDenylistUpdateRequest,
         ip_address: str | None = None,
     ) -> ScanControlStatusResponse:
-        await self._require_tenant_admin(principal, action="update_tenant_denylist", ip_address=ip_address)
+        await self._require_tenant_admin(
+            principal, action="update_tenant_denylist", ip_address=ip_address
+        )
         try:
             normalized_cidrs = [str(n) for n in parse_cidr_list(payload.default_denylist_cidrs)]
         except ValueError as exc:
@@ -344,9 +350,7 @@ class AgentlessService:
             ) from exc
 
         normalized_hosts = [
-            h.strip().lower().rstrip(".")
-            for h in payload.default_denylist_hostnames
-            if h.strip()
+            h.strip().lower().rstrip(".") for h in payload.default_denylist_hostnames if h.strip()
         ]
         ctrl = await self._repo.get_or_create_tenant_control(tenant_id=principal.tenant_id)
         ctrl.default_denylist_cidrs = normalized_cidrs
@@ -426,7 +430,10 @@ class AgentlessService:
                 message="Scan scope must define at least one CIDR, hostname, container image, or filesystem path.",
                 status_code=422,
             )
-        if payload.allow_public_targets and not (payload.public_ownership_attestation or "").strip():
+        if (
+            payload.allow_public_targets
+            and not (payload.public_ownership_attestation or "").strip()
+        ):
             raise KavachError(
                 code=ErrorCode.VALIDATION_ERROR,
                 message="Public target authorization requires a public_ownership_attestation statement.",
@@ -494,7 +501,9 @@ class AgentlessService:
         payload: ScanScopeApproveRequest,
         ip_address: str | None = None,
     ) -> ScanScopeResponse:
-        await self._require_tenant_admin(principal, action="approve_scan_scope", ip_address=ip_address)
+        await self._require_tenant_admin(
+            principal, action="approve_scan_scope", ip_address=ip_address
+        )
         scope = await self._repo.get_scope_by_id(tenant_id=principal.tenant_id, scope_id=scope_id)
         if scope is None:
             raise NotFoundError("Scan scope not found.")
@@ -538,7 +547,9 @@ class AgentlessService:
         payload: ScanScopeRejectRequest,
         ip_address: str | None = None,
     ) -> ScanScopeResponse:
-        await self._require_tenant_admin(principal, action="reject_scan_scope", ip_address=ip_address)
+        await self._require_tenant_admin(
+            principal, action="reject_scan_scope", ip_address=ip_address
+        )
         scope = await self._repo.get_scope_by_id(tenant_id=principal.tenant_id, scope_id=scope_id)
         if scope is None:
             raise NotFoundError("Scan scope not found.")
@@ -567,7 +578,9 @@ class AgentlessService:
         payload: ScanScopeRejectRequest,
         ip_address: str | None = None,
     ) -> ScanScopeResponse:
-        await self._require_tenant_admin(principal, action="revoke_scan_scope", ip_address=ip_address)
+        await self._require_tenant_admin(
+            principal, action="revoke_scan_scope", ip_address=ip_address
+        )
         scope = await self._repo.get_scope_by_id(tenant_id=principal.tenant_id, scope_id=scope_id)
         if scope is None:
             raise NotFoundError("Scan scope not found.")
@@ -678,7 +691,9 @@ class AgentlessService:
             rate_limit_rps=decision.effective_rate_limit_rps,
             concurrency=decision.effective_concurrency,
             enabled=bool(payload.enabled),
-            next_run_at=now + timedelta(minutes=int(payload.interval_minutes)) if payload.enabled else None,
+            next_run_at=(
+                now + timedelta(minutes=int(payload.interval_minutes)) if payload.enabled else None
+            ),
             created_by_user_id=principal.user_id,
         )
         await self._repo.save_schedule(schedule)
@@ -995,7 +1010,11 @@ class AgentlessService:
                 findings_count=int(job.findings_count or 0),
                 received_at=job.completed_at or now,
             )
-        if payload.status in (ScanJobStatus.REJECTED, ScanJobStatus.FAILED, ScanJobStatus.CANCELLED):
+        if payload.status in (
+            ScanJobStatus.REJECTED,
+            ScanJobStatus.FAILED,
+            ScanJobStatus.CANCELLED,
+        ):
             job.status = payload.status.value
             job.rejection_reason = payload.rejection_reason
             job.error_message = payload.error_message
@@ -1061,7 +1080,11 @@ class AgentlessService:
         cidrs = list(targets_dict.get("cidrs") or [])
         hostnames = list(targets_dict.get("hostnames") or [])
         scan_repo = getattr(self._scan_service, "_scan_repo", None)
-        if scan_repo is not None and hasattr(scan_repo, "resolve_targeted_asset_ids") and (cidrs or hostnames):
+        if (
+            scan_repo is not None
+            and hasattr(scan_repo, "resolve_targeted_asset_ids")
+            and (cidrs or hostnames)
+        ):
             resolved_ids = await scan_repo.resolve_targeted_asset_ids(
                 tenant_id=tenant_id,
                 cidrs=cidrs,

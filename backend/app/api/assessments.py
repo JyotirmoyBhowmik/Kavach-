@@ -165,7 +165,11 @@ async def download_assessment_report_signed(
     "/assessments/reports/{report_id}/share-link",
     response_model=ReportShareLinkResponse,
     dependencies=[Depends(rate_limit_tenant("reports_write"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Mint a tenant-scoped, HMAC-signed, expiring download link for an assessment report",
 )
 async def create_assessment_report_share_link(
@@ -197,14 +201,20 @@ async def create_assessment_report_share_link(
     "/assessments/reports/{report_id}/email",
     response_model=ReportEmailDeliverResponse,
     dependencies=[Depends(rate_limit_tenant("reports_write"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Deliver an assessment report by email with signed, expiring download links",
 )
 async def email_assessment_report(
     report_id: UUID,
     payload: ReportEmailDeliverRequest,
     request: Request,
-    principal: Principal = Depends(require_role(*_GENERATE_REPORT_ROLES, required_scopes=("reports:write",))),
+    principal: Principal = Depends(
+        require_role(*_GENERATE_REPORT_ROLES, required_scopes=("reports:write",))
+    ),
     session: AsyncSession = Depends(get_tenant_db_session),
     settings: Settings = Depends(get_settings),
     service: AssessmentService = Depends(get_assessment_service),

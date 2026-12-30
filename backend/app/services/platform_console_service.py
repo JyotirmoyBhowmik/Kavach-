@@ -54,7 +54,9 @@ class PlatformConsoleService:
     @staticmethod
     def _ensure_platform_admin(principal: Principal) -> None:
         if principal.role != Role.PLATFORM_ADMIN:
-            raise AuthorizationError("Only platform administrators can access the platform console.")
+            raise AuthorizationError(
+                "Only platform administrators can access the platform console."
+            )
         if principal.api_key_id is not None:
             raise AuthorizationError("Platform console endpoints do not accept API keys.")
 
@@ -157,7 +159,10 @@ class PlatformConsoleService:
         tenant = await self._platform_repo.get_tenant_by_id(tenant_id)
         if tenant is None:
             raise NotFoundError("Tenant not found.")
-        if getattr(tenant, "status", "active") == TenantStatus.SUSPENDED.value or not tenant.is_active:
+        if (
+            getattr(tenant, "status", "active") == TenantStatus.SUSPENDED.value
+            or not tenant.is_active
+        ):
             raise ConflictError("Tenant is already suspended.")
 
         tenant.status = TenantStatus.SUSPENDED.value

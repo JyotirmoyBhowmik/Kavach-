@@ -12,7 +12,7 @@ from app.core.database import get_auth_db_session, get_self_db_session
 from app.core.errors import AuthorizationError, ErrorEnvelope, KavachError
 from app.core.etag import apply_etag_or_304
 from app.core.rate_limit import extract_client_ip, rate_limit_auth, rate_limit_tenant
-from app.core.security import Principal, Role, get_current_principal, require_role
+from app.core.security import Principal, Role, require_role
 from app.models.mobile import ClientType
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.auth_repository import AuthRepository
@@ -405,8 +405,14 @@ async def start_oidc_pkce(
     "/oidc/pkce/exchange",
     response_model=LoginResponse,
     responses={
-        400: {"model": ErrorEnvelope, "description": "PKCE verification failed or redirect_uri mismatch"},
-        401: {"model": ErrorEnvelope, "description": "Invalid state, ID token, or unprovisioned user"},
+        400: {
+            "model": ErrorEnvelope,
+            "description": "PKCE verification failed or redirect_uri mismatch",
+        },
+        401: {
+            "model": ErrorEnvelope,
+            "description": "Invalid state, ID token, or unprovisioned user",
+        },
         429: {"model": ErrorEnvelope, "description": "Rate limit exceeded"},
         502: {"model": ErrorEnvelope, "description": "Upstream OIDC provider error"},
         503: {"model": ErrorEnvelope, "description": "OIDC PKCE provider not configured"},
@@ -473,7 +479,11 @@ async def enroll_mfa(
     "/mfa/confirm",
     response_model=MfaConfirmResponse,
     dependencies=[Depends(rate_limit_tenant("mfa_confirm"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+    },
     summary="Confirm TOTP enrollment with a valid 6-digit authenticator code",
 )
 async def confirm_mfa(
@@ -506,7 +516,10 @@ async def confirm_mfa(
     "/refresh",
     response_model=TokenResponse,
     responses={
-        401: {"model": ErrorEnvelope, "description": "Invalid, expired, revoked, or reused refresh token"},
+        401: {
+            "model": ErrorEnvelope,
+            "description": "Invalid, expired, revoked, or reused refresh token",
+        },
         403: {"model": ErrorEnvelope, "description": "CSRF verification failed on cookie refresh"},
         429: {"model": ErrorEnvelope, "description": "Rate limit exceeded"},
     },
@@ -596,7 +609,11 @@ async def logout(
     "/change-password",
     response_model=ChangePasswordResponse,
     dependencies=[Depends(rate_limit_tenant("change_password"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
     summary="Change authenticated user's password and revoke all active device sessions",
 )
 async def change_password(

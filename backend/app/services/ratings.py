@@ -211,23 +211,50 @@ def compute_asset_rating(
     ceiling (default 12 pts) and can never outweigh even one critical KEV finding.
     """
     cfg = config or DEFAULT_RATING_CONFIG
-    open_items = [
-        f for f in findings if (f.status or "").strip().lower() in OPEN_RATING_STATUSES
-    ]
+    open_items = [f for f in findings if (f.status or "").strip().lower() in OPEN_RATING_STATUSES]
 
     if not open_items:
         zero_specs = (
-            ("critical_risk", "Critical Findings (80–100)", cfg.critical_diminishing_cap, "No open critical findings."),
-            ("high_risk", "High Findings (60–79)", cfg.high_diminishing_cap, "No open high findings."),
-            ("medium_risk", "Medium Findings (40–59)", cfg.medium_diminishing_cap, "No open medium findings."),
+            (
+                "critical_risk",
+                "Critical Findings (80–100)",
+                cfg.critical_diminishing_cap,
+                "No open critical findings.",
+            ),
+            (
+                "high_risk",
+                "High Findings (60–79)",
+                cfg.high_diminishing_cap,
+                "No open high findings.",
+            ),
+            (
+                "medium_risk",
+                "Medium Findings (40–59)",
+                cfg.medium_diminishing_cap,
+                "No open medium findings.",
+            ),
             ("low_risk", "Low Findings (0–39)", cfg.low_diminishing_cap, "No open low findings."),
-            ("kev_surcharge", "Known-Exploited (KEV)", cfg.kev_extra_weight, "No open CISA KEV findings."),
-            ("exposure_surcharge", "Internet-Exposed Risk", cfg.exposure_extra_weight, "No internet-exposed open findings."),
+            (
+                "kev_surcharge",
+                "Known-Exploited (KEV)",
+                cfg.kev_extra_weight,
+                "No open CISA KEV findings.",
+            ),
+            (
+                "exposure_surcharge",
+                "Internet-Exposed Risk",
+                cfg.exposure_extra_weight,
+                "No internet-exposed open findings.",
+            ),
         )
         return AssetRatingResult(
-            score=100.0, grade=grade_for_score(100.0, cfg),
-            open_findings_count=0, kev_count=0, internet_exposed_count=0,
-            total_penalty=0.0, raw_penalty=0.0,
+            score=100.0,
+            grade=grade_for_score(100.0, cfg),
+            open_findings_count=0,
+            kev_count=0,
+            internet_exposed_count=0,
+            total_penalty=0.0,
+            raw_penalty=0.0,
             contributions=tuple(
                 RatingContribution(k, lbl, 0, 0.0, cap, 0.0, msg) for k, lbl, cap, msg in zero_specs
             ),
@@ -260,7 +287,13 @@ def compute_asset_rating(
             exp_strength += ratio * ratio
 
     tier_specs = (
-        ("critical", "critical_risk", "Critical Findings (80–100)", cfg.critical_diminishing_cap, 1.1),
+        (
+            "critical",
+            "critical_risk",
+            "Critical Findings (80–100)",
+            cfg.critical_diminishing_cap,
+            1.1,
+        ),
         ("high", "high_risk", "High Findings (60–79)", cfg.high_diminishing_cap, 2.2),
         ("medium", "medium_risk", "Medium Findings (40–59)", cfg.medium_diminishing_cap, 4.0),
         ("low", "low_risk", "Low Findings (0–39)", cfg.low_diminishing_cap, 10.0),

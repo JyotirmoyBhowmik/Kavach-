@@ -70,7 +70,9 @@ class SarifScanParser(ScanParserPlugin):
             if not isinstance(run, dict):
                 record_idx += 1
                 result.errors.append(
-                    ParserErrorEntry(record_index=record_idx, message="Invalid non-object SARIF run.")
+                    ParserErrorEntry(
+                        record_index=record_idx, message="Invalid non-object SARIF run."
+                    )
                 )
                 continue
 
@@ -159,9 +161,8 @@ class SarifScanParser(ScanParserPlugin):
                 sec_score = parse_optional_float(
                     item_props.get("security-severity") or rule_props.get("security-severity")
                 )
-                severity: Severity = (
-                    normalize_severity_from_cvss(sec_score)
-                    or normalize_severity(item.get("level") or rule_meta.get("defaultConfiguration", {}).get("level"))
+                severity: Severity = normalize_severity_from_cvss(sec_score) or normalize_severity(
+                    item.get("level") or rule_meta.get("defaultConfiguration", {}).get("level")
                 )
 
                 short_desc = rule_meta.get("shortDescription")
@@ -173,9 +174,8 @@ class SarifScanParser(ScanParserPlugin):
                     or (msg.get("text") if isinstance(msg, dict) else None)
                     or rule_id
                 )
-                description = (
-                    (full_desc.get("text") if isinstance(full_desc, dict) else None)
-                    or (msg.get("text") if isinstance(msg, dict) else None)
+                description = (full_desc.get("text") if isinstance(full_desc, dict) else None) or (
+                    msg.get("text") if isinstance(msg, dict) else None
                 )
 
                 location_str: str | None = None
@@ -221,9 +221,11 @@ class SarifScanParser(ScanParserPlugin):
                         remediation=remediation,
                         references=references,
                         location=location_str[:512] if location_str else None,
-                        evidence=str(msg.get("text")).strip()
-                        if isinstance(msg, dict) and msg.get("text")
-                        else None,
+                        evidence=(
+                            str(msg.get("text")).strip()
+                            if isinstance(msg, dict) and msg.get("text")
+                            else None
+                        ),
                     )
                 )
 

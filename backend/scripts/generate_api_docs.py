@@ -43,7 +43,7 @@ def _literal_str(node: ast.AST | None) -> str:
 
 
 def _extract_tags(node: ast.AST | None) -> str:
-    if isinstance(node, (ast.List, ast.Tuple)) and node.elts:
+    if isinstance(node, ast.List | ast.Tuple) and node.elts:
         parts = [_literal_str(e) for e in node.elts if _literal_str(e)]
         if parts:
             return ", ".join(parts)
@@ -56,7 +56,15 @@ def _infer_auth_hint(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
     src = f"{decorator_src}\n{arg_src}"
     if "require_role" in src or "require_roles" in src:
         roles = []
-        for token in ("PLATFORM_ADMIN", "TENANT_ADMIN", "ANALYST", "REMEDIATOR", "AUDITOR", "EXECUTIVE", "ADMIN"):
+        for token in (
+            "PLATFORM_ADMIN",
+            "TENANT_ADMIN",
+            "ANALYST",
+            "REMEDIATOR",
+            "AUDITOR",
+            "EXECUTIVE",
+            "ADMIN",
+        ):
             if f"Role.{token}" in src:
                 roles.append(token.lower())
         if roles:
@@ -66,7 +74,9 @@ def _infer_auth_hint(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
         return "JWT / API Key"
     if "verify_internal_job" in src or "x_kavach_signature" in src.lower():
         return "HMAC-SHA256 + Nonce"
-    if "collector" in src.lower() and ("x_collector" in src.lower() or "authorization" in src.lower()):
+    if "collector" in src.lower() and (
+        "x_collector" in src.lower() or "authorization" in src.lower()
+    ):
         return "Collector Key / HMAC"
     return "Public / Signed Webhook"
 
@@ -92,9 +102,7 @@ def parse_api_file(file_path: Path) -> list[RouteDoc]:
             func_name = (
                 node.value.func.id
                 if isinstance(node.value.func, ast.Name)
-                else node.value.func.attr
-                if isinstance(node.value.func, ast.Attribute)
-                else ""
+                else node.value.func.attr if isinstance(node.value.func, ast.Attribute) else ""
             )
             if func_name == "APIRouter":
                 prefix = ""
@@ -113,7 +121,7 @@ def parse_api_file(file_path: Path) -> list[RouteDoc]:
     routes: list[RouteDoc] = []
     # Pass 2: inspect route decorators
     for node in tree.body:
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             continue
         for dec in node.decorator_list:
             if not isinstance(dec, ast.Call) or not isinstance(dec.func, ast.Attribute):
@@ -143,7 +151,9 @@ def parse_api_file(file_path: Path) -> list[RouteDoc]:
                     summary = _literal_str(kw.value)
             if not summary:
                 doc = ast.get_docstring(node) or ""
-                summary = doc.splitlines()[0].strip() if doc else node.name.replace("_", " ").capitalize()
+                summary = (
+                    doc.splitlines()[0].strip() if doc else node.name.replace("_", " ").capitalize()
+                )
 
             routes.append(
                 RouteDoc(
@@ -177,11 +187,11 @@ def render_markdown(routes: list[RouteDoc]) -> str:
         "## Global Conventions",
         "",
         "- **Base URL**: `https://api.<your-domain>` (versioned business routes under `/api/v1`; probes at `/live`, `/health`, `/ready`; signed scheduler at `/internal/jobs/run`).",
-        "- **Versioning & Deprecation**: See [`VERSIONING-AND-DEPRECATION.md`](./VERSIONING-AND-DEPRECATION.md). Every response emits `X-API-Version`; deprecated routes emit RFC 8594 `Deprecation`, `Sunset`, and `Link; rel=\"deprecation\"` headers.",
+        '- **Versioning & Deprecation**: See [`VERSIONING-AND-DEPRECATION.md`](./VERSIONING-AND-DEPRECATION.md). Every response emits `X-API-Version`; deprecated routes emit RFC 8594 `Deprecation`, `Sunset`, and `Link; rel="deprecation"` headers.',
         "- **Authentication**: `Authorization: Bearer <jwt>` (web/mobile), `X-API-Key: kvk_...` (scoped automation keys), or `HttpOnly` refresh cookie + `X-CSRF-Token` + `X-Requested-With` on `/api/v1/auth/refresh` and `/api/v1/auth/logout`.",
         "- **Tenant Isolation**: Every tenant-scoped endpoint derives `tenant_id` strictly from the verified JWT/API key principal and binds PostgreSQL RLS via `SET LOCAL app.tenant_id`.",
         "- **Standard Headers**: `X-API-Version`, `X-Request-ID`, `Retry-After` (on HTTP `429`), `ETag` (conditional `304` responses), `Deprecation`/`Sunset`/`Link` (when deprecated), and strict OWASP security headers.",
-        "- **Error Format (RFC 9457)**: Non-2xx responses return `Content-Type: application/problem+json` with `{ \"type\": \"...\", \"title\": \"...\", \"status\": 422, \"detail\": \"...\", \"instance\": \"...\", \"code\": \"...\", \"request_id\": \"...\", \"errors\": [{ \"field\": \"...\", \"loc\": [...], \"message\": \"...\", \"code\": \"...\" }] }`.",
+        '- **Error Format (RFC 9457)**: Non-2xx responses return `Content-Type: application/problem+json` with `{ "type": "...", "title": "...", "status": 422, "detail": "...", "instance": "...", "code": "...", "request_id": "...", "errors": [{ "field": "...", "loc": [...], "message": "...", "code": "..." }] }`.',
         "",
         f"Total endpoints documented: **{len(routes)}** across **{len(by_tag)}** router groups.",
         "",
@@ -201,7 +211,9 @@ def render_markdown(routes: list[RouteDoc]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Auto-generate Kavach REST API Markdown reference.")
+    parser = argparse.ArgumentParser(
+        description="Auto-generate Kavach REST API Markdown reference."
+    )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args(argv)
 

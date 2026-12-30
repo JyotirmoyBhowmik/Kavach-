@@ -55,7 +55,7 @@ def compare_semver(left: str, right: str) -> int:
 
 def compute_rollout_cohort_bucket(*, agent_id: UUID, version: str) -> int:
     """Deterministic 0..99 rollout bucket stable across retries for a given (agent_id, version)."""
-    digest = hashlib.sha256(f"{agent_id}:{version.strip()}".encode("utf-8")).digest()
+    digest = hashlib.sha256(f"{agent_id}:{version.strip()}".encode()).digest()
     return int.from_bytes(digest[:4], "big") % 100
 
 
@@ -73,7 +73,9 @@ def validate_release_download_url(raw_url: str, *, settings: Settings) -> str:
         )
 
     is_dev_or_test = settings.app_env in ("development", "test")
-    if scheme != "https" and not (is_dev_or_test and scheme == "http" and host in {"127.0.0.1", "localhost", "testserver"}):
+    if scheme != "https" and not (
+        is_dev_or_test and scheme == "http" and host in {"127.0.0.1", "localhost", "testserver"}
+    ):
         raise KavachError(
             code=ErrorCode.AGENT_RELEASE_INVALID,
             message="Artifact download_url must use https://.",
@@ -83,7 +85,13 @@ def validate_release_download_url(raw_url: str, *, settings: Settings) -> str:
     if not is_dev_or_test:
         try:
             ip = ipaddress.ip_address(host)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            if (
+                ip.is_private
+                or ip.is_loopback
+                or ip.is_link_local
+                or ip.is_reserved
+                or ip.is_multicast
+            ):
                 raise KavachError(
                     code=ErrorCode.AGENT_RELEASE_INVALID,
                     message="Artifact download_url cannot target private or loopback IP addresses.",
@@ -92,7 +100,9 @@ def validate_release_download_url(raw_url: str, *, settings: Settings) -> str:
         except ValueError:
             pass
 
-        allowed_hosts = {h.strip().lower() for h in settings.agent_release_allowed_download_hosts if h.strip()}
+        allowed_hosts = {
+            h.strip().lower() for h in settings.agent_release_allowed_download_hosts if h.strip()
+        }
         if not any(host == allowed or host.endswith(f".{allowed}") for allowed in allowed_hosts):
             raise KavachError(
                 code=ErrorCode.AGENT_RELEASE_INVALID,
@@ -117,16 +127,18 @@ def _decode_ed25519_seed(raw_secret: str) -> bytes:
             return raw
     except Exception:
         pass
-    return hashlib.sha256(f"kavach-agent-release-ed25519-v1:{cleaned}".encode("utf-8")).digest()
+    return hashlib.sha256(f"kavach-agent-release-ed25519-v1:{cleaned}".encode()).digest()
 
 
-def derive_release_signing_key(settings: Settings) -> tuple[ed25519.Ed25519PrivateKey, str, dict[str, str]]:
+def derive_release_signing_key(
+    settings: Settings,
+) -> tuple[ed25519.Ed25519PrivateKey, str, dict[str, str]]:
     """Derive or load the Ed25519 release signing key (strictly distinct from config/TLS keys)."""
     if settings.agent_release_signing_private_key is not None:
         seed = _decode_ed25519_seed(settings.agent_release_signing_private_key.get_secret_value())
     elif settings.app_env in ("development", "test"):
         seed = hashlib.sha256(
-            f"kavach-agent-release-dev-ed25519-v1:{settings.secret_key.get_secret_value()}".encode("utf-8")
+            f"kavach-agent-release-dev-ed25519-v1:{settings.secret_key.get_secret_value()}".encode()
         ).digest()
     else:
         raise KavachError(
@@ -228,7 +240,7 @@ def sign_release_manifest(
                 f"kavach-agent-artifact-v1:{version.strip()}:{art['os'].lower()}:"
                 f"{art['arch'].lower()}:{art['package_type'].lower()}:"
                 f"{int(art['size_bytes'])}:{str(art['sha256']).lower()}"
-            ).encode("utf-8")
+            ).encode()
             art_sig = private_key.sign(art_digest_msg)
             art["signature"] = base64.urlsafe_b64encode(art_sig).rstrip(b"=").decode("ascii")
         signed_artifacts.append(art)
@@ -262,11 +274,10 @@ def verify_presigned_release_manifest(
 ) -> bool:
     """Verify a CI pre-signed release manifest against configured AGENT_RELEASE_SIGNING_PUBLIC_KEYS."""
     keys = parse_configured_release_public_keys(settings)
-    if key_id not in keys:
-        if settings.app_env in ("development", "test"):
-            priv, dev_kid, _ = derive_release_signing_key(settings)
-            if dev_kid == key_id:
-                keys[dev_kid] = priv.public_key()
+    if key_id not in keys and settings.app_env in ("development", "test"):
+        priv, dev_kid, _ = derive_release_signing_key(settings)
+        if dev_kid == key_id:
+            keys[dev_kid] = priv.public_key()
     pub = keys.get(key_id)
     if pub is None:
         return False

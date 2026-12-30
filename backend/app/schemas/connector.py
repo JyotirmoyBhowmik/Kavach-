@@ -394,5 +394,3 @@ class MappingTemplateListResponse(BaseModel):
     limit: int
     next_cursor: str | None = None
     has_more: bool = False
-
-

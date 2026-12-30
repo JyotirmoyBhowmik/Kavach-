@@ -5,7 +5,7 @@ import json
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -127,7 +127,9 @@ class BaseConnector(ABC):
     allowed_hosts: tuple[str, ...] = ()
     required_credential_fields: tuple[str, ...] = ()
     optional_config_fields: tuple[str, ...] = ()
-    read_only_guidance: str = "Provide read-only API credentials scoped to vulnerability/asset export."
+    read_only_guidance: str = (
+        "Provide read-only API credentials scoped to vulnerability/asset export."
+    )
 
     def build_http_client(
         self,

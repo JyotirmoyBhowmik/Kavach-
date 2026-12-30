@@ -11,10 +11,7 @@ PRIVATE_REVALIDATE_CACHE_CONTROL = "private, no-cache"
 
 
 def _canonical_json_bytes(payload: BaseModel | dict[str, Any] | list[Any]) -> bytes:
-    if isinstance(payload, BaseModel):
-        raw = payload.model_dump(mode="json")
-    else:
-        raw = payload
+    raw = payload.model_dump(mode="json") if isinstance(payload, BaseModel) else payload
     return json.dumps(raw, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
 
 

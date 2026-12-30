@@ -136,7 +136,9 @@ class AgentOperationsService:
         ip_address: str | None = None,
     ) -> AgentGroupScheduleResponse:
         if principal.role not in (Role.PLATFORM_ADMIN, Role.TENANT_ADMIN):
-            raise AuthorizationError("Administrator privileges are required to edit agent schedules.")
+            raise AuthorizationError(
+                "Administrator privileges are required to edit agent schedules."
+            )
         group = await self._iam.get_group_by_id(
             tenant_id=principal.tenant_id, group_id=owner_group_id
         )
@@ -208,7 +210,9 @@ class AgentOperationsService:
         ip_address: str | None = None,
     ) -> AgentScanNowResponse:
         if principal.role not in (Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST):
-            raise AuthorizationError("Analyst or administrator privileges are required to trigger scan-now.")
+            raise AuthorizationError(
+                "Analyst or administrator privileges are required to trigger scan-now."
+            )
         agent = await self._agents.get_agent_by_id(tenant_id=principal.tenant_id, agent_id=agent_id)
         if agent is None:
             raise NotFoundError("Agent was not found.")
@@ -345,7 +349,10 @@ class AgentOperationsService:
                 last_seen=ag.last_seen,
                 created_at=ag.created_at,
                 collector_errors=tuple(
-                    {"collector": str(e.get("collector", "")), "error_code": str(e.get("error_code", ""))}
+                    {
+                        "collector": str(e.get("collector", "")),
+                        "error_code": str(e.get("error_code", "")),
+                    }
                     for e in (getattr(ag, "collector_errors", None) or [])
                     if isinstance(e, dict)
                 ),

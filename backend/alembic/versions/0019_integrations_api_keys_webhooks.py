@@ -131,9 +131,7 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.UniqueConstraint("tenant_id", "id", name="uq_tenant_integrations_tenant_id"),
-        sa.UniqueConstraint(
-            "tenant_id", "provider", name="uq_tenant_integrations_tenant_provider"
-        ),
+        sa.UniqueConstraint("tenant_id", "provider", name="uq_tenant_integrations_tenant_provider"),
         sa.CheckConstraint(
             "provider IN ('jira', 'servicenow')",
             name="ck_tenant_integrations_provider_valid",
@@ -217,7 +215,9 @@ def upgrade() -> None:
             name="ck_finding_tickets_provider_valid",
         ),
     )
-    op.create_index("ix_finding_tickets_tenant_finding", "finding_tickets", ["tenant_id", "finding_id"])
+    op.create_index(
+        "ix_finding_tickets_tenant_finding", "finding_tickets", ["tenant_id", "finding_id"]
+    )
     op.create_index(
         "ix_finding_tickets_tenant_provider_key",
         "finding_tickets",

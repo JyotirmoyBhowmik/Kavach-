@@ -11,9 +11,7 @@ from app.core.security import Principal, Role, enforce_object_access_with_audit
 from app.models.asset import Asset
 from app.models.connector import (
     AssetIdentifier,
-    AssetMatchCandidate,
     AssetMatchCandidateStatus,
-    AssetMergeEvent,
     FindingSource,
     FindingSourceState,
     MatchConfidenceTier,
@@ -498,14 +496,16 @@ class IdentityService:
         limit: int = 100,
     ) -> DeduplicatedFindingListResponse:
         allowed_groups = None if principal.has_tenant_wide_read else set(principal.group_ids)
-        rows, total, conflict_count, multi_source_count = await self._repo.list_deduplicated_findings(
-            tenant_id=principal.tenant_id,
-            allowed_group_ids=allowed_groups,
-            asset_id=asset_id,
-            source_filter=source_filter,
-            only_conflicts=only_conflicts,
-            status_filter=status_filter,
-            limit=limit,
+        rows, total, conflict_count, multi_source_count = (
+            await self._repo.list_deduplicated_findings(
+                tenant_id=principal.tenant_id,
+                allowed_group_ids=allowed_groups,
+                asset_id=asset_id,
+                source_filter=source_filter,
+                only_conflicts=only_conflicts,
+                status_filter=status_filter,
+                limit=limit,
+            )
         )
         return DeduplicatedFindingListResponse(
             items=[

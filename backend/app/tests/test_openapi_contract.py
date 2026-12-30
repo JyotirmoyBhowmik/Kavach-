@@ -8,7 +8,12 @@ from fastapi import APIRouter, FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from app.core.errors import PROBLEM_JSON_MEDIA_TYPE, ErrorCode
-from app.core.middleware import API_VERSION_HEADER, DEPRECATION_HEADER, SUNSET_HEADER, ApiVersionMiddleware
+from app.core.middleware import (
+    API_VERSION_HEADER,
+    DEPRECATION_HEADER,
+    SUNSET_HEADER,
+    ApiVersionMiddleware,
+)
 from app.main import create_app
 
 
@@ -28,9 +33,9 @@ def test_openapi_is_single_source_of_truth_with_problem_details_and_v1_prefix(ap
     for path, path_item in schema["paths"].items():
         if path in allowed_unprefixed:
             continue
-        assert path.startswith("/api/v1/") or path.startswith("/agent/v1/"), (
-            f"Unversioned route outside /api/v1 or /agent/v1: {path}"
-        )
+        assert path.startswith("/api/v1/") or path.startswith(
+            "/agent/v1/"
+        ), f"Unversioned route outside /api/v1 or /agent/v1: {path}"
         for method, operation in path_item.items():
             if method not in {"get", "post", "put", "patch", "delete"}:
                 continue
@@ -38,9 +43,9 @@ def test_openapi_is_single_source_of_truth_with_problem_details_and_v1_prefix(ap
             for status_code, resp_spec in responses.items():
                 if str(status_code).startswith(("4", "5")):
                     content = resp_spec.get("content", {})
-                    assert PROBLEM_JSON_MEDIA_TYPE in content, (
-                        f"{method.upper()} {path} {status_code} must document {PROBLEM_JSON_MEDIA_TYPE}"
-                    )
+                    assert (
+                        PROBLEM_JSON_MEDIA_TYPE in content
+                    ), f"{method.upper()} {path} {status_code} must document {PROBLEM_JSON_MEDIA_TYPE}"
 
 
 def test_checked_in_openapi_json_matches_fastapi_schema(app: FastAPI) -> None:
@@ -53,7 +58,9 @@ def test_checked_in_openapi_json_matches_fastapi_schema(app: FastAPI) -> None:
         committed_item = committed["paths"][path]
         for method in ("get", "post", "put", "patch", "delete"):
             if method in item:
-                assert method in committed_item, f"Missing {method.upper()} {path} in backend/openapi.json"
+                assert (
+                    method in committed_item
+                ), f"Missing {method.upper()} {path} in backend/openapi.json"
                 assert committed_item[method].get("operationId") == item[method].get("operationId")
 
 

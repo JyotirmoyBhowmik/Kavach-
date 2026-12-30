@@ -29,31 +29,31 @@ _HAS_FASTAPI = importlib.util.find_spec("fastapi") is not None
 
 
 def _approved_scope(**overrides: object) -> ScopePolicySpec:
-    base = dict(
-        scope_id=str(uuid4()),
-        status="approved",
-        cidrs=("10.20.0.0/24",),
-        hostnames=("app-prod-01.internal", "*.svc.internal"),
-        container_images=("ghcr.io/northstar/worker",),
-        filesystem_paths=("/opt/app",),
-        allowlist_cidrs=(),
-        denylist_cidrs=("10.20.0.250/32",),
-        allowlist_hostnames=(),
-        denylist_hostnames=("db-secret.svc.internal",),
-        allow_public_targets=False,
-        public_ownership_attestation=None,
-        allowed_engines=("nmap", "nuclei", "trivy"),
-        allow_intrusive_nuclei=False,
-        max_rate_limit_rps=25,
-        max_concurrency=5,
-        scan_window={
+    base = {
+        "scope_id": str(uuid4()),
+        "status": "approved",
+        "cidrs": ("10.20.0.0/24",),
+        "hostnames": ("app-prod-01.internal", "*.svc.internal"),
+        "container_images": ("ghcr.io/northstar/worker",),
+        "filesystem_paths": ("/opt/app",),
+        "allowlist_cidrs": (),
+        "denylist_cidrs": ("10.20.0.250/32",),
+        "allowlist_hostnames": (),
+        "denylist_hostnames": ("db-secret.svc.internal",),
+        "allow_public_targets": False,
+        "public_ownership_attestation": None,
+        "allowed_engines": ("nmap", "nuclei", "trivy"),
+        "allow_intrusive_nuclei": False,
+        "max_rate_limit_rps": 25,
+        "max_concurrency": 5,
+        "scan_window": {
             "always_open": False,
             "allowed_days": [0, 1, 2, 3, 4, 5, 6],
             "start_utc_hhmm": "01:00",
             "end_utc_hhmm": "05:00",
         },
-        authorization_statement="Approved by tenant_admin under CHG-4418",
-    )
+        "authorization_statement": "Approved by tenant_admin under CHG-4418",
+    }
     base.update(overrides)
     return ScopePolicySpec(**base)  # type: ignore[arg-type]
 
@@ -337,7 +337,9 @@ class NmapParserIntegrationTests(unittest.TestCase):
         self.assertEqual(parsed.findings[1].severity.value, "medium")
 
 
-@unittest.skipUnless(_HAS_FASTAPI, "fastapi/sqlalchemy/pydantic required for RBAC & deduplication tests")
+@unittest.skipUnless(
+    _HAS_FASTAPI, "fastapi/sqlalchemy/pydantic required for RBAC & deduplication tests"
+)
 class AgentlessDeduplicationAndRbacTests(unittest.TestCase):
     def test_identity_engine_deduplicates_agent_and_agentless_findings(self) -> None:
         from app.services.identity_engine import (

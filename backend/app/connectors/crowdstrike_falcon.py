@@ -134,10 +134,16 @@ class FalconTokenProvider:
             err_detail = f"HTTP {response.status_code}"
             try:
                 body = response.json()
-                if isinstance(body, Mapping) and isinstance(body.get("errors"), list) and body["errors"]:
+                if (
+                    isinstance(body, Mapping)
+                    and isinstance(body.get("errors"), list)
+                    and body["errors"]
+                ):
                     first_err = body["errors"][0]
                     if isinstance(first_err, Mapping):
-                        err_msg = str(first_err.get("message") or first_err.get("code") or "").strip()
+                        err_msg = str(
+                            first_err.get("message") or first_err.get("code") or ""
+                        ).strip()
                         if err_msg:
                             err_detail = f"HTTP {response.status_code}: {err_msg}"
             except Exception:
@@ -193,8 +199,16 @@ def build_crowdstrike_falcon_setup_guide() -> dict[str, Any]:
             "Kavach never installs an agent and only reads vulnerability results via the Falcon Spotlight API."
         ),
         "clouds": [
-            {"id": "us-1", "label": "US-1 (Commercial)", "base_url": FALCON_CLOUD_BASE_URLS["us-1"]},
-            {"id": "us-2", "label": "US-2 (Commercial)", "base_url": FALCON_CLOUD_BASE_URLS["us-2"]},
+            {
+                "id": "us-1",
+                "label": "US-1 (Commercial)",
+                "base_url": FALCON_CLOUD_BASE_URLS["us-1"],
+            },
+            {
+                "id": "us-2",
+                "label": "US-2 (Commercial)",
+                "base_url": FALCON_CLOUD_BASE_URLS["us-2"],
+            },
             {"id": "eu-1", "label": "EU-1 (Europe)", "base_url": FALCON_CLOUD_BASE_URLS["eu-1"]},
             {
                 "id": "us-gov-1",
@@ -316,7 +330,7 @@ def _map_falcon_status(raw_status: Any) -> tuple[FindingSourceState, str]:
 def _map_criticality(raw_criticality: Any) -> int | None:
     if raw_criticality is None:
         return None
-    if isinstance(raw_criticality, (int, float)):
+    if isinstance(raw_criticality, int | float):
         return max(1, min(5, int(round(float(raw_criticality)))))
     cleaned = str(raw_criticality).strip().lower()
     mapping = {
@@ -441,7 +455,9 @@ def normalize_spotlight_vulnerability(
             short_host = hostname_raw.split(".", 1)[0].strip().lower()
             if short_host:
                 identifiers.append(
-                    NormalizedAssetIdentifier(kind=AssetIdentifierKind.HOSTNAME, value=short_host[:255])
+                    NormalizedAssetIdentifier(
+                        kind=AssetIdentifierKind.HOSTNAME, value=short_host[:255]
+                    )
                 )
         else:
             identifiers.append(
@@ -468,7 +484,9 @@ def normalize_spotlight_vulnerability(
                 collected_ips.append(ip_str)
 
     for ip_val in collected_ips:
-        identifiers.append(NormalizedAssetIdentifier(kind=AssetIdentifierKind.IP, value=ip_val[:64]))
+        identifiers.append(
+            NormalizedAssetIdentifier(kind=AssetIdentifierKind.IP, value=ip_val[:64])
+        )
 
     if instance_id:
         identifiers.append(
@@ -556,13 +574,15 @@ def normalize_spotlight_vulnerability(
         if not isinstance(app, Mapping):
             continue
         pnv = str(app.get("product_name_version") or "").strip()
-        p_name = str(
-            app.get("product_name_normalized") or app.get("product_name") or ""
-        ).strip()
+        p_name = str(app.get("product_name_normalized") or app.get("product_name") or "").strip()
         p_ver = str(app.get("product_version") or app.get("version") or "").strip()
         p_vendor = str(app.get("vendor_normalized") or app.get("vendor") or "").strip()
         if pnv:
-            label = f"{p_vendor}:{pnv}" if (p_vendor and not pnv.lower().startswith(p_vendor.lower())) else pnv
+            label = (
+                f"{p_vendor}:{pnv}"
+                if (p_vendor and not pnv.lower().startswith(p_vendor.lower()))
+                else pnv
+            )
         elif p_name:
             base_label = f"{p_vendor}:{p_name}" if p_vendor else p_name
             label = f"{base_label}@{p_ver}" if p_ver else base_label
@@ -904,7 +924,9 @@ class CrowdStrikeFalconConnector(BaseConnector):
 
         try:
             # Force fresh OAuth2 authentication during explicit credential test
-            await token_provider.get_token(force_refresh=True, deadline_monotonic=effective_deadline)
+            await token_provider.get_token(
+                force_refresh=True, deadline_monotonic=effective_deadline
+            )
             probe_url = f"{base_url}{FALCON_SPOTLIGHT_COMBINED_VULNS_PATH}"
             response = await self._authorized_get(
                 http_client=http_client,

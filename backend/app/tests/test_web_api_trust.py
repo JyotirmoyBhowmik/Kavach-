@@ -224,7 +224,9 @@ async def test_cors_rejects_disallowed_origin_on_preflight_and_requests() -> Non
 
 
 @pytest.mark.asyncio
-async def test_refresh_cookie_attributes_are_host_only_secure_httponly_samesite_lax_auth_scoped() -> None:
+async def test_refresh_cookie_attributes_are_host_only_secure_httponly_samesite_lax_auth_scoped() -> (
+    None
+):
     app, settings, _store, user = _build_trust_app()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url=PROD_API_ORIGIN) as client:
@@ -413,7 +415,9 @@ async def test_auth_session_returns_user_tenant_roles_etag_and_security_headers(
 # ---------------------------------------------------------------------------
 
 
-def test_cors_and_frontend_url_validation_rejects_wildcards_and_insecure_production_config() -> None:
+def test_cors_and_frontend_url_validation_rejects_wildcards_and_insecure_production_config() -> (
+    None
+):
     assert parse_and_validate_cors_origins(
         "https://kavach.jyotirmoyb.com/ , https://admin.kavach.jyotirmoyb.com/"
     ) == ["https://kavach.jyotirmoyb.com", "https://admin.kavach.jyotirmoyb.com"]
@@ -486,4 +490,3 @@ def test_unhandled_exception_middleware_wraps_acting_audit_inside_cors() -> None
     assert names.index("UnhandledExceptionMiddleware") < names.index("RequestBodyLimitMiddleware")
     assert names.index("UnhandledExceptionMiddleware") < names.index("ApiVersionMiddleware")
     assert names.index("UnhandledExceptionMiddleware") < names.index("ActingAuditMiddleware")
-

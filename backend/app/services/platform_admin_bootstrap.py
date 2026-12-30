@@ -30,7 +30,9 @@ async def execute_create_first_tenant_admin(
     ip_address: str | None = None,
 ) -> UserSummary:
     if principal.role != Role.PLATFORM_ADMIN or principal.api_key_id is not None:
-        raise AuthorizationError("Only platform administrators can provision the first tenant admin.")
+        raise AuthorizationError(
+            "Only platform administrators can provision the first tenant admin."
+        )
 
     tenant = await platform_repo.get_tenant_by_id(tenant_id)
     if tenant is None or getattr(tenant, "deleted_at", None) is not None:
@@ -78,9 +80,7 @@ async def execute_create_first_tenant_admin(
         password_hash=hash_password(payload.password),
         auth_provider="local",
         is_active=True,
-        mfa_enrollment_required=bool(
-            (tenant.settings or {}).get("mfa_required_for_admins", True)
-        ),
+        mfa_enrollment_required=bool((tenant.settings or {}).get("mfa_required_for_admins", True)),
         must_change_password=payload.must_change_password,
     )
     saved = await iam_repo.save_user(user)

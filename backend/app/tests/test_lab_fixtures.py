@@ -51,7 +51,13 @@ class LabFixturesAndRunnerTests(unittest.TestCase):
 
         cves = {c for a in advisories for c in (a.advisory_id, *a.aliases) if c.startswith("CVE-")}
         self.assertTrue(
-            {"CVE-2024-0727", "CVE-2023-6129", "CVE-2023-38545", "CVE-2023-45853", "CVE-2023-5363"}.issubset(cves)
+            {
+                "CVE-2024-0727",
+                "CVE-2023-6129",
+                "CVE-2023-38545",
+                "CVE-2023-45853",
+                "CVE-2023-5363",
+            }.issubset(cves)
         )
         self.assertIn("CVE-2023-38545", epss_scores)
 

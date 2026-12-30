@@ -132,7 +132,9 @@ class AssessmentRepository(TenantScopedRepository):
                 )
                 .order_by(Agent.last_seen.desc().nullslast())
             )
-            for aid, os_fam, os_name, os_ver, _seen in (await self._session.execute(agent_stmt)).all():
+            for aid, os_fam, os_name, os_ver, _seen in (
+                await self._session.execute(agent_stmt)
+            ).all():
                 if aid not in agent_os_by_asset:
                     agent_os_by_asset[aid] = (os_fam, os_name, os_ver)
 
@@ -298,7 +300,9 @@ class AssessmentRepository(TenantScopedRepository):
         stmt = (
             select(VulnerabilityAssessment)
             .where(VulnerabilityAssessment.tenant_id == tid)
-            .order_by(desc(VulnerabilityAssessment.captured_at), desc(VulnerabilityAssessment.created_at))
+            .order_by(
+                desc(VulnerabilityAssessment.captured_at), desc(VulnerabilityAssessment.created_at)
+            )
             .limit(limit)
         )
         return list((await self._session.execute(stmt)).scalars().all())
@@ -328,7 +332,9 @@ class AssessmentRepository(TenantScopedRepository):
                 return cand
             if scope_type == "tenant":
                 return cand
-            if scope_type == "assets" and sorted(cand.asset_ids or []) == sorted(normalized_asset_ids):
+            if scope_type == "assets" and sorted(cand.asset_ids or []) == sorted(
+                normalized_asset_ids
+            ):
                 return cand
         return None
 

@@ -44,7 +44,9 @@ def upgrade() -> None:
         "tenants",
         "status IN ('active', 'suspended')",
     )
-    op.execute("UPDATE tenants SET status = CASE WHEN is_active THEN 'active' ELSE 'suspended' END;")
+    op.execute(
+        "UPDATE tenants SET status = CASE WHEN is_active THEN 'active' ELSE 'suspended' END;"
+    )
 
     # ------------------------------------------------------------------
     # 2. platform_acting_sessions (time-boxed server-tracked act-as tokens)
@@ -289,7 +291,9 @@ def downgrade() -> None:
     op.drop_index("ix_platform_audit_logs_created_id_desc", table_name="platform_audit_logs")
     op.drop_table("platform_audit_logs")
 
-    op.execute("DROP POLICY IF EXISTS p_platform_acting_sessions_isolation ON platform_acting_sessions;")
+    op.execute(
+        "DROP POLICY IF EXISTS p_platform_acting_sessions_isolation ON platform_acting_sessions;"
+    )
     op.drop_index("ix_platform_acting_sessions_target", table_name="platform_acting_sessions")
     op.drop_index("ix_platform_acting_sessions_actor", table_name="platform_acting_sessions")
     op.drop_table("platform_acting_sessions")

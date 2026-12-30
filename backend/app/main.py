@@ -65,7 +65,9 @@ async def _record_acting_request_dual_audit(
     req_id: str | None,
 ) -> None:
     """Persist every request executed while acting into BOTH target tenant audit_logs and platform_audit_logs."""
-    outcome = "success" if status_code < 400 else ("denied" if status_code in (401, 403) else "failure")
+    outcome = (
+        "success" if status_code < 400 else ("denied" if status_code in (401, 403) else "failure")
+    )
     target_id = f"{method} {path}"[:64]
     session_factory = get_session_factory()
 

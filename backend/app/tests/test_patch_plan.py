@@ -28,7 +28,11 @@ from app.services.remediation_loop import (
 
 def _compare_for_eco(installed: str, target: str, ecosystem: str) -> int:
     eco = ecosystem.lower()
-    rtype = "DPKG" if eco.startswith("deb") else "RPM" if eco.startswith("rpm") else "APK" if eco.startswith("apk") else "SEMVER"
+    rtype = (
+        "DPKG"
+        if eco.startswith("deb")
+        else "RPM" if eco.startswith("rpm") else "APK" if eco.startswith("apk") else "SEMVER"
+    )
     return compare_ecosystem_version(rtype, ecosystem, installed, target)
 
 
@@ -111,14 +115,20 @@ class PatchPlanTests(unittest.TestCase):
         self.assertIn("reboot", (kernel.reboot_reason or "").lower())
 
     def test_os_specific_commands_and_reboot_detection(self) -> None:
-        deb = build_os_upgrade_command(ecosystem="deb:debian:12", package_name="curl", target_version="7.88.1-10+deb12u6")
+        deb = build_os_upgrade_command(
+            ecosystem="deb:debian:12", package_name="curl", target_version="7.88.1-10+deb12u6"
+        )
         self.assertEqual(deb.command, "apt-get update && apt-get install curl=7.88.1-10+deb12u6")
         self.assertIn("Suggestion", deb.disclaimer)
 
-        rpm = build_os_upgrade_command(ecosystem="rpm:rocky:9", package_name="openssl", target_version="3.0.7-27.el9")
+        rpm = build_os_upgrade_command(
+            ecosystem="rpm:rocky:9", package_name="openssl", target_version="3.0.7-27.el9"
+        )
         self.assertEqual(rpm.command, "dnf upgrade openssl-3.0.7-27.el9")
 
-        apk = build_os_upgrade_command(ecosystem="apk:alpine:3.19", package_name="musl", target_version="1.2.4_git20230717-r4")
+        apk = build_os_upgrade_command(
+            ecosystem="apk:alpine:3.19", package_name="musl", target_version="1.2.4_git20230717-r4"
+        )
         self.assertEqual(apk.command, "apk update && apk upgrade musl")
 
         win = build_os_upgrade_command(
@@ -131,7 +141,9 @@ class PatchPlanTests(unittest.TestCase):
         self.assertIn("KB5034129", win.command)
         self.assertIn("Windows Update", win.command)
 
-        reboot_win, _ = detect_reboot_required(package_name="windows-os", ecosystem="windows:server:2022", kb_article_ids=["KB5034129"])
+        reboot_win, _ = detect_reboot_required(
+            package_name="windows-os", ecosystem="windows:server:2022", kb_article_ids=["KB5034129"]
+        )
         self.assertTrue(reboot_win)
         reboot_curl, _ = detect_reboot_required(package_name="curl", ecosystem="deb:debian:12")
         self.assertFalse(reboot_curl)
@@ -148,7 +160,11 @@ class PatchPlanTests(unittest.TestCase):
                 risk_score=85.0,
                 cvss_score=9.8,
                 is_kev=True,
-                match_evidence={"package_name": "openssl", "ecosystem": "deb:debian:12", "fixed_version": "3.0.14-1"},
+                match_evidence={
+                    "package_name": "openssl",
+                    "ecosystem": "deb:debian:12",
+                    "fixed_version": "3.0.14-1",
+                },
             ),
             PatchFindingInput(
                 finding_id="f-o2",
@@ -160,7 +176,11 @@ class PatchPlanTests(unittest.TestCase):
                 risk_score=80.0,
                 cvss_score=9.8,
                 is_kev=True,
-                match_evidence={"package_name": "openssl", "ecosystem": "deb:debian:12", "fixed_version": "3.0.14-1"},
+                match_evidence={
+                    "package_name": "openssl",
+                    "ecosystem": "deb:debian:12",
+                    "fixed_version": "3.0.14-1",
+                },
             ),
             PatchFindingInput(
                 finding_id="f-o3",
@@ -171,7 +191,11 @@ class PatchPlanTests(unittest.TestCase):
                 severity="high",
                 risk_score=65.0,
                 cvss_score=7.5,
-                match_evidence={"package_name": "openssl", "ecosystem": "deb:debian:12", "fixed_version": "3.0.14-1"},
+                match_evidence={
+                    "package_name": "openssl",
+                    "ecosystem": "deb:debian:12",
+                    "fixed_version": "3.0.14-1",
+                },
             ),
             PatchFindingInput(
                 finding_id="f-c1",
@@ -182,7 +206,11 @@ class PatchPlanTests(unittest.TestCase):
                 severity="low",
                 risk_score=20.0,
                 cvss_score=3.7,
-                match_evidence={"package_name": "curl", "ecosystem": "deb:debian:12", "fixed_version": "7.88.1-10"},
+                match_evidence={
+                    "package_name": "curl",
+                    "ecosystem": "deb:debian:12",
+                    "fixed_version": "7.88.1-10",
+                },
             ),
             PatchFindingInput(
                 finding_id="f-wf",
@@ -193,7 +221,12 @@ class PatchPlanTests(unittest.TestCase):
                 severity="low",
                 risk_score=15.0,
                 cvss_score=3.1,
-                match_evidence={"package_name": "wget", "ecosystem": "deb:debian:12", "status_from_source": "wont_fix", "wont_fix": True},
+                match_evidence={
+                    "package_name": "wget",
+                    "ecosystem": "deb:debian:12",
+                    "status_from_source": "wont_fix",
+                    "wont_fix": True,
+                },
             ),
             PatchFindingInput(
                 finding_id="f-nf",

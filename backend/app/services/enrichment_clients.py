@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
@@ -154,10 +155,8 @@ async def _request_json_with_retry(
             retry_after = response.headers.get("Retry-After")
             delay = backoff_base_seconds * (2 ** (attempt - 1))
             if retry_after:
-                try:
+                with contextlib.suppress(ValueError):
                     delay = max(0.1, min(float(retry_after.strip()), 30.0))
-                except ValueError:
-                    pass
             await sleep_fn(delay)
             continue
 
@@ -325,9 +324,7 @@ class NvdClient:
         """Fetch enrichment details for a bounded batch of specific CVEs."""
         normalized = list(
             dict.fromkeys(
-                c.strip().upper()
-                for c in cve_ids
-                if c and c.strip().upper().startswith("CVE-")
+                c.strip().upper() for c in cve_ids if c and c.strip().upper().startswith("CVE-")
             )
         )[:max_cves]
         if not normalized:
@@ -374,7 +371,9 @@ class NvdClient:
         try:
             await self._throttle()
             params = {
-                "lastModStartDate": last_mod_start.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000"),
+                "lastModStartDate": last_mod_start.astimezone(UTC).strftime(
+                    "%Y-%m-%dT%H:%M:%S.000"
+                ),
                 "lastModEndDate": last_mod_end.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000"),
                 "startIndex": str(max(0, start_index)),
                 "resultsPerPage": str(max(1, min(results_per_page, 2000))),
@@ -474,13 +473,17 @@ class CisaKevClient:
                 cwes = raw.get("cwes") or []
                 first_cwe = (
                     str(cwes[0]).strip().upper()[:64]
-                    if isinstance(cwes, list) and cwes and str(cwes[0]).strip().upper().startswith("CWE-")
+                    if isinstance(cwes, list)
+                    and cwes
+                    and str(cwes[0]).strip().upper().startswith("CWE-")
                     else None
                 )
                 entries.append(
                     KevCatalogEntry(
                         cve_id=cve_id,
-                        vulnerability_name=str(raw.get("vulnerabilityName") or cve_id).strip()[:300],
+                        vulnerability_name=str(raw.get("vulnerabilityName") or cve_id).strip()[
+                            :300
+                        ],
                         short_description=(
                             str(raw["shortDescription"]).strip()
                             if raw.get("shortDescription")
@@ -510,9 +513,7 @@ class CisaKevClient:
                     else None
                 ),
                 date_released=(
-                    str(payload["dateReleased"]).strip()
-                    if payload.get("dateReleased")
-                    else None
+                    str(payload["dateReleased"]).strip() if payload.get("dateReleased") else None
                 ),
                 etag=resp_headers.get("ETag") or resp_headers.get("etag") or etag,
                 entries=tuple(entries),
@@ -554,9 +555,7 @@ class EpssClient:
     async def fetch_scores(self, cve_ids: Sequence[str]) -> list[EpssScoreEntry]:
         normalized = list(
             dict.fromkeys(
-                c.strip().upper()
-                for c in cve_ids
-                if c and c.strip().upper().startswith("CVE-")
+                c.strip().upper() for c in cve_ids if c and c.strip().upper().startswith("CVE-")
             )
         )
         if not normalized:

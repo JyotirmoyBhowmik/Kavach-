@@ -24,11 +24,18 @@ def _str_val(node: ast.AST | None) -> str | None:
 
 
 def _num_val(node: ast.AST | None) -> int | float | None:
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+    if (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, int | float)
+        and not isinstance(node.value, bool)
+    ):
         return node.value
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant):
-        if isinstance(node.operand.value, (int, float)):
-            return -node.operand.value
+    if (
+        isinstance(node, ast.UnaryOp)
+        and isinstance(node.op, ast.USub)
+        and isinstance(node.operand, ast.Constant)
+    ) and isinstance(node.operand.value, int | float):
+        return -node.operand.value
     return None
 
 
@@ -46,7 +53,9 @@ def _join_path(prefix: str, path: str) -> str:
     return (f"{base}{sub}" if base else sub).replace("//", "/")
 
 
-def _collect_types() -> tuple[dict[str, list[Any]], dict[str, tuple[list[str], list[ast.AnnAssign]]]]:
+def _collect_types() -> (
+    tuple[dict[str, list[Any]], dict[str, tuple[list[str], list[ast.AnnAssign]]]]
+):
     enums: dict[str, list[Any]] = {}
     models: dict[str, tuple[list[str], list[ast.AnnAssign]]] = {}
     for folder in ("models", "schemas", "core"):
@@ -65,7 +74,11 @@ def _collect_types() -> tuple[dict[str, list[Any]], dict[str, tuple[list[str], l
                     if vals:
                         enums[node.name] = vals
                 elif any("BaseModel" in b for b in bases):
-                    fields = [s for s in node.body if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name)]
+                    fields = [
+                        s
+                        for s in node.body
+                        if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name)
+                    ]
                     models[node.name] = (bases, fields)
     return enums, models
 
@@ -76,7 +89,9 @@ def _split_union(ann: ast.AST) -> list[ast.AST]:
     return [ann]
 
 
-def _ann_to_schema(ann: ast.AST, enums: dict[str, list[Any]], models: dict[str, Any]) -> dict[str, Any]:
+def _ann_to_schema(
+    ann: ast.AST, enums: dict[str, list[Any]], models: dict[str, Any]
+) -> dict[str, Any]:
     if isinstance(ann, ast.Constant) and ann.value is None:
         return {"type": "null"}
     if isinstance(ann, ast.BinOp) and isinstance(ann.op, ast.BitOr):
@@ -94,12 +109,19 @@ def _ann_to_schema(ann: ast.AST, enums: dict[str, list[Any]], models: dict[str, 
         if base in {"list", "List", "Sequence", "set"}:
             return {"type": "array", "items": _ann_to_schema(sl, enums, models)}
         if base in {"dict", "Dict"} and isinstance(sl, ast.Tuple) and len(sl.elts) == 2:
-            return {"type": "object", "additionalProperties": _ann_to_schema(sl.elts[1], enums, models)}
+            return {
+                "type": "object",
+                "additionalProperties": _ann_to_schema(sl.elts[1], enums, models),
+            }
         if base == "Literal":
             elts = list(sl.elts) if isinstance(sl, ast.Tuple) else [sl]
             vals = [e.value for e in elts if isinstance(e, ast.Constant)]
             if len(vals) == 1:
-                t = "boolean" if isinstance(vals[0], bool) else "integer" if isinstance(vals[0], int) else "string"
+                t = (
+                    "boolean"
+                    if isinstance(vals[0], bool)
+                    else "integer" if isinstance(vals[0], int) else "string"
+                )
                 return {"const": vals[0], "type": t}
             return {"enum": vals, "type": "string"}
     if isinstance(ann, ast.Name):
@@ -129,11 +151,17 @@ def _ann_to_schema(ann: ast.AST, enums: dict[str, list[Any]], models: dict[str, 
     return {"type": "object", "additionalProperties": True}
 
 
-def _apply_field_meta(prop: dict[str, Any], value_node: ast.AST | None) -> tuple[dict[str, Any], bool]:
+def _apply_field_meta(
+    prop: dict[str, Any], value_node: ast.AST | None
+) -> tuple[dict[str, Any], bool]:
     """Apply Field(...) metadata and return (schema, is_required)."""
     if value_node is None:
         return prop, True
-    if not (isinstance(value_node, ast.Call) and isinstance(value_node.func, ast.Name) and value_node.func.id in {"Field", "Query", "Header", "Path", "Form", "File", "Body"}):
+    if not (
+        isinstance(value_node, ast.Call)
+        and isinstance(value_node.func, ast.Name)
+        and value_node.func.id in {"Field", "Query", "Header", "Path", "Form", "File", "Body"}
+    ):
         return prop, False
     required = True
     if value_node.args:
@@ -142,7 +170,11 @@ def _apply_field_meta(prop: dict[str, Any], value_node: ast.AST | None) -> tuple
             required = False
     for kw in value_node.keywords:
         if kw.arg in {"default", "default_factory"}:
-            if not (kw.arg == "default" and isinstance(kw.value, ast.Constant) and kw.value.value is Ellipsis):
+            if not (
+                kw.arg == "default"
+                and isinstance(kw.value, ast.Constant)
+                and kw.value.value is Ellipsis
+            ):
                 required = False
         elif kw.arg == "description" and (s := _str_val(kw.value)):
             prop["description"] = s
@@ -157,7 +189,9 @@ def _apply_field_meta(prop: dict[str, Any], value_node: ast.AST | None) -> tuple
     return prop, required
 
 
-def _build_schemas(enums: dict[str, list[Any]], models: dict[str, tuple[list[str], list[ast.AnnAssign]]]) -> dict[str, Any]:
+def _build_schemas(
+    enums: dict[str, list[Any]], models: dict[str, tuple[list[str], list[ast.AnnAssign]]]
+) -> dict[str, Any]:
     schemas: dict[str, Any] = {}
     for name, vals in sorted(enums.items()):
         schemas[name] = {"title": name, "type": "string", "enum": vals}
@@ -211,14 +245,18 @@ def _parse_routes(enums: dict[str, list[Any]], models: dict[str, Any]) -> dict[s
         routers: dict[str, tuple[str, list[str]]] = {}
         for node in tree.body:
             if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
-                fn = node.value.func.id if isinstance(node.value.func, ast.Name) else getattr(node.value.func, "attr", "")
+                fn = (
+                    node.value.func.id
+                    if isinstance(node.value.func, ast.Name)
+                    else getattr(node.value.func, "attr", "")
+                )
                 if fn == "APIRouter":
                     prefix = ""
                     tags = [py.stem]
                     for kw in node.value.keywords:
                         if kw.arg == "prefix" and (v := _str_val(kw.value)) is not None:
                             prefix = v
-                        elif kw.arg == "tags" and isinstance(kw.value, (ast.List, ast.Tuple)):
+                        elif kw.arg == "tags" and isinstance(kw.value, ast.List | ast.Tuple):
                             parsed = [s for e in kw.value.elts if (s := _str_val(e))]
                             if parsed:
                                 tags = parsed
@@ -227,10 +265,14 @@ def _parse_routes(enums: dict[str, list[Any]], models: dict[str, Any]) -> dict[s
                             routers[tgt.id] = (prefix, tags)
 
         for node in tree.body:
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 continue
             for dec in node.decorator_list:
-                if not (isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute) and isinstance(dec.func.value, ast.Name)):
+                if not (
+                    isinstance(dec, ast.Call)
+                    and isinstance(dec.func, ast.Attribute)
+                    and isinstance(dec.func.value, ast.Name)
+                ):
                     continue
                 method = dec.func.attr.lower()
                 router_var = dec.func.value.id
@@ -252,7 +294,11 @@ def _parse_routes(enums: dict[str, list[Any]], models: dict[str, Any]) -> dict[s
                     op["summary"] = s
                 if "description" in kw_map and (d := _str_val(kw_map["description"])):
                     op["description"] = d
-                if "deprecated" in kw_map and isinstance(kw_map["deprecated"], ast.Constant) and kw_map["deprecated"].value is True:
+                if (
+                    "deprecated" in kw_map
+                    and isinstance(kw_map["deprecated"], ast.Constant)
+                    and kw_map["deprecated"].value is True
+                ):
                     op["deprecated"] = True
 
                 path_param_names = set(_PATH_PARAM_RE.findall(full_path))
@@ -263,14 +309,20 @@ def _parse_routes(enums: dict[str, list[Any]], models: dict[str, Any]) -> dict[s
                 form_req: list[str] = []
 
                 all_args = list(node.args.posonlyargs) + list(node.args.args)
-                defaults = [None] * (len(all_args) - len(node.args.defaults)) + list(node.args.defaults)
+                defaults = [None] * (len(all_args) - len(node.args.defaults)) + list(
+                    node.args.defaults
+                )
                 for arg, default_node in zip(all_args, defaults, strict=True):
                     if arg.annotation is None:
                         continue
                     ann_name = arg.annotation.id if isinstance(arg.annotation, ast.Name) else ""
                     if ann_name in _IGNORED_PARAM_TYPES:
                         continue
-                    if isinstance(default_node, ast.Call) and isinstance(default_node.func, ast.Name) and default_node.func.id == "Depends":
+                    if (
+                        isinstance(default_node, ast.Call)
+                        and isinstance(default_node.func, ast.Name)
+                        and default_node.func.id == "Depends"
+                    ):
                         continue
                     # Ignore auth dependency hints written as Depends(...) or annotated params
                     def_src = ast.unparse(default_node) if default_node is not None else ""
@@ -279,7 +331,9 @@ def _parse_routes(enums: dict[str, list[Any]], models: dict[str, Any]) -> dict[s
                     schema_obj = _ann_to_schema(arg.annotation, enums, models)
                     schema_obj, is_req = _apply_field_meta(dict(schema_obj), default_node)
                     if arg.arg in path_param_names:
-                        params.append({"name": arg.arg, "in": "path", "required": True, "schema": schema_obj})
+                        params.append(
+                            {"name": arg.arg, "in": "path", "required": True, "schema": schema_obj}
+                        )
                     elif "File(" in def_src or "Form(" in def_src or ann_name == "UploadFile":
                         form_props[arg.arg] = schema_obj
                         if is_req:
@@ -290,14 +344,41 @@ def _parse_routes(enums: dict[str, list[Any]], models: dict[str, Any]) -> dict[s
                             for hkw in default_node.keywords:
                                 if hkw.arg == "alias" and (a := _str_val(hkw.value)):
                                     alias = a
-                        params.append({"name": alias, "in": "header", "required": is_req, "schema": schema_obj})
-                    elif "Query(" in def_src or (ann_name not in models and method in {"get", "delete"}):
-                        params.append({"name": arg.arg, "in": "query", "required": is_req, "schema": schema_obj})
-                    elif ann_name in models or "Body(" in def_src or (method in {"post", "put", "patch"} and default_node is None):
+                        params.append(
+                            {
+                                "name": alias,
+                                "in": "header",
+                                "required": is_req,
+                                "schema": schema_obj,
+                            }
+                        )
+                    elif "Query(" in def_src or (
+                        ann_name not in models and method in {"get", "delete"}
+                    ):
+                        params.append(
+                            {
+                                "name": arg.arg,
+                                "in": "query",
+                                "required": is_req,
+                                "schema": schema_obj,
+                            }
+                        )
+                    elif (
+                        ann_name in models
+                        or "Body(" in def_src
+                        or (method in {"post", "put", "patch"} and default_node is None)
+                    ):
                         body_schema = schema_obj
                         body_required = is_req
                     else:
-                        params.append({"name": arg.arg, "in": "query", "required": is_req, "schema": schema_obj})
+                        params.append(
+                            {
+                                "name": arg.arg,
+                                "in": "query",
+                                "required": is_req,
+                                "schema": schema_obj,
+                            }
+                        )
 
                 if params:
                     op["parameters"] = params
@@ -305,9 +386,15 @@ def _parse_routes(enums: dict[str, list[Any]], models: dict[str, Any]) -> dict[s
                     mp: dict[str, Any] = {"type": "object", "properties": form_props}
                     if form_req:
                         mp["required"] = form_req
-                    op["requestBody"] = {"required": True, "content": {"multipart/form-data": {"schema": mp}}}
+                    op["requestBody"] = {
+                        "required": True,
+                        "content": {"multipart/form-data": {"schema": mp}},
+                    }
                 elif body_schema is not None:
-                    op["requestBody"] = {"required": body_required, "content": {"application/json": {"schema": body_schema}}}
+                    op["requestBody"] = {
+                        "required": body_required,
+                        "content": {"application/json": {"schema": body_schema}},
+                    }
 
                 success_code = _status_code_from_ast(kw_map.get("status_code"))
                 resp_model = kw_map.get("response_model")
@@ -317,13 +404,22 @@ def _parse_routes(enums: dict[str, list[Any]], models: dict[str, Any]) -> dict[s
                 elif resp_model is not None:
                     responses[success_code] = {
                         "description": "Successful Response",
-                        "content": {"application/json": {"schema": _ann_to_schema(resp_model, enums, models)}},
+                        "content": {
+                            "application/json": {
+                                "schema": _ann_to_schema(resp_model, enums, models)
+                            }
+                        },
                     }
                 else:
-                    responses[success_code] = {"description": "Successful Response", "content": {"application/json": {"schema": {}}}}
+                    responses[success_code] = {
+                        "description": "Successful Response",
+                        "content": {"application/json": {"schema": {}}},
+                    }
 
                 if "responses" in kw_map and isinstance(kw_map["responses"], ast.Dict):
-                    for k_node, v_node in zip(kw_map["responses"].keys, kw_map["responses"].values, strict=True):
+                    for k_node, v_node in zip(
+                        kw_map["responses"].keys, kw_map["responses"].values, strict=True
+                    ):
                         if isinstance(k_node, ast.Constant) and isinstance(k_node.value, int):
                             sc = str(k_node.value)
                             desc = "Error Response"
@@ -332,7 +428,12 @@ def _parse_routes(enums: dict[str, list[Any]], models: dict[str, Any]) -> dict[s
                                     if _str_val(vk) == "description" and (ds := _str_val(vv)):
                                         desc = ds
                             if sc.startswith(("4", "5")):
-                                responses[sc] = {"description": desc, "content": {"application/problem+json": {"schema": problem_ref}}}
+                                responses[sc] = {
+                                    "description": desc,
+                                    "content": {
+                                        "application/problem+json": {"schema": problem_ref}
+                                    },
+                                }
                             else:
                                 responses[sc] = {"description": desc}
                 if "422" not in responses and (op.get("requestBody") or params):
@@ -343,7 +444,15 @@ def _parse_routes(enums: dict[str, list[Any]], models: dict[str, Any]) -> dict[s
                 op["responses"] = dict(sorted(responses.items()))
                 fn_src = ast.unparse(node)
                 sec: list[dict[str, list[Any]]] = []
-                if any(tok in fn_src for tok in ("require_role", "require_roles", "require_scope", "get_current_principal")):
+                if any(
+                    tok in fn_src
+                    for tok in (
+                        "require_role",
+                        "require_roles",
+                        "require_scope",
+                        "get_current_principal",
+                    )
+                ):
                     sec = [{"BearerAuth": []}, {"ApiKeyAuth": []}]
                 if sec:
                     op["security"] = sec
@@ -383,10 +492,22 @@ def build_openapi_from_ast() -> dict[str, Any]:
                 "AgentMtlsAuth": {"type": "apiKey", "in": "header", "name": "X-Client-Cert-SHA256"},
             },
             "headers": {
-                "X-API-Version": {"description": "API contract version returned on every response.", "schema": {"type": "string", "example": "2026-12-01"}},
-                "ETag": {"description": "Weak entity tag for conditional GET caching via If-None-Match.", "schema": {"type": "string"}},
-                "Deprecation": {"description": "RFC 8594 deprecation indicator emitted on deprecated endpoints.", "schema": {"type": "string", "example": "true"}},
-                "Sunset": {"description": "RFC 8594 HTTP-date after which a deprecated endpoint may be removed.", "schema": {"type": "string"}},
+                "X-API-Version": {
+                    "description": "API contract version returned on every response.",
+                    "schema": {"type": "string", "example": "2026-12-01"},
+                },
+                "ETag": {
+                    "description": "Weak entity tag for conditional GET caching via If-None-Match.",
+                    "schema": {"type": "string"},
+                },
+                "Deprecation": {
+                    "description": "RFC 8594 deprecation indicator emitted on deprecated endpoints.",
+                    "schema": {"type": "string", "example": "true"},
+                },
+                "Sunset": {
+                    "description": "RFC 8594 HTTP-date after which a deprecated endpoint may be removed.",
+                    "schema": {"type": "string"},
+                },
             },
         },
     }

@@ -10,14 +10,14 @@ from pathlib import Path
 BACKEND_APP = Path(__file__).resolve().parents[1]
 MIGRATIONS_DIR = BACKEND_APP.parent / "alembic" / "versions"
 DEPRECATED_AUDIT_METHODS = frozenset({"record"})
-DEPRECATED_ENFORCE_KWARGS = frozenset({"resource_tenant_id", "owner_group_id", "action", "audit_recorder", "request_id"})
+DEPRECATED_ENFORCE_KWARGS = frozenset(
+    {"resource_tenant_id", "owner_group_id", "action", "audit_recorder", "request_id"}
+)
 DOUBLE_PREFIX_CK_RE = re.compile(r"\bck_([a-z0-9_]+)_ck_\1_", re.IGNORECASE)
 
 
 def _iter_prod_python_files() -> list[Path]:
-    return sorted(
-        p for p in BACKEND_APP.rglob("*.py") if "tests" not in p.parts
-    )
+    return sorted(p for p in BACKEND_APP.rglob("*.py") if "tests" not in p.parts)
 
 
 class StaticContractTests(unittest.TestCase):

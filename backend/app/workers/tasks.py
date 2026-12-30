@@ -44,7 +44,9 @@ async def _run_scan_ingestion(scan_id: UUID, raw_bytes: bytes | None = None) -> 
 
 def ingest_scan_task(self: Any, scan_id: str) -> dict[str, Any]:
     """Optional Celery worker task hook for future external-worker + object-storage deployments."""
-    logger.info("Starting scan ingestion job", extra={"scan_id": scan_id, "task_id": self.request.id})
+    logger.info(
+        "Starting scan ingestion job", extra={"scan_id": scan_id, "task_id": self.request.id}
+    )
     try:
         summary = asyncio.run(_run_scan_ingestion(UUID(scan_id)))
         logger.info("Completed scan ingestion job", extra=summary)

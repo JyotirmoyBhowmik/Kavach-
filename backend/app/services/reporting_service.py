@@ -13,7 +13,6 @@ from app.core.redis import CacheService
 from app.core.security import Principal, Role
 from app.models.reporting import ReportExport, ReportFormat, ReportType
 from app.repositories.audit_repository import AuditRepository
-from app.repositories.reporting_repository import ReportingRepository
 from app.schemas.reporting import (
     AgentCoverageResponse,
     ConnectorHealthResponse,
@@ -206,9 +205,7 @@ class ReportingService:
         metrics = await self.get_dashboard_metrics(principal=principal, refresh=refresh)
         return metrics.trend_90d.model_copy(update={"cache_hit": metrics.cache_hit})
 
-    async def get_open_kev(
-        self, *, principal: Principal, refresh: bool = False
-    ) -> OpenKevResponse:
+    async def get_open_kev(self, *, principal: Principal, refresh: bool = False) -> OpenKevResponse:
         metrics = await self.get_dashboard_metrics(principal=principal, refresh=refresh)
         return metrics.open_kev_findings.model_copy(update={"cache_hit": metrics.cache_hit})
 
@@ -393,10 +390,16 @@ class ReportingService:
                     "requested_by_user_id": str(record.requested_by_user_id),
                 },
             )
-            raise AuthorizationError("Only the requester who generated this report may download it.")
+            raise AuthorizationError(
+                "Only the requester who generated this report may download it."
+            )
 
         now = datetime.now(UTC)
-        exp = record.expires_at.replace(tzinfo=UTC) if record.expires_at.tzinfo is None else record.expires_at
+        exp = (
+            record.expires_at.replace(tzinfo=UTC)
+            if record.expires_at.tzinfo is None
+            else record.expires_at
+        )
         if exp <= now:
             raise KavachError(
                 status_code=410,
@@ -560,7 +563,11 @@ class ReportingService:
         if record is None:
             raise NotFoundError("Requested report export was not found.")
         now = datetime.now(UTC)
-        exp = record.expires_at.replace(tzinfo=UTC) if record.expires_at.tzinfo is None else record.expires_at
+        exp = (
+            record.expires_at.replace(tzinfo=UTC)
+            if record.expires_at.tzinfo is None
+            else record.expires_at
+        )
         if exp <= now:
             raise KavachError(
                 status_code=410,
@@ -696,4 +703,3 @@ class ReportingService:
                 }
             )
         return deliveries
-

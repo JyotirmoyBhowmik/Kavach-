@@ -86,7 +86,13 @@ async def get_platform_tenant_health(
 @platform_v1_router.post(
     "/tenants/{tenant_id}/suspend",
     response_model=PlatformTenantCountsResponse,
-    dependencies=[Depends(rate_limit_tenant("platform_tenants_write", max_requests_override=20, window_seconds_override=60))],
+    dependencies=[
+        Depends(
+            rate_limit_tenant(
+                "platform_tenants_write", max_requests_override=20, window_seconds_override=60
+            )
+        )
+    ],
     responses={
         401: {"model": ErrorEnvelope},
         403: {"model": ErrorEnvelope},
@@ -117,7 +123,13 @@ async def suspend_tenant(
 @platform_v1_router.post(
     "/tenants/{tenant_id}/reactivate",
     response_model=PlatformTenantCountsResponse,
-    dependencies=[Depends(rate_limit_tenant("platform_tenants_write", max_requests_override=20, window_seconds_override=60))],
+    dependencies=[
+        Depends(
+            rate_limit_tenant(
+                "platform_tenants_write", max_requests_override=20, window_seconds_override=60
+            )
+        )
+    ],
     responses={
         401: {"model": ErrorEnvelope},
         403: {"model": ErrorEnvelope},
@@ -148,7 +160,13 @@ async def reactivate_tenant(
 @platform_v1_router.post(
     "/act-as",
     response_model=ActAsSessionResponse,
-    dependencies=[Depends(rate_limit_tenant("platform_act_as", max_requests_override=20, window_seconds_override=60))],
+    dependencies=[
+        Depends(
+            rate_limit_tenant(
+                "platform_act_as", max_requests_override=20, window_seconds_override=60
+            )
+        )
+    ],
     responses={
         401: {"model": ErrorEnvelope},
         403: {"model": ErrorEnvelope},
@@ -178,7 +196,11 @@ async def start_acting_session(
     "/act-as/exit",
     response_model=ActAsExitResponse,
     dependencies=[Depends(rate_limit_tenant("platform_act_as"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Explicitly end the current platform_admin acting session",
 )
 async def exit_acting_session_post(
@@ -202,7 +224,11 @@ async def exit_acting_session_post(
     "/act-as",
     response_model=ActAsExitResponse,
     dependencies=[Depends(rate_limit_tenant("platform_act_as"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Explicitly end the current platform_admin acting session",
 )
 async def exit_acting_session_delete(
@@ -284,7 +310,11 @@ async def list_platform_alerts(
     "/alerts/{alert_id}/acknowledge",
     response_model=PlatformAlertAckResponse,
     dependencies=[Depends(rate_limit_tenant("platform_alerts_write"))],
-    responses={401: {"model": ErrorEnvelope}, 403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}},
+    responses={
+        401: {"model": ErrorEnvelope},
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+    },
     summary="Acknowledge a platform alert",
 )
 async def acknowledge_platform_alert(

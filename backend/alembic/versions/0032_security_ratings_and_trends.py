@@ -83,7 +83,9 @@ def upgrade() -> None:
         sa.Column(
             "exposure_extra_weight", sa.Float(), nullable=False, server_default=sa.text("15.0")
         ),
-        sa.Column("low_diminishing_cap", sa.Float(), nullable=False, server_default=sa.text("12.0")),
+        sa.Column(
+            "low_diminishing_cap", sa.Float(), nullable=False, server_default=sa.text("12.0")
+        ),
         sa.Column(
             "medium_diminishing_cap", sa.Float(), nullable=False, server_default=sa.text("25.0")
         ),
@@ -144,9 +146,7 @@ def upgrade() -> None:
         sa.Column("domain_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("score", sa.Float(), nullable=False, server_default=sa.text("100.0")),
         sa.Column("grade", sa.String(1), nullable=False, server_default=sa.text("'A'")),
-        sa.Column(
-            "open_findings_count", sa.Integer(), nullable=False, server_default=sa.text("0")
-        ),
+        sa.Column("open_findings_count", sa.Integer(), nullable=False, server_default=sa.text("0")),
         sa.Column("kev_count", sa.Integer(), nullable=False, server_default=sa.text("0")),
         sa.Column(
             "internet_exposed_count", sa.Integer(), nullable=False, server_default=sa.text("0")
@@ -188,7 +188,9 @@ def upgrade() -> None:
             name="ck_asset_ratings_grade_valid",
         ),
     )
-    op.create_index("ix_asset_ratings_tenant_group", "asset_ratings", ["tenant_id", "owner_group_id"])
+    op.create_index(
+        "ix_asset_ratings_tenant_group", "asset_ratings", ["tenant_id", "owner_group_id"]
+    )
     op.create_index("ix_asset_ratings_tenant_domain", "asset_ratings", ["tenant_id", "domain_id"])
 
     op.create_table(
@@ -207,9 +209,7 @@ def upgrade() -> None:
         sa.Column("score", sa.Float(), nullable=False, server_default=sa.text("100.0")),
         sa.Column("grade", sa.String(1), nullable=False, server_default=sa.text("'A'")),
         sa.Column("asset_count", sa.Integer(), nullable=False, server_default=sa.text("0")),
-        sa.Column(
-            "open_findings_count", sa.Integer(), nullable=False, server_default=sa.text("0")
-        ),
+        sa.Column("open_findings_count", sa.Integer(), nullable=False, server_default=sa.text("0")),
         sa.Column("kev_count", sa.Integer(), nullable=False, server_default=sa.text("0")),
         sa.Column(
             "grade_distribution_json",

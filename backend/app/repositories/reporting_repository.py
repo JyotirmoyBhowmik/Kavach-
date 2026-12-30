@@ -97,7 +97,9 @@ class ReportingRepository(TenantScopedRepository):
                 internet_exposed=bool(exposed),
                 owner_group_id=gid,
             )
-            for aid, name, env, crit, exposed, gid in (await self._session.execute(asset_stmt)).all()
+            for aid, name, env, crit, exposed, gid in (
+                await self._session.execute(asset_stmt)
+            ).all()
         ]
         asset_ids = [a.id for a in assets]
 

@@ -35,8 +35,8 @@ from app.services.scan_storage import validate_scan_upload
 
 
 def _scan_to_response(scan: Scan) -> ScanResponse:
-    tenant_id = getattr(scan, "tenant_id", None) or getattr(scan, "organization_id")
-    owner_group_id = getattr(scan, "owner_group_id", None) or getattr(scan, "owner_team_id")
+    tenant_id = getattr(scan, "tenant_id", None) or scan.organization_id
+    owner_group_id = getattr(scan, "owner_group_id", None) or scan.owner_team_id
     error_entries = [
         ScanErrorEntryResponse(
             record_index=int(entry.get("record_index", 0)),
@@ -223,7 +223,11 @@ class ScanService:
             scan.status = ScanStatus.FAILED.value
             scan.failed_count = 1
             scan.error_log = [
-                {"record_index": 0, "message": f"Unexpected ingestion error: {exc}", "context": None}
+                {
+                    "record_index": 0,
+                    "message": f"Unexpected ingestion error: {exc}",
+                    "context": None,
+                }
             ]
             scan.completed_at = datetime.now(UTC)
             await self._scan_repo.save_scan(scan)

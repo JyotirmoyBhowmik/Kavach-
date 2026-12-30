@@ -282,4 +282,3 @@ class ReportEmailDeliverResponse(BaseModel):
     deliveries: list[ReportEmailDeliveryItem]
     sent_count: int = Field(ge=0)
     failed_count: int = Field(ge=0)
-

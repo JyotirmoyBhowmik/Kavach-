@@ -119,7 +119,11 @@ class JwksOidcIdTokenVerifier:
     """Verifies OIDC ID tokens using the IdP's JWKS endpoint, issuer, audience, and nonce."""
 
     def __init__(self, settings: Settings) -> None:
-        if not settings.oidc_issuer_url or not settings.oidc_jwks_url or not settings.oidc_client_id:
+        if (
+            not settings.oidc_issuer_url
+            or not settings.oidc_jwks_url
+            or not settings.oidc_client_id
+        ):
             raise OidcNotConfiguredError()
         safe_jwks = validate_external_https_url(settings.oidc_jwks_url, field_name="OIDC_JWKS_URL")
         self._issuer = settings.oidc_issuer_url
@@ -334,7 +338,11 @@ class OidcPkceService:
                 user = await self._auth_repo.save_user(candidate)
 
         tenant = await self._auth_repo.get_tenant_by_id(tenant_id)
-        if tenant is None or getattr(tenant, "status", "active") == "suspended" or not tenant.is_active:
+        if (
+            tenant is None
+            or getattr(tenant, "status", "active") == "suspended"
+            or not tenant.is_active
+        ):
             raise AuthorizationError("Tenant organization is suspended.")
 
         if user is None or not user.is_active:

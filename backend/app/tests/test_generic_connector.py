@@ -301,7 +301,9 @@ async def test_generic_pagination_cursor_resumable() -> None:
     assert b1.next_cursor["cursor"] == "c-page-2"
     assert [f.source_finding_id for f in b1.findings] == ["generic:FIND-0001"]
 
-    b2 = await connector.start_or_resume(creds, config, cursor=b1.next_cursor, time_budget_seconds=30)
+    b2 = await connector.start_or_resume(
+        creds, config, cursor=b1.next_cursor, time_budget_seconds=30
+    )
     assert b2.has_more is False
     assert [f.source_finding_id for f in b2.findings] == ["generic:FIND-0002"]
 
@@ -313,7 +315,9 @@ async def test_generic_pagination_page_number_and_offset() -> None:
         qs = parse_qs(str(request.url.query))
         page = int(qs.get("page", ["1"])[0])
         if page == 1:
-            return httpx.Response(200, json={"items": [_sample_item(10), _sample_item(11)], "total_pages": 2})
+            return httpx.Response(
+                200, json={"items": [_sample_item(10), _sample_item(11)], "total_pages": 2}
+            )
         return httpx.Response(200, json={"items": [_sample_item(12)], "total_pages": 2})
 
     page_conn = GenericConnector(
@@ -336,10 +340,14 @@ async def test_generic_pagination_page_number_and_offset() -> None:
         },
         "mapping": BASE_MAPPING,
     }
-    p1 = await page_conn.start_or_resume({"bearer_token": "tok"}, page_cfg, cursor=None, time_budget_seconds=30)
+    p1 = await page_conn.start_or_resume(
+        {"bearer_token": "tok"}, page_cfg, cursor=None, time_budget_seconds=30
+    )
     assert p1.has_more is True
     assert p1.next_cursor is not None and p1.next_cursor["page"] == 2
-    p2 = await page_conn.start_or_resume({"bearer_token": "tok"}, page_cfg, cursor=p1.next_cursor, time_budget_seconds=30)
+    p2 = await page_conn.start_or_resume(
+        {"bearer_token": "tok"}, page_cfg, cursor=p1.next_cursor, time_budget_seconds=30
+    )
     assert p2.has_more is False
     assert len(p1.findings) + len(p2.findings) == 3
 
@@ -348,7 +356,9 @@ async def test_generic_pagination_page_number_and_offset() -> None:
         qs = parse_qs(str(request.url.query))
         offset = int(qs.get("offset", ["0"])[0])
         if offset == 0:
-            return httpx.Response(200, json={"items": [_sample_item(20), _sample_item(21)], "total": 3})
+            return httpx.Response(
+                200, json={"items": [_sample_item(20), _sample_item(21)], "total": 3}
+            )
         return httpx.Response(200, json={"items": [_sample_item(22)], "total": 3})
 
     off_conn = GenericConnector(
@@ -371,10 +381,14 @@ async def test_generic_pagination_page_number_and_offset() -> None:
         },
         "mapping": BASE_MAPPING,
     }
-    o1 = await off_conn.start_or_resume({"bearer_token": "tok"}, off_cfg, cursor=None, time_budget_seconds=30)
+    o1 = await off_conn.start_or_resume(
+        {"bearer_token": "tok"}, off_cfg, cursor=None, time_budget_seconds=30
+    )
     assert o1.has_more is True
     assert o1.next_cursor is not None and o1.next_cursor["offset"] == 2
-    o2 = await off_conn.start_or_resume({"bearer_token": "tok"}, off_cfg, cursor=o1.next_cursor, time_budget_seconds=30)
+    o2 = await off_conn.start_or_resume(
+        {"bearer_token": "tok"}, off_cfg, cursor=o1.next_cursor, time_budget_seconds=30
+    )
     assert o2.has_more is False
     assert len(o1.findings) + len(o2.findings) == 3
 
@@ -407,9 +421,13 @@ async def test_generic_pagination_next_url_and_link_header() -> None:
         "pagination": {"style": "next_url", "next_url_path": "$.links.next"},
         "mapping": BASE_MAPPING,
     }
-    n1 = await next_conn.start_or_resume({"bearer_token": "tok"}, next_cfg, cursor=None, time_budget_seconds=30)
+    n1 = await next_conn.start_or_resume(
+        {"bearer_token": "tok"}, next_cfg, cursor=None, time_budget_seconds=30
+    )
     assert n1.has_more is True
-    n2 = await next_conn.start_or_resume({"bearer_token": "tok"}, next_cfg, cursor=n1.next_cursor, time_budget_seconds=30)
+    n2 = await next_conn.start_or_resume(
+        {"bearer_token": "tok"}, next_cfg, cursor=n1.next_cursor, time_budget_seconds=30
+    )
     assert n2.has_more is False
     assert [f.source_finding_id for f in n2.findings] == ["generic:FIND-0031"]
 
@@ -437,9 +455,13 @@ async def test_generic_pagination_next_url_and_link_header() -> None:
         "pagination": {"style": "link_header"},
         "mapping": BASE_MAPPING,
     }
-    l1 = await link_conn.start_or_resume({"bearer_token": "tok"}, link_cfg, cursor=None, time_budget_seconds=30)
+    l1 = await link_conn.start_or_resume(
+        {"bearer_token": "tok"}, link_cfg, cursor=None, time_budget_seconds=30
+    )
     assert l1.has_more is True
-    l2 = await link_conn.start_or_resume({"bearer_token": "tok"}, link_cfg, cursor=l1.next_cursor, time_budget_seconds=30)
+    l2 = await link_conn.start_or_resume(
+        {"bearer_token": "tok"}, link_cfg, cursor=l1.next_cursor, time_budget_seconds=30
+    )
     assert l2.has_more is False
     assert [f.source_finding_id for f in l2.findings] == ["generic:FIND-0041"]
 
@@ -491,7 +513,9 @@ async def test_generic_file_fetch_csv_resumable_and_json() -> None:
         },
     }
 
-    b1 = await csv_conn.start_or_resume({"auth_mode": "none"}, csv_cfg, cursor=None, time_budget_seconds=30)
+    b1 = await csv_conn.start_or_resume(
+        {"auth_mode": "none"}, csv_cfg, cursor=None, time_budget_seconds=30
+    )
     assert b1.has_more is True
     assert b1.next_cursor is not None and b1.next_cursor["row_offset"] == 2
     assert len(b1.findings) == 2
@@ -522,7 +546,9 @@ async def test_generic_signed_webhook_end_to_end_and_signature_enforcement(
     tenant = seed_tenant(store, name="Generic Webhook Corp", slug="gen-wh-corp")
     domain = seed_domain(store, tenant, name="Core")
     group = seed_group(store, tenant, domain, name="SecOps")
-    admin = seed_user(store, tenant, email="admin@genwh.local", role=Role.ADMIN, group_ids=[group.id])
+    admin = seed_user(
+        store, tenant, email="admin@genwh.local", role=Role.ADMIN, group_ids=[group.id]
+    )
     headers = auth_headers_for(admin)
 
     webhook_secret = "whsec_generic_super_secret_0123456789abcdef"
@@ -547,7 +573,9 @@ async def test_generic_signed_webhook_end_to_end_and_signature_enforcement(
     # Write-only invariant: webhook secret is never returned
     assert "webhook_secret" not in create_resp.text
 
-    payload = json.dumps({"items": [_sample_item(100), _sample_item(101, status="fixed")]}).encode("utf-8")
+    payload = json.dumps({"items": [_sample_item(100), _sample_item(101, status="fixed")]}).encode(
+        "utf-8"
+    )
 
     # Valid signed delivery succeeds
     wh_resp = await client.post(
@@ -597,12 +625,16 @@ async def test_generic_preview_and_tenant_mapping_templates_crud_export_import_i
     tenant_a = seed_tenant(store, name="Tenant Alpha", slug="tpl-alpha")
     dom_a = seed_domain(store, tenant_a, name="Core")
     grp_a = seed_group(store, tenant_a, dom_a, name="AppSec")
-    admin_a = seed_user(store, tenant_a, email="admin@alpha.local", role=Role.ADMIN, group_ids=[grp_a.id])
+    admin_a = seed_user(
+        store, tenant_a, email="admin@alpha.local", role=Role.ADMIN, group_ids=[grp_a.id]
+    )
 
     tenant_b = seed_tenant(store, name="Tenant Beta", slug="tpl-beta")
     dom_b = seed_domain(store, tenant_b, name="Core")
     grp_b = seed_group(store, tenant_b, dom_b, name="AppSec")
-    admin_b = seed_user(store, tenant_b, email="admin@beta.local", role=Role.ADMIN, group_ids=[grp_b.id])
+    admin_b = seed_user(
+        store, tenant_b, email="admin@beta.local", role=Role.ADMIN, group_ids=[grp_b.id]
+    )
 
     # 1. Dry-run preview with JSON sample payload
     prev_resp = await client.post(
@@ -803,7 +835,11 @@ async def test_ssrf_blocked_on_base_url_token_url_next_url_link_header_and_priva
                 "allowed_hosts": ["api.vendor.example.com"],
                 "base_url": "https://api.vendor.example.com",
                 "endpoint_path": "/findings",
-                "auth": {"type": "api_key_header", "header_name": "X-Api-Key", "prefix": "a\r\nEvil: 1"},
+                "auth": {
+                    "type": "api_key_header",
+                    "header_name": "X-Api-Key",
+                    "prefix": "a\r\nEvil: 1",
+                },
                 "mapping": BASE_MAPPING,
             }
         )
@@ -814,7 +850,9 @@ async def test_ssrf_blocked_on_base_url_token_url_next_url_link_header_and_priva
             200,
             json={
                 "items": [_sample_item(1)],
-                "links": {"next": "https://169.254.169.254/latest/meta-data/iam/security-credentials/"},
+                "links": {
+                    "next": "https://169.254.169.254/latest/meta-data/iam/security-credentials/"
+                },
             },
         )
 
@@ -833,7 +871,9 @@ async def test_ssrf_blocked_on_base_url_token_url_next_url_link_header_and_priva
         "mapping": BASE_MAPPING,
     }
     with pytest.raises(ConnectorHostNotAllowedError):
-        await next_conn.start_or_resume({"bearer_token": "tok"}, next_cfg, cursor=None, time_budget_seconds=30)
+        await next_conn.start_or_resume(
+            {"bearer_token": "tok"}, next_cfg, cursor=None, time_budget_seconds=30
+        )
 
     # 5. Malicious Link header pointing to localhost is blocked
     def evil_link_handler(_request: httpx.Request) -> httpx.Response:
@@ -853,14 +893,20 @@ async def test_ssrf_blocked_on_base_url_token_url_next_url_link_header_and_priva
         "pagination": {"style": "link_header"},
     }
     with pytest.raises(ConnectorHostNotAllowedError):
-        await link_conn.start_or_resume({"bearer_token": "tok"}, link_cfg, cursor=None, time_budget_seconds=30)
+        await link_conn.start_or_resume(
+            {"bearer_token": "tok"}, link_cfg, cursor=None, time_budget_seconds=30
+        )
 
     # 6. DNS rebinding / hostname resolving to private RFC1918 IP is blocked before request leaves
     rebind_conn = GenericConnector(
-        transport_factory=lambda: httpx.MockTransport(lambda _r: httpx.Response(200, json={"items": []})),
+        transport_factory=lambda: httpx.MockTransport(
+            lambda _r: httpx.Response(200, json={"items": []})
+        ),
         dns_resolver=lambda _host: ["10.0.0.42"],
         sleep_fn=_noop_sleep,
     )
     rebind_cfg = {**next_cfg, "pagination": {"style": "none"}}
     with pytest.raises(ConnectorHostNotAllowedError):
-        await rebind_conn.start_or_resume({"bearer_token": "tok"}, rebind_cfg, cursor=None, time_budget_seconds=30)
+        await rebind_conn.start_or_resume(
+            {"bearer_token": "tok"}, rebind_cfg, cursor=None, time_budget_seconds=30
+        )

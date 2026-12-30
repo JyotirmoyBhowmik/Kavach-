@@ -82,9 +82,7 @@ class SeedRepository:
         await self._session.flush()
         return role
 
-    async def get_user_by_email_in_org(
-        self, *, organization_id: UUID, email: str
-    ) -> User | None:
+    async def get_user_by_email_in_org(self, *, organization_id: UUID, email: str) -> User | None:
         stmt = (
             select(User)
             .options(joinedload(User.role_record))

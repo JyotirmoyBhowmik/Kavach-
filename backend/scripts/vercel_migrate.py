@@ -75,7 +75,7 @@ def _extract_revision_metadata(file_path: Path) -> tuple[str | None, tuple[str, 
     parents: tuple[str, ...]
     if isinstance(down_raw, str) and down_raw.strip():
         parents = (down_raw.strip(),)
-    elif isinstance(down_raw, (tuple, list)):
+    elif isinstance(down_raw, tuple | list):
         parents = tuple(str(item).strip() for item in down_raw if str(item).strip())
     else:
         parents = ()

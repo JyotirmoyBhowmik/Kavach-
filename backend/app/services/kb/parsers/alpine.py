@@ -99,7 +99,9 @@ def parse_alpine_secdb_payload(
                 distro_severity_source=None,
                 aliases=(cve_id,),
                 cve_ids=(cve_id,),
-                references=tuple(sanitize_http_urls([f"https://nvd.nist.gov/vuln/detail/{cve_id}"])),
+                references=tuple(
+                    sanitize_http_urls([f"https://nvd.nist.gov/vuln/detail/{cve_id}"])
+                ),
                 affected_ranges=deduped_ranges,
                 provenance=NormalizedProvenance(
                     source="alpine",

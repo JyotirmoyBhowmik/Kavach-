@@ -215,7 +215,11 @@ async def run_benchmarks(database_url: str, tenant_slug: str) -> dict[str, Any]:
                 f"Tenant '{tenant_slug}' not found. Run backend/scripts/seed_load_data.py first."
             )
 
-        results: dict[str, Any] = {"tenant_slug": tenant_slug, "tenant_id": str(tenant_id), "queries": {}}
+        results: dict[str, Any] = {
+            "tenant_slug": tenant_slug,
+            "tenant_id": str(tenant_id),
+            "queries": {},
+        }
 
         # Run AFTER plans with all 0021 indexes active
         async with conn.transaction():

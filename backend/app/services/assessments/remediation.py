@@ -94,7 +94,7 @@ def sanitize_version_token(raw: str | None) -> str | None:
 
 def sanitize_kb_ids(raw_kbs: Any) -> tuple[str, ...]:
     """Normalize Microsoft KB identifiers strictly matching ``KB<digits>``."""
-    if not isinstance(raw_kbs, (list, tuple)):
+    if not isinstance(raw_kbs, list | tuple):
         return ()
     result: list[str] = []
     seen: set[str] = set()
@@ -126,7 +126,8 @@ def _normalize_os_context(
         if eco.startswith("windows") or "windows" in raw_name:
             fam = "windows"
         elif eco in {"deb", "rpm", "apk", "os_kernel"} or any(
-            tok in raw_name for tok in ("debian", "ubuntu", "rhel", "rocky", "alma", "alpine", "linux")
+            tok in raw_name
+            for tok in ("debian", "ubuntu", "rhel", "rocky", "alma", "alpine", "linux")
         ):
             fam = "linux"
         else:
@@ -134,7 +135,16 @@ def _normalize_os_context(
 
     resolved_distro = raw_distro
     if not resolved_distro:
-        for candidate in ("ubuntu", "debian", "rocky", "alma", "rhel", "centos", "fedora", "alpine"):
+        for candidate in (
+            "ubuntu",
+            "debian",
+            "rocky",
+            "alma",
+            "rhel",
+            "centos",
+            "fedora",
+            "alpine",
+        ):
             if candidate in raw_name:
                 resolved_distro = candidate
                 break
@@ -154,10 +164,14 @@ def build_remediation_guidance(
     """Synthesize safe, OS-specific package upgrade or KB commands from finding match evidence."""
     ev = evidence if isinstance(evidence, dict) else {}
     raw_eco = ev.get("ecosystem")
-    ecosystem = str(raw_eco).strip().lower() if isinstance(raw_eco, str) and raw_eco.strip() else None
+    ecosystem = (
+        str(raw_eco).strip().lower() if isinstance(raw_eco, str) and raw_eco.strip() else None
+    )
     raw_distro = ev.get("distro")
     distro_hint = (
-        str(raw_distro).strip().lower() if isinstance(raw_distro, str) and raw_distro.strip() else None
+        str(raw_distro).strip().lower()
+        if isinstance(raw_distro, str) and raw_distro.strip()
+        else None
     )
 
     raw_pkg = ev.get("package_name")
@@ -207,7 +221,11 @@ def build_remediation_guidance(
         )
 
     # Windows / MSRC KBs
-    if resolved_family == "windows" or ecosystem in {"windows_update", "windows_msi", "windows_appx"}:
+    if resolved_family == "windows" or ecosystem in {
+        "windows_update",
+        "windows_msi",
+        "windows_appx",
+    }:
         if kb_ids:
             kb_csv = ", ".join(f"'{kb}'" for kb in kb_ids)
             primary_kb = kb_ids[0]
@@ -228,7 +246,9 @@ def build_remediation_guidance(
             notes = f"Upgrade {safe_pkg} to the latest vendor-patched release."
         else:
             cmd = None
-            notes = (fallback_remediation or "Apply the latest cumulative Windows security update.").strip()
+            notes = (
+                fallback_remediation or "Apply the latest cumulative Windows security update."
+            ).strip()
         return RemediationGuidance(
             os_family=resolved_family,
             distro=resolved_distro,
@@ -254,7 +274,9 @@ def build_remediation_guidance(
             notes = f"Upgrade Debian/Ubuntu package {safe_pkg} to latest patched version."
         else:
             cmd = None
-            notes = (fallback_remediation or "Update affected Debian/Ubuntu packages via apt-get.").strip()
+            notes = (
+                fallback_remediation or "Update affected Debian/Ubuntu packages via apt-get."
+            ).strip()
         return RemediationGuidance(
             os_family=resolved_family,
             distro=resolved_distro,
@@ -269,7 +291,8 @@ def build_remediation_guidance(
 
     # RHEL / Rocky / Alma / CentOS / Fedora RPM
     if ecosystem == "rpm" or (
-        resolved_distro and resolved_distro.startswith(("rhel", "rocky", "alma", "centos", "fedora"))
+        resolved_distro
+        and resolved_distro.startswith(("rhel", "rocky", "alma", "centos", "fedora"))
     ):
         if safe_pkg and safe_fixed:
             cmd = f"sudo dnf upgrade -y {safe_pkg}-{safe_fixed}"

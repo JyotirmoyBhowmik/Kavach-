@@ -218,9 +218,7 @@ async def test_tenant_admin_blocked_from_global_kb_mutation_routes() -> None:
         assert (
             await client.post("/api/v1/kb/sync", json={"force": True, "prune_unused": True})
         ).status_code == 403
-        assert (
-            await client.post(f"/api/v1/kb/alerts/{uuid4()}/acknowledge")
-        ).status_code == 403
+        assert (await client.post(f"/api/v1/kb/alerts/{uuid4()}/acknowledge")).status_code == 403
 
         # Tenant admin CAN still manage their own tenant-scoped KB config
         ok_tenant = await client.put(
@@ -239,9 +237,7 @@ async def test_tenant_admin_blocked_from_global_kb_mutation_routes() -> None:
         assert (
             await client.post("/api/v1/kb/sync", json={"force": False, "prune_unused": False})
         ).status_code == 200
-        assert (
-            await client.post(f"/api/v1/kb/alerts/{uuid4()}/acknowledge")
-        ).status_code == 200
+        assert (await client.post(f"/api/v1/kb/alerts/{uuid4()}/acknowledge")).status_code == 200
 
 
 @pytest.mark.asyncio
@@ -260,7 +256,9 @@ async def test_scoped_api_key_and_kb_privilege_separation() -> None:
     app.dependency_overrides[get_current_principal] = lambda: principal
 
     @app.post("/platform-op")
-    async def platform_op(_p: Principal = Depends(require_role(Role.PLATFORM_ADMIN))) -> dict[str, bool]:
+    async def platform_op(
+        _p: Principal = Depends(require_role(Role.PLATFORM_ADMIN)),
+    ) -> dict[str, bool]:
         return {"ok": True}
 
     transport = ASGITransport(app=app)
@@ -326,7 +324,11 @@ def test_enrollment_token_reuse_expiry_and_cidr_enforcement() -> None:
     assert check_cidr_allowlist("not-a-cidr", "10.20.5.9") is False
 
     # Human access JWT must be rejected immediately on agent endpoints
-    human_jwt = jwt.encode({"sub": str(uuid4()), "type": "access"}, "secret-key-bytes-32-chars-minimum!", algorithm="HS256")
+    human_jwt = jwt.encode(
+        {"sub": str(uuid4()), "type": "access"},
+        "secret-key-bytes-32-chars-minimum!",
+        algorithm="HS256",
+    )
     with pytest.raises(AuthenticationError):
         reject_if_user_jwt_presented(f"Bearer {human_jwt}")
 
@@ -462,7 +464,9 @@ async def test_agent_mtls_header_spoofing_and_weak_crypto_rejected() -> None:
     with pytest.raises(KavachError):
         validate_agent_pop_jwk({"kty": "RSA", "n": "abc", "e": "AQAB"})
     with pytest.raises(KavachError):
-        validate_agent_pop_jwk({"kty": "OKP", "crv": "Ed25519", "x": base64.urlsafe_b64encode(b"short").decode()})
+        validate_agent_pop_jwk(
+            {"kty": "OKP", "crv": "Ed25519", "x": base64.urlsafe_b64encode(b"short").decode()}
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -608,7 +612,9 @@ async def test_agent_ingest_preauth_dos_tenant_and_memory_bounds() -> None:
     ):
         assert "x_kavach_proxy_secret" in inspect.signature(fn).parameters
     for route in agent_machine_v1_router.routes:
-        assert getattr(route, "dependencies", []), f"Route {route.path} missing pre-auth rate_limit_ip"
+        assert getattr(
+            route, "dependencies", []
+        ), f"Route {route.path} missing pre-auth rate_limit_ip"
 
     # Aggregate per-tenant cap enforced across distinct agents
     tenant_a = uuid4()
@@ -751,7 +757,9 @@ def test_agent_config_signature_and_cors_wildcard_rejected() -> None:
 
     tampered = {**canonical, "config": {"heartbeat_interval_seconds": 9999}}
     with pytest.raises(Exception):
-        pub_key.verify(sig_bytes, json.dumps(tampered, sort_keys=True, separators=(",", ":")).encode())
+        pub_key.verify(
+            sig_bytes, json.dumps(tampered, sort_keys=True, separators=(",", ":")).encode()
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -838,10 +846,17 @@ async def test_report_creation_and_share_links_require_reports_write_scope() -> 
             ("/api/v1/reports", {"report_type": "executive", "format": "pdf"}),
             (f"/api/v1/reports/{rid}/share-link", {"ttl_hours": 24}),
             (f"/api/v1/reports/{rid}/email", {"recipients": ["ciso@example.com"], "ttl_hours": 24}),
-            (f"/api/v1/assessments/{aid}/reports", {"report_type": "executive_summary", "format": "pdf"}),
+            (
+                f"/api/v1/assessments/{aid}/reports",
+                {"report_type": "executive_summary", "format": "pdf"},
+            ),
             (f"/api/v1/assessments/reports/{rid}/share-link", {"ttl_hours": 24}),
-            (f"/api/v1/assessments/reports/{rid}/email", {"recipients": ["ciso@example.com"], "ttl_hours": 24}),
+            (
+                f"/api/v1/assessments/reports/{rid}/email",
+                {"recipients": ["ciso@example.com"], "ttl_hours": 24},
+            ),
         ):
             res = await client.post(path, json=body)
-            assert res.status_code == 403, f"Expected 403 for reports:read key on POST {path}, got {res.status_code}"
-
+            assert (
+                res.status_code == 403
+            ), f"Expected 403 for reports:read key on POST {path}, got {res.status_code}"

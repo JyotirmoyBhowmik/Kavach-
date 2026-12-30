@@ -17,7 +17,9 @@ from app.services.matching.comparators import compare_ecosystem_version
 FixStatus = Literal["fix_available", "no_fix_available", "wont_fix"]
 FleetSortKey = Literal["risk_reduction", "cves_resolved", "hosts_affected", "highest_cvss"]
 
-COMMAND_DISCLAIMER = "Suggestion only — test in staging and confirm change control before running in production."
+COMMAND_DISCLAIMER = (
+    "Suggestion only — test in staging and confirm change control before running in production."
+)
 
 _KERNEL_PREFIXES = (
     "linux-image",
@@ -195,9 +197,7 @@ def build_mitigation_guidance(
             f"Upstream/distro marked {pkg}{ref} as won't fix with no security patch planned."
         )
     else:
-        parts.append(
-            f"No fixed package version is currently published for {pkg}{ref}."
-        )
+        parts.append(f"No fixed package version is currently published for {pkg}{ref}.")
     if internet_exposed:
         parts.append(
             "Restrict public ingress with firewall/WAF rules or move the service behind VPN/zero-trust proxy."
@@ -212,9 +212,13 @@ def build_mitigation_guidance(
         )
     eco = (ecosystem or "").lower()
     if "win" in eco:
-        parts.append("Check Microsoft MSRC advisories for registry/feature workarounds and monitor Patch Tuesday.")
+        parts.append(
+            "Check Microsoft MSRC advisories for registry/feature workarounds and monitor Patch Tuesday."
+        )
     else:
-        parts.append("Disable unused features/modules if possible, track vendor advisories, and document a time-bound exception or VEX statement.")
+        parts.append(
+            "Disable unused features/modules if possible, track vendor advisories, and document a time-bound exception or VEX statement."
+        )
     return " ".join(parts)
 
 
@@ -230,10 +234,15 @@ def detect_reboot_required(
     kbs = [k for k in kb_article_ids if k]
     if eco.startswith("windows") or kbs:
         return True, "Windows cumulative/security KB updates typically require a host reboot."
-    if any(pkg == p or pkg.startswith(f"{p}-") or pkg.startswith(f"{p}_") for p in _KERNEL_PREFIXES):
+    if any(
+        pkg == p or pkg.startswith(f"{p}-") or pkg.startswith(f"{p}_") for p in _KERNEL_PREFIXES
+    ):
         return True, "Kernel package update requires a reboot to load the patched kernel."
     if pkg in _CORE_REBOOT_PACKAGES:
-        return True, f"Core system library/daemon ({package_name}) requires a reboot or full service restart."
+        return (
+            True,
+            f"Core system library/daemon ({package_name}) requires a reboot or full service restart.",
+        )
     return False, None
 
 
@@ -264,10 +273,16 @@ def build_os_upgrade_command(
     eco = (ecosystem or "").strip().lower()
     pkg = (package_name or "").strip()
     ver = (target_version or "").strip()
-    kbs = list(dict.fromkeys([*(str(k) for k in missing_kbs if k), *(str(k) for k in kb_article_ids if k)]))
+    kbs = list(
+        dict.fromkeys([*(str(k) for k in missing_kbs if k), *(str(k) for k in kb_article_ids if k)])
+    )
 
     if eco.startswith("deb"):
-        cmd = f"apt-get update && apt-get install {pkg}={ver}" if ver else f"apt-get update && apt-get install --only-upgrade {pkg}"
+        cmd = (
+            f"apt-get update && apt-get install {pkg}={ver}"
+            if ver
+            else f"apt-get update && apt-get install --only-upgrade {pkg}"
+        )
         return OsCommandSuggestion(package_manager="apt", command=cmd)
     if eco.startswith("rpm"):
         cmd = f"dnf upgrade {pkg}-{ver}" if ver else f"dnf upgrade {pkg}"
@@ -278,7 +293,9 @@ def build_os_upgrade_command(
     if eco.startswith("windows") or kbs:
         kb_text = ", ".join(kbs) if kbs else "latest cumulative security update"
         cmd = f"Install Windows Update KB ({kb_text}) via Windows Update / WSUS / SCCM and verify build"
-        return OsCommandSuggestion(package_manager="windows-update", command=cmd, requires_kb_update=True)
+        return OsCommandSuggestion(
+            package_manager="windows-update", command=cmd, requires_kb_update=True
+        )
     if eco.startswith("pypi"):
         cmd = f"pip install --upgrade {pkg}=={ver}" if ver else f"pip install --upgrade {pkg}"
         return OsCommandSuggestion(package_manager="pip", command=cmd)
@@ -351,7 +368,9 @@ def build_asset_patch_plan(
         )
         installed = str(ev.get("installed_version") or "").strip() or None
 
-        if fix_status != "fix_available" or (not pkg_name and not (ev.get("missing_kbs") or ev.get("kb_article_ids"))):
+        if fix_status != "fix_available" or (
+            not pkg_name and not (ev.get("missing_kbs") or ev.get("kb_article_ids"))
+        ):
             mitigation = build_mitigation_guidance(
                 fix_status=fix_status if fix_status != "fix_available" else "no_fix_available",
                 package_name=pkg_name,
@@ -414,7 +433,9 @@ def build_asset_patch_plan(
         for r in rows:
             ev = r.match_evidence or {}
             fv = str(ev.get("fixed_version") or "").strip()
-            covered = (not fv) or (target is not None and _is_version_covered(target, fv, ecosystem))
+            covered = (not fv) or (
+                target is not None and _is_version_covered(target, fv, ecosystem)
+            )
             if covered:
                 if r.cve_or_id not in cves_resolved:
                     cves_resolved.append(r.cve_or_id)
@@ -465,9 +486,18 @@ def build_asset_patch_plan(
             )
         )
 
-    items.sort(key=lambda i: (-i.total_risk_reduction, -len(i.cves_resolved), -(i.highest_cvss or 0.0), i.package_name))
+    items.sort(
+        key=lambda i: (
+            -i.total_risk_reduction,
+            -len(i.cves_resolved),
+            -(i.highest_cvss or 0.0),
+            i.package_name,
+        )
+    )
     unfixable.sort(key=lambda u: (-u.risk_score, -(u.cvss_score or 0.0), u.cve_or_id))
-    os_label = " ".join(p for p in (os_name or os_family or "Unknown OS", os_version or "") if p).strip()
+    os_label = " ".join(
+        p for p in (os_name or os_family or "Unknown OS", os_version or "") if p
+    ).strip()
 
     return AssetPatchPlan(
         asset_id=asset_id,
@@ -574,13 +604,19 @@ def build_fleet_patch_plan(
         )
 
     if sort_by == "cves_resolved":
-        actions.sort(key=lambda a: (-a.cves_resolved_count, -a.total_risk_reduction, a.package_name))
+        actions.sort(
+            key=lambda a: (-a.cves_resolved_count, -a.total_risk_reduction, a.package_name)
+        )
     elif sort_by == "hosts_affected":
         actions.sort(key=lambda a: (-a.hosts_affected, -a.total_risk_reduction, a.package_name))
     elif sort_by == "highest_cvss":
-        actions.sort(key=lambda a: (-(a.highest_cvss or 0.0), -a.total_risk_reduction, a.package_name))
+        actions.sort(
+            key=lambda a: (-(a.highest_cvss or 0.0), -a.total_risk_reduction, a.package_name)
+        )
     else:
-        actions.sort(key=lambda a: (-a.total_risk_reduction, -a.cves_resolved_count, a.package_name))
+        actions.sort(
+            key=lambda a: (-a.total_risk_reduction, -a.cves_resolved_count, a.package_name)
+        )
 
     all_unfixable.sort(key=lambda u: (-u.risk_score, -(u.cvss_score or 0.0), u.cve_or_id))
     return FleetPatchPlan(

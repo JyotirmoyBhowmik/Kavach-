@@ -46,7 +46,10 @@ def parse_ubuntu_oval_bytes(
     distro = f"ubuntu:{norm_ver}"
     eco = f"deb:{distro}"
     f_key = feed_key or f"ubuntu:{codename_l}"
-    s_url = source_url or f"https://security-metadata.canonical.com/oval/com.ubuntu.{codename_l}.usn.oval.xml.bz2"
+    s_url = (
+        source_url
+        or f"https://security-metadata.canonical.com/oval/com.ubuntu.{codename_l}.usn.oval.xml.bz2"
+    )
     ts = fetched_at or datetime.now(UTC)
 
     try:
@@ -137,7 +140,11 @@ def parse_ubuntu_oval_bytes(
                         severity_raw = achild.text.strip()
                     elif atag == "issued":
                         date_str = achild.attrib.get("date") or ""
-                        pub_at = parse_iso_datetime(f"{date_str}T00:00:00Z") if len(date_str) == 10 else parse_iso_datetime(date_str)
+                        pub_at = (
+                            parse_iso_datetime(f"{date_str}T00:00:00Z")
+                            if len(date_str) == 10
+                            else parse_iso_datetime(date_str)
+                        )
                     elif atag == "cve" and achild.text:
                         c = canonical_cve(achild.text)
                         if c:
@@ -196,8 +203,14 @@ def parse_ubuntu_oval_bytes(
                 severity=severity_from_cvss(None, severity_raw),
                 cvss_score=None,
                 cvss_status="pending",
-                distro_severity=severity_raw.strip().lower()[:32] if severity_raw and severity_raw.strip() else None,
-                distro_severity_source="ubuntu_priority" if severity_raw and severity_raw.strip() else None,
+                distro_severity=(
+                    severity_raw.strip().lower()[:32]
+                    if severity_raw and severity_raw.strip()
+                    else None
+                ),
+                distro_severity_source=(
+                    "ubuntu_priority" if severity_raw and severity_raw.strip() else None
+                ),
                 aliases=dedup_aliases,
                 cve_ids=cves,
                 published_at=pub_at,
@@ -309,13 +322,15 @@ def parse_ubuntu_usn_json(
         deduped_ranges, dup_cnt = deduplicate_ranges(ranges)
         batch.duplicate_count += dup_cnt
         cves = tuple(
-            dict.fromkeys(c for raw_c in (raw.get("cves") or []) if (c := canonical_cve(str(raw_c))))
+            dict.fromkeys(
+                c for raw_c in (raw.get("cves") or []) if (c := canonical_cve(str(raw_c)))
+            )
         )
         title = str(raw.get("title") or usn_id).strip()[:300]
         summary = str(raw.get("description") or raw.get("summary") or "").strip() or None
         ts_val = raw.get("timestamp")
         pub_at: datetime | None = None
-        if isinstance(ts_val, (int, float)):
+        if isinstance(ts_val, int | float):
             pub_at = datetime.fromtimestamp(float(ts_val), tz=UTC)
         elif isinstance(ts_val, str):
             pub_at = parse_iso_datetime(ts_val)
@@ -330,7 +345,9 @@ def parse_ubuntu_usn_json(
                 cvss_score=None,
                 cvss_status="pending",
                 distro_severity=str(raw.get("priority") or "").strip().lower()[:32] or None,
-                distro_severity_source="ubuntu_priority" if str(raw.get("priority") or "").strip() else None,
+                distro_severity_source=(
+                    "ubuntu_priority" if str(raw.get("priority") or "").strip() else None
+                ),
                 aliases=cves,
                 cve_ids=cves,
                 published_at=pub_at,

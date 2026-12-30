@@ -55,9 +55,7 @@ def validate_webhook_target_url(
     cleaned = (raw_url or "").strip()
     parsed = urlsplit(cleaned)
     if parsed.scheme.lower() != "https":
-        raise ConnectorHostNotAllowedError(
-            "Outbound webhook target URLs must use https://."
-        )
+        raise ConnectorHostNotAllowedError("Outbound webhook target URLs must use https://.")
     if parsed.username or parsed.password:
         raise ConnectorHostNotAllowedError(
             "Embedded credentials in outbound webhook URLs are not allowed."
@@ -124,7 +122,7 @@ def compute_outbound_webhook_signature(
     raw_body: bytes,
 ) -> str:
     """Compute ``sha256=<hex>`` over ``f'{timestamp}.{delivery_id}.' + raw_body``."""
-    signed_bytes = f"{timestamp}.{delivery_id}.".encode("utf-8") + raw_body
+    signed_bytes = f"{timestamp}.{delivery_id}.".encode() + raw_body
     digest = hmac.new(secret.encode("utf-8"), signed_bytes, hashlib.sha256).hexdigest()
     return f"sha256={digest}"
 
@@ -238,7 +236,9 @@ class OutboundWebhookService:
 
     async def list_webhooks(self, *, principal: Principal) -> OutboundWebhookListResponse:
         if not principal.has_tenant_wide_read:
-            raise AuthorizationError("Only tenant_admin or auditor users can view outbound webhooks.")
+            raise AuthorizationError(
+                "Only tenant_admin or auditor users can view outbound webhooks."
+            )
         rows = await self._repo.list_webhooks(tenant_id=principal.tenant_id)
         items = [_webhook_to_response(row) for row in rows]
         return OutboundWebhookListResponse(items=items, total=len(items))
@@ -409,7 +409,9 @@ class OutboundWebhookService:
         limit: int = 50,
     ) -> OutboundWebhookDeliveryListResponse:
         if not principal.has_tenant_wide_read:
-            raise AuthorizationError("Only tenant_admin or auditor users can view webhook deliveries.")
+            raise AuthorizationError(
+                "Only tenant_admin or auditor users can view webhook deliveries."
+            )
         webhook = await self._repo.get_webhook_by_id(
             tenant_id=principal.tenant_id,
             webhook_id=webhook_id,
@@ -577,7 +579,9 @@ class OutboundWebhookService:
     ) -> OutboundWebhookDelivery:
         delivery.attempt_count = int(delivery.attempt_count or 0) + 1
         ts_str = str(int(now.timestamp()))
-        raw_body = json.dumps(delivery.payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        raw_body = json.dumps(delivery.payload, separators=(",", ":"), sort_keys=True).encode(
+            "utf-8"
+        )
 
         try:
             decrypted = self._encryption.decrypt_dict(

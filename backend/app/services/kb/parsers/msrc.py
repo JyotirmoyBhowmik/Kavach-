@@ -66,9 +66,7 @@ def parse_msrc_updates_index(
     items_raw = (
         payload.get("value")
         if isinstance(payload, dict) and isinstance(payload.get("value"), list)
-        else payload
-        if isinstance(payload, list)
-        else None
+        else payload if isinstance(payload, list) else None
     )
     if not isinstance(items_raw, list):
         return [], 1
@@ -97,12 +95,16 @@ def parse_msrc_updates_index(
                 "title": str(row.get("DocumentTitle") or rid),
                 "current_release_date": cur_dt,
                 "initial_release_date": parse_iso_datetime(row.get("InitialReleaseDate")),
-                "cvrf_url": str(row.get("CvrfUrl") or f"https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/{rid}"),
+                "cvrf_url": str(
+                    row.get("CvrfUrl") or f"https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/{rid}"
+                ),
             }
         )
     releases.sort(
         key=lambda r: (
-            r["initial_release_date"] or r["current_release_date"] or datetime.min.replace(tzinfo=UTC),
+            r["initial_release_date"]
+            or r["current_release_date"]
+            or datetime.min.replace(tzinfo=UTC),
             r["id"],
         )
     )
@@ -146,14 +148,19 @@ def parse_msrc_cvrf_json(
     doc_tracking = (
         payload.get("DocumentTracking") if isinstance(payload.get("DocumentTracking"), dict) else {}
     )
-    release_id = str(
-        (doc_tracking.get("Identification") or {}).get("ID")
-        if isinstance(doc_tracking.get("Identification"), dict)
-        else ""
-    ).strip() or "MSRC"
+    release_id = (
+        str(
+            (doc_tracking.get("Identification") or {}).get("ID")
+            if isinstance(doc_tracking.get("Identification"), dict)
+            else ""
+        ).strip()
+        or "MSRC"
+    )
     pub_at = parse_iso_datetime(doc_tracking.get("InitialReleaseDate"))
     mod_at = parse_iso_datetime(doc_tracking.get("CurrentReleaseDate")) or pub_at
-    product_tree = payload.get("ProductTree") if isinstance(payload.get("ProductTree"), dict) else {}
+    product_tree = (
+        payload.get("ProductTree") if isinstance(payload.get("ProductTree"), dict) else {}
+    )
     products_by_id = _collect_cvrf_product_names(product_tree)
 
     ts = fetched_at or datetime.now(UTC)

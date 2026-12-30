@@ -38,12 +38,18 @@ def upgrade() -> None:
     op.create_table(
         "platform_scan_controls",
         sa.Column("control_key", sa.String(32), primary_key=True, nullable=False),
-        sa.Column("global_kill_switch", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+        sa.Column(
+            "global_kill_switch", sa.Boolean(), nullable=False, server_default=sa.text("false")
+        ),
         sa.Column("kill_switch_reason", sa.Text(), nullable=True),
         sa.Column("activated_by_email", sa.String(320), nullable=True),
         sa.Column("activated_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
         sa.CheckConstraint("control_key = 'global'", name="ck_platform_scan_controls_singleton"),
     )
     op.execute(
@@ -67,7 +73,9 @@ def upgrade() -> None:
             sa.ForeignKey("tenants.id", ondelete="CASCADE"),
             nullable=False,
         ),
-        sa.Column("kill_switch_active", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+        sa.Column(
+            "kill_switch_active", sa.Boolean(), nullable=False, server_default=sa.text("false")
+        ),
         sa.Column("kill_switch_reason", sa.Text(), nullable=True),
         sa.Column("kill_switch_activated_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
@@ -84,8 +92,12 @@ def upgrade() -> None:
         ),
         sa.Column("updated_by_user_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("updated_by_email", sa.String(320), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
         sa.UniqueConstraint("tenant_id", name="uq_tenant_scan_controls_tenant"),
         sa.ForeignKeyConstraint(
             ["tenant_id", "updated_by_user_id"],
@@ -107,21 +119,66 @@ def upgrade() -> None:
         sa.Column("owner_group_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("name", sa.String(120), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
-        sa.Column("cidrs", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
-        sa.Column("hostnames", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
-        sa.Column("container_images", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
-        sa.Column("filesystem_paths", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
-        sa.Column("allowlist_cidrs", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
-        sa.Column("denylist_cidrs", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
-        sa.Column("allowlist_hostnames", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
-        sa.Column("denylist_hostnames", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
-        sa.Column("allow_public_targets", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+        sa.Column(
+            "cidrs", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")
+        ),
+        sa.Column(
+            "hostnames", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")
+        ),
+        sa.Column(
+            "container_images",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'[]'::jsonb"),
+        ),
+        sa.Column(
+            "filesystem_paths",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'[]'::jsonb"),
+        ),
+        sa.Column(
+            "allowlist_cidrs",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'[]'::jsonb"),
+        ),
+        sa.Column(
+            "denylist_cidrs",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'[]'::jsonb"),
+        ),
+        sa.Column(
+            "allowlist_hostnames",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'[]'::jsonb"),
+        ),
+        sa.Column(
+            "denylist_hostnames",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'[]'::jsonb"),
+        ),
+        sa.Column(
+            "allow_public_targets", sa.Boolean(), nullable=False, server_default=sa.text("false")
+        ),
         sa.Column("public_ownership_attestation", sa.Text(), nullable=True),
-        sa.Column("allowed_engines", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
-        sa.Column("allow_intrusive_nuclei", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+        sa.Column(
+            "allowed_engines",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'[]'::jsonb"),
+        ),
+        sa.Column(
+            "allow_intrusive_nuclei", sa.Boolean(), nullable=False, server_default=sa.text("false")
+        ),
         sa.Column("max_rate_limit_rps", sa.Integer(), nullable=False, server_default="25"),
         sa.Column("max_concurrency", sa.Integer(), nullable=False, server_default="5"),
-        sa.Column("scan_window", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "scan_window", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")
+        ),
         sa.Column("status", sa.String(24), nullable=False, server_default="pending_approval"),
         sa.Column("authorization_statement", sa.Text(), nullable=True),
         sa.Column("created_by_user_id", postgresql.UUID(as_uuid=True), nullable=True),
@@ -132,8 +189,12 @@ def upgrade() -> None:
         sa.Column("rejection_reason", sa.Text(), nullable=True),
         sa.Column("revoked_by_user_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
         sa.UniqueConstraint("tenant_id", "id", name="uq_scan_scopes_tenant_id"),
         sa.UniqueConstraint("tenant_id", "name", name="uq_scan_scopes_tenant_name"),
         sa.ForeignKeyConstraint(
@@ -187,8 +248,12 @@ def upgrade() -> None:
         sa.Column("collector_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("name", sa.String(120), nullable=False),
         sa.Column("engine", sa.String(24), nullable=False),
-        sa.Column("targets", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
-        sa.Column("options", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "targets", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")
+        ),
+        sa.Column(
+            "options", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")
+        ),
         sa.Column("allow_intrusive", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         sa.Column("interval_minutes", sa.Integer(), nullable=False, server_default="1440"),
         sa.Column("rate_limit_rps", sa.Integer(), nullable=False, server_default="20"),
@@ -197,8 +262,12 @@ def upgrade() -> None:
         sa.Column("next_run_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("last_run_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_by_user_id", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
         sa.UniqueConstraint("tenant_id", "id", name="uq_scan_schedules_tenant_id"),
         sa.UniqueConstraint("tenant_id", "name", name="uq_scan_schedules_tenant_name"),
         sa.ForeignKeyConstraint(
@@ -218,7 +287,9 @@ def upgrade() -> None:
             ["users.tenant_id", "users.id"],
             name="fk_scan_schedules_created_by",
         ),
-        sa.CheckConstraint("engine IN ('nmap', 'nuclei', 'trivy')", name="ck_scan_schedules_engine_valid"),
+        sa.CheckConstraint(
+            "engine IN ('nmap', 'nuclei', 'trivy')", name="ck_scan_schedules_engine_valid"
+        ),
         sa.CheckConstraint(
             "interval_minutes >= 15 AND interval_minutes <= 43200",
             name="ck_scan_schedules_interval_range",
@@ -257,8 +328,12 @@ def upgrade() -> None:
         sa.Column("collector_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("schedule_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("engine", sa.String(24), nullable=False),
-        sa.Column("targets", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
-        sa.Column("options", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "targets", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")
+        ),
+        sa.Column(
+            "options", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")
+        ),
         sa.Column("allow_intrusive", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         sa.Column("rate_limit_rps", sa.Integer(), nullable=False, server_default="20"),
         sa.Column("concurrency", sa.Integer(), nullable=False, server_default="5"),
@@ -266,7 +341,12 @@ def upgrade() -> None:
         sa.Column("job_nonce", sa.String(64), nullable=False),
         sa.Column("issued_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("signed_envelope", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "signed_envelope",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
         sa.Column("dispatched_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
@@ -276,8 +356,12 @@ def upgrade() -> None:
         sa.Column("scan_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("requested_by_user_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("requested_by_email", sa.String(320), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
         sa.UniqueConstraint("tenant_id", "id", name="uq_scan_jobs_tenant_id"),
         sa.UniqueConstraint("tenant_id", "job_nonce", name="uq_scan_jobs_tenant_nonce"),
         sa.ForeignKeyConstraint(
@@ -309,7 +393,9 @@ def upgrade() -> None:
             ["users.tenant_id", "users.id"],
             name="fk_scan_jobs_requested_by",
         ),
-        sa.CheckConstraint("engine IN ('nmap', 'nuclei', 'trivy')", name="ck_scan_jobs_engine_valid"),
+        sa.CheckConstraint(
+            "engine IN ('nmap', 'nuclei', 'trivy')", name="ck_scan_jobs_engine_valid"
+        ),
         sa.CheckConstraint(
             "status IN ('queued', 'dispatched', 'running', 'completed', 'failed', 'cancelled', 'rejected')",
             name="ck_scan_jobs_status_valid",

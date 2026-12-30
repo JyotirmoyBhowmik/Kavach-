@@ -44,7 +44,9 @@ async def _run(sources: list[str] | None, force: bool, prune_unused: bool) -> in
             print(f"[sync-kb] Starting source={src.value} ...", flush=True)
             try:
                 async with factory() as session:
-                    await set_rls_context(session, tenant_id=None, bypass_rls=True, auth_lookup=False)
+                    await set_rls_context(
+                        session, tenant_id=None, bypass_rls=True, auth_lookup=False
+                    )
                     svc = KbFeedSyncService(
                         kb_repo=KbRepository(session),
                         settings=settings,
@@ -58,7 +60,9 @@ async def _run(sources: list[str] | None, force: bool, prune_unused: bool) -> in
                     await session.commit()
                 elapsed = round(time.monotonic() - t0, 2)
                 for step in results:
-                    status_str = step.status.value if hasattr(step.status, "value") else str(step.status)
+                    status_str = (
+                        step.status.value if hasattr(step.status, "value") else str(step.status)
+                    )
                     print(
                         json.dumps(
                             {
@@ -93,8 +97,12 @@ def main() -> None:
         default="nvd,epss,cisa_kev,msrc,osv",
         help="Comma-separated KB sources (default: nvd,epss,cisa_kev,msrc,osv)",
     )
-    parser.add_argument("--force", action="store_true", help="Ignore freshness interval and sync now.")
-    parser.add_argument("--no-prune", action="store_true", help="Skip pruning unused ranges after sync.")
+    parser.add_argument(
+        "--force", action="store_true", help="Ignore freshness interval and sync now."
+    )
+    parser.add_argument(
+        "--no-prune", action="store_true", help="Skip pruning unused ranges after sync."
+    )
     args = parser.parse_args()
     sources = [s.strip() for s in args.sources.split(",") if s.strip()]
     raise SystemExit(asyncio.run(_run(sources, force=args.force, prune_unused=not args.no_prune)))

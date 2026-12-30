@@ -173,9 +173,7 @@ async def execute_soft_delete_tenant(
         raise ConflictError("Tenant is already scheduled for deletion.")
 
     now = datetime.now(UTC)
-    has_export, latest_export_at = await platform_repo.has_recent_tenant_export(
-        tenant.id, now=now
-    )
+    has_export, latest_export_at = await platform_repo.has_recent_tenant_export(tenant.id, now=now)
     if not has_export:
         raise ConflictError(
             "Export required before tenant deletion: generate a tenant report or assessment "

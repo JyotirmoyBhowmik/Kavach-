@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 
 from app.api.platform import get_platform_console_service
 from app.core.config import Settings
@@ -16,7 +16,6 @@ from app.core.crypto import create_acting_token, hash_password
 from app.core.errors import AuthorizationError
 from app.core.rate_limit import AuthRateLimiter
 from app.core.security import Role, get_acting_session_verifier
-from app.repositories.agent_repository import AgentRepository
 from app.repositories.platform_repository import TenantWithCounts
 from app.schemas.agent import AgentEnrollRequest
 from app.services.agent_service import AgentService
@@ -103,16 +102,29 @@ class FakePlatformRepository:
 
     async def get_tenant_counts(self, tenant_id: UUID) -> tuple[int, int, int, int]:
         u = sum(1 for x in self._store.users.values() if x.tenant_id == tenant_id)
-        a = sum(1 for x in self._store.assets.values() if x.tenant_id == tenant_id and x.deleted_at is None)
+        a = sum(
+            1
+            for x in self._store.assets.values()
+            if x.tenant_id == tenant_id and x.deleted_at is None
+        )
         ag = 0
-        f = sum(1 for x in self._store.findings.values() if x.tenant_id == tenant_id and x.status in ("open", "assigned", "in_progress", "reopened"))
+        f = sum(
+            1
+            for x in self._store.findings.values()
+            if x.tenant_id == tenant_id
+            and x.status in ("open", "assigned", "in_progress", "reopened")
+        )
         return (u, a, ag, f)
 
     async def list_tenants_with_counts(self) -> list[TenantWithCounts]:
         out: list[TenantWithCounts] = []
         for t in sorted(self._store.tenants.values(), key=lambda x: x.created_at, reverse=True):
             u, a, ag, f = await self.get_tenant_counts(t.id)
-            out.append(TenantWithCounts(tenant=t, user_count=u, asset_count=a, agent_count=ag, open_finding_count=f))
+            out.append(
+                TenantWithCounts(
+                    tenant=t, user_count=u, asset_count=a, agent_count=ag, open_finding_count=f
+                )
+            )
         return out
 
     async def create_acting_session(self, **kwargs: Any) -> FakeActingSessionRecord:
@@ -123,20 +135,30 @@ class FakePlatformRepository:
     async def get_acting_session_by_id(self, session_id: UUID) -> FakeActingSessionRecord | None:
         return self.acting_sessions.get(session_id)
 
-    async def end_acting_session(self, record: FakeActingSessionRecord, *, ended_at: datetime) -> FakeActingSessionRecord:
+    async def end_acting_session(
+        self, record: FakeActingSessionRecord, *, ended_at: datetime
+    ) -> FakeActingSessionRecord:
         record.ended_at = ended_at
         return record
 
     async def create_platform_audit_log(self, **kwargs: Any) -> FakePlatformAuditRecord:
-        rec = FakePlatformAuditRecord(id=uuid4(), details=dict(kwargs.pop("details", None) or {}), **kwargs)
+        rec = FakePlatformAuditRecord(
+            id=uuid4(), details=dict(kwargs.pop("details", None) or {}), **kwargs
+        )
         self.platform_audit_logs.append(rec)
         return rec
 
     async def list_platform_audit_logs(
-        self, *, target_tenant_id: UUID | None = None, action: str | None = None, limit: int = 50, offset: int = 0
+        self,
+        *,
+        target_tenant_id: UUID | None = None,
+        action: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
     ) -> tuple[list[FakePlatformAuditRecord], int]:
         rows = [
-            r for r in self.platform_audit_logs
+            r
+            for r in self.platform_audit_logs
             if (target_tenant_id is None or r.target_tenant_id == target_tenant_id)
             and (action is None or r.action == action)
         ]
@@ -148,9 +170,12 @@ class FakePlatformRepository:
         self.platform_alerts[rec.id] = rec
         return rec
 
-    async def list_platform_alerts(self, *, unacknowledged_only: bool = False, limit: int = 50) -> tuple[list[FakePlatformAlertRecord], int]:
+    async def list_platform_alerts(
+        self, *, unacknowledged_only: bool = False, limit: int = 50
+    ) -> tuple[list[FakePlatformAlertRecord], int]:
         rows = [
-            r for r in self.platform_alerts.values()
+            r
+            for r in self.platform_alerts.values()
             if not unacknowledged_only or r.acknowledged_at is None
         ]
         rows.sort(key=lambda r: (r.created_at, r.id), reverse=True)
@@ -159,18 +184,24 @@ class FakePlatformRepository:
     async def get_platform_alert_by_id(self, alert_id: UUID) -> FakePlatformAlertRecord | None:
         return self.platform_alerts.get(alert_id)
 
-    async def acknowledge_platform_alert(self, alert: FakePlatformAlertRecord, *, user_id: UUID, acknowledged_at: datetime) -> FakePlatformAlertRecord:
+    async def acknowledge_platform_alert(
+        self, alert: FakePlatformAlertRecord, *, user_id: UUID, acknowledged_at: datetime
+    ) -> FakePlatformAlertRecord:
         alert.acknowledged_at = acknowledged_at
         alert.acknowledged_by_user_id = user_id
         return alert
 
 
-def _wire_platform(app: FastAPI, store: InMemoryStore, settings: Settings) -> FakePlatformRepository:
+def _wire_platform(
+    app: FastAPI, store: InMemoryStore, settings: Settings
+) -> FakePlatformRepository:
     plat_repo = FakePlatformRepository(store)
     audit_repo = FakeAuditRepository(store)
     svc = PlatformConsoleService(platform_repo=plat_repo, audit_repo=audit_repo, settings=settings)  # type: ignore[arg-type]
 
-    async def _verify_acting(session_id: UUID, actor_user_id: UUID, target_tenant_id: UUID, token_read_only: bool) -> tuple[bool, bool]:
+    async def _verify_acting(
+        session_id: UUID, actor_user_id: UUID, target_tenant_id: UUID, token_read_only: bool
+    ) -> tuple[bool, bool]:
         rec = plat_repo.acting_sessions.get(session_id)
         if rec is None or rec.ended_at is not None or rec.expires_at <= datetime.now(UTC):
             return False, True
@@ -197,43 +228,94 @@ async def test_platform_admin_act_as_enforces_gate_read_only_write_and_dual_audi
     dom_b = seed_domain(store, tenant_id=cust_t.id, name="Core", slug="core")
     grp_b = seed_group(store, tenant_id=cust_t.id, domain_id=dom_b.id, name="Sec", slug="sec")
 
-    p_admin = seed_user(store, tenant_id=home_t.id, role=Role.PLATFORM_ADMIN, email="admin@jyotirmoyb.com", mfa_enabled=True)
-    t_admin = seed_user(store, tenant_id=cust_t.id, role=Role.TENANT_ADMIN, email="cadmin@beta.com", mfa_enabled=True)
+    p_admin = seed_user(
+        store,
+        tenant_id=home_t.id,
+        role=Role.PLATFORM_ADMIN,
+        email="admin@jyotirmoyb.com",
+        mfa_enabled=True,
+    )
+    t_admin = seed_user(
+        store,
+        tenant_id=cust_t.id,
+        role=Role.TENANT_ADMIN,
+        email="cadmin@beta.com",
+        mfa_enabled=True,
+    )
 
     p_no_mfa = auth_headers_for(p_admin, test_settings, mfa_verified=False)
     p_mfa = auth_headers_for(p_admin, test_settings, mfa_verified=True)
     t_hdrs = auth_headers_for(t_admin, test_settings, mfa_verified=True)
 
     # Non-platform roles are forbidden from all platform console endpoints
-    for hdrs in (t_hdrs, auth_headers_for(seed_user(store, tenant_id=cust_t.id, role=Role.ANALYST, email="a@beta.com"), test_settings)):
-        r = await client.post("/api/v1/platform/act-as", headers=hdrs, json={"tenant_id": str(cust_t.id), "reason": "Unauthorized check"})
+    for hdrs in (
+        t_hdrs,
+        auth_headers_for(
+            seed_user(store, tenant_id=cust_t.id, role=Role.ANALYST, email="a@beta.com"),
+            test_settings,
+        ),
+    ):
+        r = await client.post(
+            "/api/v1/platform/act-as",
+            headers=hdrs,
+            json={"tenant_id": str(cust_t.id), "reason": "Unauthorized check"},
+        )
         assert r.status_code == 403
         assert (await client.get("/api/v1/platform/tenants", headers=hdrs)).status_code == 403
 
     # Platform admin without MFA cannot start acting session; missing reason -> 422
-    assert (await client.post("/api/v1/platform/act-as", headers=p_no_mfa, json={"tenant_id": str(cust_t.id), "reason": "Ticket 101"})).status_code == 403
-    assert (await client.post("/api/v1/platform/act-as", headers=p_mfa, json={"tenant_id": str(cust_t.id), "reason": " "})).status_code == 422
+    assert (
+        await client.post(
+            "/api/v1/platform/act-as",
+            headers=p_no_mfa,
+            json={"tenant_id": str(cust_t.id), "reason": "Ticket 101"},
+        )
+    ).status_code == 403
+    assert (
+        await client.post(
+            "/api/v1/platform/act-as",
+            headers=p_mfa,
+            json={"tenant_id": str(cust_t.id), "reason": " "},
+        )
+    ).status_code == 422
 
     # Without acting context, platform_admin CANNOT hit tenant data endpoints
     assert (await client.get("/api/v1/assets", headers=p_mfa)).status_code == 403
     assert (await client.get("/api/v1/platform/tenants", headers=p_mfa)).status_code == 200
 
     # Start default read-only acting session on Customer Beta
-    ro_res = await client.post("/api/v1/platform/act-as", headers=p_mfa, json={"tenant_id": str(cust_t.id), "reason": "Investigate CVE finding"})
+    ro_res = await client.post(
+        "/api/v1/platform/act-as",
+        headers=p_mfa,
+        json={"tenant_id": str(cust_t.id), "reason": "Investigate CVE finding"},
+    )
     assert ro_res.status_code == 200
     ro_body = ro_res.json()
     assert ro_body["read_only"] is True
-    ro_hdrs = {**p_mfa, "X-Kavach-Acting-Token": ro_body["acting_token"], "X-Kavach-Acting-Tenant": str(cust_t.id)}
+    ro_hdrs = {
+        **p_mfa,
+        "X-Kavach-Acting-Token": ro_body["acting_token"],
+        "X-Kavach-Acting-Tenant": str(cust_t.id),
+    }
 
     # Mismatched X-Kavach-Acting-Tenant rejected
-    assert (await client.get("/api/v1/assets", headers={**ro_hdrs, "X-Kavach-Acting-Tenant": str(other_t.id)})).status_code == 403
+    assert (
+        await client.get(
+            "/api/v1/assets", headers={**ro_hdrs, "X-Kavach-Acting-Tenant": str(other_t.id)}
+        )
+    ).status_code == 403
 
     # Read-only session allows GET, blocks POST
     assert (await client.get("/api/v1/assets", headers=ro_hdrs)).status_code == 200
     blocked_write = await client.post(
         "/api/v1/assets",
         headers=ro_hdrs,
-        json={"name": "ro-host", "type": "host", "environment": "prod", "owner_group_id": str(grp_b.id)},
+        json={
+            "name": "ro-host",
+            "type": "host",
+            "environment": "prod",
+            "owner_group_id": str(grp_b.id),
+        },
     )
     assert blocked_write.status_code == 403
 
@@ -248,11 +330,20 @@ async def test_platform_admin_act_as_enforces_gate_read_only_write_and_dual_audi
         json={"tenant_id": str(cust_t.id), "reason": "Create remediation host", "read_only": False},
     )
     assert rw_res.status_code == 200
-    rw_hdrs = {**p_mfa, "X-Kavach-Acting-Token": rw_res.json()["acting_token"], "X-Kavach-Acting-Tenant": str(cust_t.id)}
+    rw_hdrs = {
+        **p_mfa,
+        "X-Kavach-Acting-Token": rw_res.json()["acting_token"],
+        "X-Kavach-Acting-Tenant": str(cust_t.id),
+    }
     created = await client.post(
         "/api/v1/assets",
         headers=rw_hdrs,
-        json={"name": "rw-host", "type": "host", "environment": "prod", "owner_group_id": str(grp_b.id)},
+        json={
+            "name": "rw-host",
+            "type": "host",
+            "environment": "prod",
+            "owner_group_id": str(grp_b.id),
+        },
     )
     assert created.status_code == 201
     assert created.json()["tenant_id"] == str(cust_t.id)
@@ -262,7 +353,9 @@ async def test_platform_admin_act_as_enforces_gate_read_only_write_and_dual_audi
     plat_actions = [a.action for a in plat_repo.platform_audit_logs]
     assert "platform.act_as.started" in cust_actions and "platform.act_as.started" in plat_actions
     assert "platform.act_as.ended" in cust_actions and "platform.act_as.ended" in plat_actions
-    assert any(al.alert_type == "platform.act_as.started" for al in plat_repo.platform_alerts.values())
+    assert any(
+        al.alert_type == "platform.act_as.started" for al in plat_repo.platform_alerts.values()
+    )
 
     # Customer tenant_admin CANNOT read platform audit logs; platform_admin CAN
     assert (await client.get("/api/v1/platform/audit-logs", headers=t_hdrs)).status_code == 403
@@ -270,43 +363,94 @@ async def test_platform_admin_act_as_enforces_gate_read_only_write_and_dual_audi
 
 
 async def test_tampered_expired_acting_token_and_rate_limit_rejected(
-    app: FastAPI, client: AsyncClient, store: InMemoryStore, test_settings: Settings, rate_limiter: AuthRateLimiter
+    app: FastAPI,
+    client: AsyncClient,
+    store: InMemoryStore,
+    test_settings: Settings,
+    rate_limiter: AuthRateLimiter,
 ) -> None:
     plat_repo = _wire_platform(app, store, test_settings)
     home_t = seed_tenant(store, name="Home", slug="home")
     cust_t = seed_tenant(store, name="Cust", slug="cust")
-    p_admin = seed_user(store, tenant_id=home_t.id, role=Role.PLATFORM_ADMIN, email="admin@jyotirmoyb.com", mfa_enabled=True)
-    other_admin = seed_user(store, tenant_id=home_t.id, role=Role.PLATFORM_ADMIN, email="other@jyotirmoyb.com", mfa_enabled=True)
+    p_admin = seed_user(
+        store,
+        tenant_id=home_t.id,
+        role=Role.PLATFORM_ADMIN,
+        email="admin@jyotirmoyb.com",
+        mfa_enabled=True,
+    )
+    other_admin = seed_user(
+        store,
+        tenant_id=home_t.id,
+        role=Role.PLATFORM_ADMIN,
+        email="other@jyotirmoyb.com",
+        mfa_enabled=True,
+    )
     p_hdrs = auth_headers_for(p_admin, test_settings, mfa_verified=True)
 
     rec = FakeActingSessionRecord(
-        id=uuid4(), actor_user_id=p_admin.id, actor_email=p_admin.email, actor_tenant_id=home_t.id,
-        target_tenant_id=cust_t.id, reason="Test token", read_only=True, ip_address="127.0.0.1",
+        id=uuid4(),
+        actor_user_id=p_admin.id,
+        actor_email=p_admin.email,
+        actor_tenant_id=home_t.id,
+        target_tenant_id=cust_t.id,
+        reason="Test token",
+        read_only=True,
+        ip_address="127.0.0.1",
         expires_at=datetime.now(UTC) + timedelta(minutes=10),
     )
     plat_repo.acting_sessions[rec.id] = rec
     good_tok, _, _ = create_acting_token(
-        acting_session_id=rec.id, actor_user_id=p_admin.id, actor_tenant_id=home_t.id,
-        target_tenant_id=cust_t.id, read_only=True, reason="Test token", settings=test_settings,
+        acting_session_id=rec.id,
+        actor_user_id=p_admin.id,
+        actor_tenant_id=home_t.id,
+        target_tenant_id=cust_t.id,
+        read_only=True,
+        reason="Test token",
+        settings=test_settings,
     )
     # Tampered signature -> 401
-    assert (await client.get("/api/v1/assets", headers={**p_hdrs, "X-Kavach-Acting-Token": good_tok[:-4] + "xxxx"})).status_code == 401
+    assert (
+        await client.get(
+            "/api/v1/assets", headers={**p_hdrs, "X-Kavach-Acting-Token": good_tok[:-4] + "xxxx"}
+        )
+    ).status_code == 401
     # Cross-actor -> 403
     other_hdrs = auth_headers_for(other_admin, test_settings, mfa_verified=True)
-    assert (await client.get("/api/v1/assets", headers={**other_hdrs, "X-Kavach-Acting-Token": good_tok})).status_code == 403
+    assert (
+        await client.get(
+            "/api/v1/assets", headers={**other_hdrs, "X-Kavach-Acting-Token": good_tok}
+        )
+    ).status_code == 403
     # Expired -> 401
     exp_tok, _, _ = create_acting_token(
-        acting_session_id=rec.id, actor_user_id=p_admin.id, actor_tenant_id=home_t.id,
-        target_tenant_id=cust_t.id, read_only=True, reason="Expired", settings=test_settings, ttl_minutes=-1,
+        acting_session_id=rec.id,
+        actor_user_id=p_admin.id,
+        actor_tenant_id=home_t.id,
+        target_tenant_id=cust_t.id,
+        read_only=True,
+        reason="Expired",
+        settings=test_settings,
+        ttl_minutes=-1,
     )
-    assert (await client.get("/api/v1/assets", headers={**p_hdrs, "X-Kavach-Acting-Token": exp_tok})).status_code == 401
+    assert (
+        await client.get("/api/v1/assets", headers={**p_hdrs, "X-Kavach-Acting-Token": exp_tok})
+    ).status_code == 401
 
     # Rate limit after 20 starts
     await rate_limiter.clear()
     for idx in range(20):
-        res = await client.post("/api/v1/platform/act-as", headers=p_hdrs, json={"tenant_id": str(cust_t.id), "reason": f"Burst {idx}"})
+        res = await client.post(
+            "/api/v1/platform/act-as",
+            headers=p_hdrs,
+            json={"tenant_id": str(cust_t.id), "reason": f"Burst {idx}"},
+        )
         assert res.status_code == 200
-    limited = await client.post("/api/v1/platform/act-as", headers=p_hdrs, json={"tenant_id": str(cust_t.id), "reason": "Burst 21"})
+    limited = await client.post(
+        "/api/v1/platform/act-as",
+        headers=p_hdrs,
+        json={"tenant_id": str(cust_t.id), "reason": "Burst 21"},
+    )
     assert limited.status_code == 429
 
 
@@ -316,15 +460,29 @@ async def test_suspension_blocks_user_login_refresh_and_agent_checkins_while_ret
     _wire_platform(app, store, test_settings)
     home_t = seed_tenant(store, name="Home", slug="home-s")
     cust_t = seed_tenant(store, name="Cust Susp", slug="cust-susp")
-    p_admin = seed_user(store, tenant_id=home_t.id, role=Role.PLATFORM_ADMIN, email="admin@jyotirmoyb.com", mfa_enabled=True)
+    p_admin = seed_user(
+        store,
+        tenant_id=home_t.id,
+        role=Role.PLATFORM_ADMIN,
+        email="admin@jyotirmoyb.com",
+        mfa_enabled=True,
+    )
     c_user = seed_user(
-        store, tenant_id=cust_t.id, role=Role.ANALYST, email="analyst@susp.com",
-        password_hash=hash_password("StrongPass!2026"), mfa_enabled=False,
+        store,
+        tenant_id=cust_t.id,
+        role=Role.ANALYST,
+        email="analyst@susp.com",
+        password_hash=hash_password("StrongPass!2026"),
+        mfa_enabled=False,
     )
     p_hdrs = auth_headers_for(p_admin, test_settings, mfa_verified=True)
 
     # Suspend customer tenant
-    sus = await client.post(f"/api/v1/platform/tenants/{cust_t.id}/suspend", headers=p_hdrs, json={"reason": "Security hold"})
+    sus = await client.post(
+        f"/api/v1/platform/tenants/{cust_t.id}/suspend",
+        headers=p_hdrs,
+        json={"reason": "Security hold"},
+    )
     assert sus.status_code == 200 and sus.json()["status"] == "suspended"
 
     # User login blocked
@@ -340,18 +498,33 @@ async def test_suspension_blocks_user_login_refresh_and_agent_checkins_while_ret
             return store.tenants.get(tid)
 
         async def get_enrollment_token_by_hash_for_auth(self, _h: str) -> Any:
-            return SimpleNamespace(tenant_id=cust_t.id, revoked_at=None, expires_at=datetime.now(UTC) + timedelta(hours=1), uses_remaining=1)
+            return SimpleNamespace(
+                tenant_id=cust_t.id,
+                revoked_at=None,
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+                uses_remaining=1,
+            )
 
         async def bind_tenant_rls(self, _tid: UUID) -> None:
             return None
 
     agent_svc = AgentService(repo=_FakeAgentRepo(), ops=SimpleNamespace(), settings=test_settings)  # type: ignore[arg-type]
     with pytest.raises(AuthorizationError, match="suspended"):
-        await agent_svc.enroll(payload=AgentEnrollRequest(enrollment_token="tok-1234567890", hostname="web-1"))
+        await agent_svc.enroll(
+            payload=AgentEnrollRequest(enrollment_token="tok-1234567890", hostname="web-1")
+        )
     with pytest.raises(AuthorizationError, match="suspended"):
-        await agent_svc._ensure_tenant_not_suspended(cust_t.id, action_label="Agent check-in rejected")
+        await agent_svc._ensure_tenant_not_suspended(
+            cust_t.id, action_label="Agent check-in rejected"
+        )
 
     # Reactivate restores login
-    assert (await client.post(f"/api/v1/platform/tenants/{cust_t.id}/reactivate", headers=p_hdrs, json={"reason": "Cleared"})).status_code == 200
+    assert (
+        await client.post(
+            f"/api/v1/platform/tenants/{cust_t.id}/reactivate",
+            headers=p_hdrs,
+            json={"reason": "Cleared"},
+        )
+    ).status_code == 200
     login_ok = await auth_svc.login(email="analyst@susp.com", password="StrongPass!2026")
     assert login_ok.user.email == "analyst@susp.com"

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -104,12 +103,16 @@ class AgentSnapshotRepository(TenantScopedRepository):
                 or_(AssetPackage.name.ilike(term), AssetPackage.version.ilike(term))
             )
         pkg_total = int(
-            (await self._session.execute(select(func.count()).select_from(pkg_stmt.subquery()))).scalar_one()
+            (
+                await self._session.execute(select(func.count()).select_from(pkg_stmt.subquery()))
+            ).scalar_one()
         )
         pkgs = list(
             (
                 await self._session.execute(
-                    pkg_stmt.order_by(AssetPackage.ecosystem, AssetPackage.name).limit(package_limit)
+                    pkg_stmt.order_by(AssetPackage.ecosystem, AssetPackage.name).limit(
+                        package_limit
+                    )
                 )
             )
             .scalars()

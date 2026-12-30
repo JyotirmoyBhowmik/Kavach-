@@ -197,9 +197,7 @@ class AuthRepository(TenantScopedRepository):
             )
         )
         for digest in code_hashes:
-            self._session.add(
-                MfaRecoveryCode(tenant_id=tid, user_id=user_id, code_hash=digest)
-            )
+            self._session.add(MfaRecoveryCode(tenant_id=tid, user_id=user_id, code_hash=digest))
         await self._session.flush()
 
     async def list_unused_recovery_codes(

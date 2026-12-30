@@ -163,7 +163,9 @@ class RatingService:
             exp_cnt = int(stored.internet_exposed_count)
 
         raw_contribs = breakdown.get("contributions") or []
-        contribs = [RatingContributionResponse(**item) for item in raw_contribs if isinstance(item, dict)]
+        contribs = [
+            RatingContributionResponse(**item) for item in raw_contribs if isinstance(item, dict)
+        ]
         return AssetRatingDetailResponse(
             asset_id=asset.id,
             asset_name=asset.name,
@@ -208,11 +210,21 @@ class RatingService:
                 score=domain_sums[d.id].score if d.id in domain_sums else 100.0,
                 grade=domain_sums[d.id].grade if d.id in domain_sums else "A",
                 asset_count=domain_sums[d.id].asset_count if d.id in domain_sums else 0,
-                open_findings_count=domain_sums[d.id].open_findings_count if d.id in domain_sums else 0,
+                open_findings_count=(
+                    domain_sums[d.id].open_findings_count if d.id in domain_sums else 0
+                ),
                 kev_count=domain_sums[d.id].kev_count if d.id in domain_sums else 0,
-                internet_exposed_count=domain_sums[d.id].internet_exposed_count if d.id in domain_sums else 0,
-                worst_asset_score=domain_sums[d.id].worst_asset_score if d.id in domain_sums else None,
-                grade_distribution=domain_sums[d.id].grade_distribution if d.id in domain_sums else {"A": 0, "B": 0, "C": 0, "D": 0, "F": 0},
+                internet_exposed_count=(
+                    domain_sums[d.id].internet_exposed_count if d.id in domain_sums else 0
+                ),
+                worst_asset_score=(
+                    domain_sums[d.id].worst_asset_score if d.id in domain_sums else None
+                ),
+                grade_distribution=(
+                    domain_sums[d.id].grade_distribution
+                    if d.id in domain_sums
+                    else {"A": 0, "B": 0, "C": 0, "D": 0, "F": 0}
+                ),
             )
             for d in domains
         ]
@@ -224,11 +236,21 @@ class RatingService:
                 score=group_sums[g.id].score if g.id in group_sums else 100.0,
                 grade=group_sums[g.id].grade if g.id in group_sums else "A",
                 asset_count=group_sums[g.id].asset_count if g.id in group_sums else 0,
-                open_findings_count=group_sums[g.id].open_findings_count if g.id in group_sums else 0,
+                open_findings_count=(
+                    group_sums[g.id].open_findings_count if g.id in group_sums else 0
+                ),
                 kev_count=group_sums[g.id].kev_count if g.id in group_sums else 0,
-                internet_exposed_count=group_sums[g.id].internet_exposed_count if g.id in group_sums else 0,
-                worst_asset_score=group_sums[g.id].worst_asset_score if g.id in group_sums else None,
-                grade_distribution=group_sums[g.id].grade_distribution if g.id in group_sums else {"A": 0, "B": 0, "C": 0, "D": 0, "F": 0},
+                internet_exposed_count=(
+                    group_sums[g.id].internet_exposed_count if g.id in group_sums else 0
+                ),
+                worst_asset_score=(
+                    group_sums[g.id].worst_asset_score if g.id in group_sums else None
+                ),
+                grade_distribution=(
+                    group_sums[g.id].grade_distribution
+                    if g.id in group_sums
+                    else {"A": 0, "B": 0, "C": 0, "D": 0, "F": 0}
+                ),
             )
             for g in groups
         ]

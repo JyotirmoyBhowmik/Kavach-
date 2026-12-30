@@ -88,7 +88,7 @@ def compute_aws_inspector_webhook_signature(
     """Compute ``sha256=<hex>`` HMAC-SHA256 over ``f"{timestamp}." + raw_body`` for EventBridge webhook signing."""
     mac = hmac.new(
         secret.encode("utf-8"),
-        f"{timestamp}.".encode("utf-8") + raw_body,
+        f"{timestamp}.".encode() + raw_body,
         hashlib.sha256,
     ).hexdigest()
     return f"sha256={mac}"
@@ -373,7 +373,10 @@ class ConnectorService:
             connector.name = payload.name
             changed_fields.append("name")
 
-        if payload.owner_group_id is not None and payload.owner_group_id != connector.owner_group_id:
+        if (
+            payload.owner_group_id is not None
+            and payload.owner_group_id != connector.owner_group_id
+        ):
             group = await self._iam_repo.get_group_by_id(
                 tenant_id=principal.tenant_id,
                 group_id=payload.owner_group_id,
@@ -398,7 +401,9 @@ class ConnectorService:
             changed_fields.append("status")
 
         if payload.credentials is not None:
-            self._validate_required_credentials(impl.required_credential_fields, payload.credentials)
+            self._validate_required_credentials(
+                impl.required_credential_fields, payload.credentials
+            )
             impl.validate_credentials_and_config(payload.credentials, connector.config)
             encrypted, key_id = self._encryption.encrypt_dict(
                 payload.credentials,
@@ -700,7 +705,9 @@ class ConnectorService:
                     run.status = SyncRunStatus.COMPLETED.value
                     run.finished_at = now
                     run.cursor = current_cursor
-                    run.error_summary = "; ".join(errors_collected[:5]) if errors_collected else None
+                    run.error_summary = (
+                        "; ".join(errors_collected[:5]) if errors_collected else None
+                    )
                     if run.failed_count == 0:
                         connector.last_success_at = now
                         connector.last_error = None
@@ -714,9 +721,7 @@ class ConnectorService:
 
                 if max_batches is not None and batches_processed >= max_batches:
                     run.status = SyncRunStatus.PARTIAL.value
-                    run.error_summary = (
-                        "Checkpoint saved before invocation limit; call Run Now / Resume to continue."
-                    )
+                    run.error_summary = "Checkpoint saved before invocation limit; call Run Now / Resume to continue."
                     break
 
                 # Checkpoint progress after every batch so crashes never lose work
@@ -921,7 +926,9 @@ class ConnectorService:
             raise NotFoundError("AWS Inspector2 connector was not found for this tenant.")
 
         if connector.status == ConnectorStatus.DISABLED.value:
-            raise ConflictError("Connector is disabled and cannot accept EventBridge webhook deliveries.")
+            raise ConflictError(
+                "Connector is disabled and cannot accept EventBridge webhook deliveries."
+            )
 
         credentials = self._encryption.decrypt_dict(
             connector.credentials_encrypted,
@@ -979,7 +986,9 @@ class ConnectorService:
                 ip_address=ip_address,
                 details={"reason": "timestamp_outside_replay_window"},
             )
-            raise AuthenticationError("Webhook timestamp is outside the allowed 5-minute replay window.")
+            raise AuthenticationError(
+                "Webhook timestamp is outside the allowed 5-minute replay window."
+            )
 
         expected_sig = compute_aws_inspector_webhook_signature(
             secret=webhook_secret,
@@ -1016,7 +1025,11 @@ class ConnectorService:
         source_val = str(envelope.get("source") or "").strip()
         detail_type = str(envelope.get("detail-type") or "").strip()
         detail = envelope.get("detail")
-        if source_val != "aws.inspector2" or detail_type != "Inspector2 Finding" or not isinstance(detail, dict):
+        if (
+            source_val != "aws.inspector2"
+            or detail_type != "Inspector2 Finding"
+            or not isinstance(detail, dict)
+        ):
             raise ConnectorError(
                 "Expected AWS EventBridge envelope with source='aws.inspector2', "
                 "detail-type='Inspector2 Finding', and object 'detail'.",
@@ -1127,7 +1140,14 @@ class ConnectorService:
         # otherwise validate mapping block strictly.
         if any(
             key in cleaned_def
-            for key in ("allowed_hosts", "base_url", "file_url", "endpoint_path", "pagination", "auth")
+            for key in (
+                "allowed_hosts",
+                "base_url",
+                "file_url",
+                "endpoint_path",
+                "pagination",
+                "auth",
+            )
         ):
             validate_generic_connector_config(cleaned_def, credentials=None)
         else:
@@ -1142,7 +1162,9 @@ class ConnectorService:
     ) -> GenericMappingPreviewResponse:
         """Dry-run a safe JSONPath mapping against sample JSON or CSV data (no persistence or network)."""
         if principal.role not in (Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST):
-            raise AuthorizationError("Only administrators or analysts may preview connector mappings.")
+            raise AuthorizationError(
+                "Only administrators or analysts may preview connector mappings."
+            )
         result = preview_generic_mapping(
             mapping=payload.mapping,
             sample_payload=payload.sample_payload,
@@ -1197,9 +1219,7 @@ class ConnectorService:
             name=payload.name,
         )
         if existing is not None:
-            raise ConflictError(
-                f"Mapping template '{payload.name}' already exists in this tenant."
-            )
+            raise ConflictError(f"Mapping template '{payload.name}' already exists in this tenant.")
         template = await self._repo.create_mapping_template(
             tenant_id=principal.tenant_id,
             name=payload.name,
@@ -1256,9 +1276,7 @@ class ConnectorService:
             name=payload.name,
         )
         if existing is not None:
-            raise ConflictError(
-                f"Mapping template '{payload.name}' already exists in this tenant."
-            )
+            raise ConflictError(f"Mapping template '{payload.name}' already exists in this tenant.")
         template = await self._repo.create_mapping_template(
             tenant_id=principal.tenant_id,
             name=payload.name,
@@ -1381,7 +1399,9 @@ class ConnectorService:
                 details={"reason": "timestamp_outside_replay_window", "connector_type": "generic"},
                 actor_email="generic-webhook@system.kavach",
             )
-            raise AuthenticationError("Webhook timestamp is outside the allowed 5-minute replay window.")
+            raise AuthenticationError(
+                "Webhook timestamp is outside the allowed 5-minute replay window."
+            )
 
         expected_sig = compute_aws_inspector_webhook_signature(
             secret=webhook_secret,
@@ -1499,7 +1519,9 @@ class ConnectorService:
     @staticmethod
     def _require_admin_role(principal: Principal) -> None:
         if principal.role not in (Role.PLATFORM_ADMIN, Role.TENANT_ADMIN):
-            raise AuthorizationError("Only tenant or platform administrators may manage connectors.")
+            raise AuthorizationError(
+                "Only tenant or platform administrators may manage connectors."
+            )
 
     @staticmethod
     def _validate_required_credentials(
@@ -1507,9 +1529,7 @@ class ConnectorService:
         credentials: dict[str, Any],
     ) -> None:
         missing = [
-            field
-            for field in required_fields
-            if not str(credentials.get(field, "")).strip()
+            field for field in required_fields if not str(credentials.get(field, "")).strip()
         ]
         if missing:
             raise ConnectorError(

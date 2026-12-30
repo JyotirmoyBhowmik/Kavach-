@@ -10,7 +10,6 @@ from uuid import UUID
 from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, model_validator
-
 from sqlalchemy import select
 
 from app.core.config import Settings, get_settings
@@ -146,9 +145,7 @@ class Principal(BaseModel):
             return True
         if group_id in self.group_ids:
             return True
-        if domain_id is not None and domain_id in self.domain_ids:
-            return True
-        return False
+        return bool(domain_id is not None and domain_id in self.domain_ids)
 
     def has_group_write_role(self, group_id: UUID, *, domain_id: UUID | None = None) -> bool:
         """Enforce per-membership write role when a user belongs to multiple domains/groups."""
@@ -158,9 +155,9 @@ class Principal(BaseModel):
             return self.group_roles[group_id] in (Role.TENANT_ADMIN, Role.ANALYST)
         if domain_id is not None and domain_id in self.domain_roles:
             return self.domain_roles[domain_id] in (Role.TENANT_ADMIN, Role.ANALYST)
-        if self.role == Role.ANALYST and self.has_group_scope(group_id, domain_id=domain_id):
-            return True
-        return False
+        return bool(
+            self.role == Role.ANALYST and self.has_group_scope(group_id, domain_id=domain_id)
+        )
 
 
 class ScopedResource(Protocol):
@@ -308,18 +305,18 @@ def _is_exempt_from_tenant_acting_gate(path: str) -> bool:
         return True
     if normalized == "/api/v1/tenants":
         return True
-    if normalized.startswith("/api/v1/tenants/") and not normalized.startswith("/api/v1/tenants/current"):
+    if normalized.startswith("/api/v1/tenants/") and not normalized.startswith(
+        "/api/v1/tenants/current"
+    ):
         return True
-    if (
-        normalized == "/api/v1/kb"
-        or (normalized.startswith("/api/v1/kb/") and not normalized.startswith("/api/v1/kb/tenant-config"))
+    if normalized == "/api/v1/kb" or (
+        normalized.startswith("/api/v1/kb/")
+        and not normalized.startswith("/api/v1/kb/tenant-config")
     ):
         return True
     if normalized == "/api/v1/agentless/controls/global-kill-switch":
         return True
-    if normalized == "/api/v1/webhooks/health":
-        return True
-    return False
+    return normalized == "/api/v1/webhooks/health"
 
 
 async def get_current_principal(
@@ -348,7 +345,9 @@ async def get_current_principal(
 
     if raw_api_key is not None:
         if x_kavach_acting_token or x_kavach_acting_tenant:
-            raise AuthorizationError("API keys cannot initiate or assume acting-as-tenant sessions.")
+            raise AuthorizationError(
+                "API keys cannot initiate or assume acting-as-tenant sessions."
+            )
         principal = await api_key_auth(raw_api_key, client_ip)
         actor_id_ctx.set(str(principal.user_id))
         tenant_id_ctx.set(str(principal.tenant_id))
@@ -398,7 +397,9 @@ async def get_current_principal(
         if principal.role != Role.PLATFORM_ADMIN:
             raise AuthorizationError("Only platform administrators may act as a tenant.")
         if not principal.mfa_verified:
-            raise AuthorizationError("MFA must be verified in the current session to act as a tenant.")
+            raise AuthorizationError(
+                "MFA must be verified in the current session to act as a tenant."
+            )
 
         acting_claims = decode_acting_token(x_kavach_acting_token.strip(), settings=settings)
         try:
@@ -407,10 +408,14 @@ async def get_current_principal(
             target_tenant_id = UUID(str(acting_claims["target_tenant_id"]))
             acting_session_id = UUID(str(acting_claims["acting_session_id"]))
         except ValueError as exc:
-            raise AuthenticationError("Acting token contains malformed session identifiers.") from exc
+            raise AuthenticationError(
+                "Acting token contains malformed session identifiers."
+            ) from exc
 
         if token_actor_id != principal.user_id or token_actor_tenant_id != principal.tenant_id:
-            raise AuthorizationError("Acting token does not belong to the authenticated platform administrator.")
+            raise AuthorizationError(
+                "Acting token does not belong to the authenticated platform administrator."
+            )
 
         if x_kavach_acting_tenant and x_kavach_acting_tenant.strip():
             try:
@@ -418,7 +423,9 @@ async def get_current_principal(
             except ValueError as exc:
                 raise AuthorizationError("Malformed X-Kavach-Acting-Tenant header.") from exc
             if header_tenant_id != target_tenant_id:
-                raise AuthorizationError("X-Kavach-Acting-Tenant does not match the signed acting token.")
+                raise AuthorizationError(
+                    "X-Kavach-Acting-Tenant does not match the signed acting token."
+                )
 
         token_read_only = bool(acting_claims.get("read_only", True))
         is_valid, db_read_only = await acting_verifier(
@@ -646,9 +653,7 @@ def can_access_team_resource(principal: Principal, resource: Any) -> bool:
 
     if res_group_id is not None and res_group_id in principal.group_ids:
         return True
-    if res_domain_id is not None and res_domain_id in principal.domain_ids:
-        return True
-    return False
+    return bool(res_domain_id is not None and res_domain_id in principal.domain_ids)
 
 
 def enforce_object_access(
@@ -672,7 +677,9 @@ def enforce_object_access(
         and (res_group_id is not None or res_domain_id is not None)
         and not can_access_team_resource(principal, resource)
     ):
-        raise AuthorizationError("Access to resources outside your assigned domains or groups is forbidden.")
+        raise AuthorizationError(
+            "Access to resources outside your assigned domains or groups is forbidden."
+        )
 
 
 async def enforce_object_access_with_audit(
@@ -704,14 +711,18 @@ async def enforce_object_access_with_audit(
                     "reason": reason,
                     "caller_role": principal.role.value,
                     "resource_tenant_id": str(res_tenant_id),
-                    "resource_group_id": str(_resource_group_id(resource))
-                    if _resource_group_id(resource)
-                    else None,
-                    "resource_domain_id": str(_resource_domain_id(resource))
-                    if _resource_domain_id(resource)
-                    else None,
+                    "resource_group_id": (
+                        str(_resource_group_id(resource)) if _resource_group_id(resource) else None
+                    ),
+                    "resource_domain_id": (
+                        str(_resource_domain_id(resource))
+                        if _resource_domain_id(resource)
+                        else None
+                    ),
                 },
             )
         if is_cross_tenant:
             raise AuthorizationError("Access to resources outside your tenant is forbidden.")
-        raise AuthorizationError("Access to resources outside your assigned domains or groups is forbidden.")
+        raise AuthorizationError(
+            "Access to resources outside your assigned domains or groups is forbidden."
+        )

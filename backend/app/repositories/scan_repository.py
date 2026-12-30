@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, desc, func, or_, select, update
+from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import decode_cursor
@@ -474,9 +474,12 @@ class ScanRepository(TenantScopedRepository):
                     source_score=None,
                     first_seen=seen_at,
                     last_seen=seen_at,
-                    verified_fix_at=seen_at
-                    if state in (FindingSourceState.FIXED.value, FindingSourceState.CLOSED.value)
-                    else None,
+                    verified_fix_at=(
+                        seen_at
+                        if state
+                        in (FindingSourceState.FIXED.value, FindingSourceState.CLOSED.value)
+                        else None
+                    ),
                     state=state,
                     payload_sha256=payload_hash,
                 )
@@ -570,10 +573,14 @@ class ScanRepository(TenantScopedRepository):
             eval_res = evaluate_verification_outcome(
                 current_finding_status=prev_status,
                 detected_in_observation=True,
-                method=VerificationMethod.AGENTLESS_RESCAN.value
-                if source in ("nmap", "nuclei", "trivy")
-                else VerificationMethod.NEXT_SCAN.value,
-                cve_or_id=(vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id),
+                method=(
+                    VerificationMethod.AGENTLESS_RESCAN.value
+                    if source in ("nmap", "nuclei", "trivy")
+                    else VerificationMethod.NEXT_SCAN.value
+                ),
+                cve_or_id=(
+                    (vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id)
+                ),
                 asset_name=asset.name if asset else str(finding.asset_id),
                 evidence_details={
                     "scanner": source,
@@ -598,14 +605,18 @@ class ScanRepository(TenantScopedRepository):
                 policy=sla_policy,
             )
             open_verifs = (
-                await self._session.execute(
-                    select(FindingVerification).where(
-                        FindingVerification.tenant_id == tid,
-                        FindingVerification.finding_id == finding.id,
-                        FindingVerification.status.in_(["scheduled", "verifying"]),
+                (
+                    await self._session.execute(
+                        select(FindingVerification).where(
+                            FindingVerification.tenant_id == tid,
+                            FindingVerification.finding_id == finding.id,
+                            FindingVerification.status.in_(["scheduled", "verifying"]),
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             for v in open_verifs:
                 v.status = VerificationStatus.REGRESSED.value
                 v.completed_at = seen_at
@@ -780,7 +791,9 @@ class ScanRepository(TenantScopedRepository):
         if seen_finding_ids:
             filters.append(Finding.id.notin_(seen_finding_ids))
 
-        candidates = list((await self._session.execute(select(Finding).where(*filters))).scalars().all())
+        candidates = list(
+            (await self._session.execute(select(Finding).where(*filters))).scalars().all()
+        )
         verified_count = 0
         for finding in candidates:
             sources = list(
@@ -845,7 +858,9 @@ class ScanRepository(TenantScopedRepository):
                 detected_in_observation=False,
                 other_active_sources=other_active,
                 method=method_used,
-                cve_or_id=(vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id),
+                cve_or_id=(
+                    (vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id)
+                ),
                 asset_name=asset.name if asset else str(finding.asset_id),
                 evidence_details={
                     "scanner": scanner,
@@ -871,14 +886,18 @@ class ScanRepository(TenantScopedRepository):
             self._session.add(finding)
 
             open_verifs = (
-                await self._session.execute(
-                    select(FindingVerification).where(
-                        FindingVerification.tenant_id == tid,
-                        FindingVerification.finding_id == finding.id,
-                        FindingVerification.status.in_(["scheduled", "verifying"]),
+                (
+                    await self._session.execute(
+                        select(FindingVerification).where(
+                            FindingVerification.tenant_id == tid,
+                            FindingVerification.finding_id == finding.id,
+                            FindingVerification.status.in_(["scheduled", "verifying"]),
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             for v in open_verifs:
                 v.status = VerificationStatus.VERIFIED.value
                 v.completed_at = ts

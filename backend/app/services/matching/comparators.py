@@ -379,7 +379,7 @@ def _pep440_key(raw: str) -> tuple[Any, ...] | None:
     # Pre-release normalization
     if pre_raw:
         pm = re.search(r"(alpha|beta|preview|pre|rc|a|b|c)[-_.]?(\d*)", pre_raw, re.IGNORECASE)
-        tag = (pm.group(1).lower() if pm else "rc")
+        tag = pm.group(1).lower() if pm else "rc"
         if tag in ("alpha", "a"):
             pre_tag = "a"
         elif tag in ("beta", "b"):
@@ -509,7 +509,7 @@ def compare_semver(v1: str, v2: str) -> int:
     if p1 and not p2:
         return -1
 
-    for seg1, seg2 in zip(p1, p2):
+    for seg1, seg2 in zip(p1, p2, strict=False):
         d1 = seg1.isdigit()
         d2 = seg2.isdigit()
         if d1 and d2:
@@ -708,7 +708,7 @@ def is_version_in_affected_range(
     last_aff = (pkg_range.last_affected_version or "").strip() or None
 
     # Handle GIT commit ranges conservatively (cannot order raw SHA hashes numerically)
-    if rt.upper() == "GIT" and not intro == "0":
+    if rt.upper() == "GIT" and intro != "0":
         if fixed and inst == fixed:
             return "not_vulnerable"
         return "indeterminate"

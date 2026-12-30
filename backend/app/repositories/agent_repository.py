@@ -170,9 +170,7 @@ class AgentRepository(TenantScopedRepository):
         stmt = select(Agent).where(Agent.id == agent_id)
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
-    async def get_agent_by_cert_fingerprint_for_auth(
-        self, cert_sha256: str
-    ) -> Agent | None:
+    async def get_agent_by_cert_fingerprint_for_auth(self, cert_sha256: str) -> Agent | None:
         """Auth-lookup query resolving agent by active or grace-window mTLS cert fingerprint."""
         stmt = select(Agent).where(
             or_(
@@ -206,7 +204,9 @@ class AgentRepository(TenantScopedRepository):
 
         if cursor:
             decoded = decode_cursor(cursor, expected_sort_by="created_at", expected_sort_dir="desc")
-            stmt = stmt.where(tuple_(Agent.created_at, Agent.id) < (decoded.sort_value, decoded.item_id))
+            stmt = stmt.where(
+                tuple_(Agent.created_at, Agent.id) < (decoded.sort_value, decoded.item_id)
+            )
 
         stmt = stmt.order_by(desc(Agent.created_at), desc(Agent.id)).limit(limit + 1)
         rows = list((await self._session.execute(stmt)).scalars().all())
@@ -255,9 +255,7 @@ class AgentRepository(TenantScopedRepository):
         tid = self._require_tenant_id(tenant_id)
         stmt = self._scoped_select(Agent, tid).where(
             Agent.asset_id == asset_id,
-            Agent.status.notin_(
-                [AgentStatus.DECOMMISSIONED.value, AgentStatus.SUPERSEDED.value]
-            ),
+            Agent.status.notin_([AgentStatus.DECOMMISSIONED.value, AgentStatus.SUPERSEDED.value]),
         )
         return list((await self._session.execute(stmt)).scalars().all())
 

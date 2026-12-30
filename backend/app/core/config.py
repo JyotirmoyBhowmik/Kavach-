@@ -78,10 +78,7 @@ def normalize_database_url(url: str) -> str:
 
     parsed = urlsplit(cleaned)
     scheme = parsed.scheme.lower()
-    if scheme in ("postgres", "postgresql"):
-        scheme = "postgresql+asyncpg"
-    else:
-        scheme = parsed.scheme
+    scheme = "postgresql+asyncpg" if scheme in ("postgres", "postgresql") else parsed.scheme
 
     if scheme.lower() != "postgresql+asyncpg":
         return urlunsplit((scheme, parsed.netloc, parsed.path, parsed.query, parsed.fragment))
@@ -150,11 +147,12 @@ def normalize_redis_url(url: str) -> str:
     return urlunsplit((scheme, netloc, parsed.path, new_query, parsed.fragment))
 
 
-
 def _format_config_error(missing: list[str], invalid: list[str], *, env_name: str) -> str:
     lines = [f"Kavach {env_name} configuration validation failed:"]
     if missing:
-        lines.append(f"  Missing required environment variables ({len(missing)}): {', '.join(missing)}")
+        lines.append(
+            f"  Missing required environment variables ({len(missing)}): {', '.join(missing)}"
+        )
     if invalid:
         lines.append(f"  Invalid environment variables ({len(invalid)}): {'; '.join(invalid)}")
     lines.append("Set all required variables in your Vercel project settings (see .env.example).")
@@ -233,7 +231,9 @@ def validate_production_env(env: Mapping[str, str] | None = None) -> None:
 
     encryption_key = source.get("ENCRYPTION_KEY", "").strip()
     if encryption_key:
-        secret_part = encryption_key.split(":", 1)[1].strip() if ":" in encryption_key else encryption_key
+        secret_part = (
+            encryption_key.split(":", 1)[1].strip() if ":" in encryption_key else encryption_key
+        )
         if len(secret_part) < 32:
             invalid.append("ENCRYPTION_KEY secret must be at least 32 characters")
 
@@ -260,7 +260,7 @@ def validate_production_env(env: Mapping[str, str] | None = None) -> None:
     if refresh_cookie_secure in ("0", "false", "no", "off"):
         invalid.append("REFRESH_COOKIE_SECURE must be true in production")
 
-    refresh_cookie_samesite = (source.get("REFRESH_COOKIE_SAMESITE", "lax").strip().lower() or "lax")
+    refresh_cookie_samesite = source.get("REFRESH_COOKIE_SAMESITE", "lax").strip().lower() or "lax"
     if refresh_cookie_samesite not in ("lax", "strict"):
         invalid.append("REFRESH_COOKIE_SAMESITE must be 'lax' or 'strict' in production")
 
@@ -396,7 +396,9 @@ class Settings(BaseSettings):
         ]
     )
     agent_min_supported_version: str | None = Field(default=None)
-    agent_release_repo: str = Field(default="JyotirmoyBhowmik/Kavach-", min_length=3, max_length=120)
+    agent_release_repo: str = Field(
+        default="JyotirmoyBhowmik/Kavach-", min_length=3, max_length=120
+    )
 
     # Serverless sync scheduler (/internal/jobs/run) settings (no Celery required)
     internal_job_secret: SecretStr | None = Field(default=None)
@@ -442,8 +444,12 @@ class Settings(BaseSettings):
     kb_osv_sync_interval_hours: int = Field(default=2, ge=1, le=168)
     kb_distro_sync_interval_hours: int = Field(default=6, ge=1, le=168)
     kb_msrc_sync_interval_hours: int = Field(default=12, ge=1, le=168)
-    kb_max_download_bytes: int = Field(default=32 * 1024 * 1024, ge=1024 * 1024, le=128 * 1024 * 1024)
-    kb_max_decompressed_bytes: int = Field(default=96 * 1024 * 1024, ge=1024 * 1024, le=256 * 1024 * 1024)
+    kb_max_download_bytes: int = Field(
+        default=32 * 1024 * 1024, ge=1024 * 1024, le=128 * 1024 * 1024
+    )
+    kb_max_decompressed_bytes: int = Field(
+        default=96 * 1024 * 1024, ge=1024 * 1024, le=256 * 1024 * 1024
+    )
 
     # Vulnerability matching engine incremental budgets
     matching_invocation_budget_seconds: float = Field(default=8.0, ge=0.5, le=45.0)
@@ -538,8 +544,7 @@ class Settings(BaseSettings):
         cleaned = value.strip().strip("/")
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", cleaned) or ".." in cleaned:
             raise ValueError(
-                "AGENT_RELEASE_REPO must be a valid GitHub 'owner/repo' slug "
-                f"(got {value!r})."
+                "AGENT_RELEASE_REPO must be a valid GitHub 'owner/repo' slug " f"(got {value!r})."
             )
         return cleaned
 

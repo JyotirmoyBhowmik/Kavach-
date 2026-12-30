@@ -45,7 +45,11 @@ def parse_debian_tracker_payload(
     by_cve: dict[str, dict[str, Any]] = {}
 
     for pkg_name_raw, cves_map in payload.items():
-        if not isinstance(pkg_name_raw, str) or not pkg_name_raw.strip() or not isinstance(cves_map, dict):
+        if (
+            not isinstance(pkg_name_raw, str)
+            or not pkg_name_raw.strip()
+            or not isinstance(cves_map, dict)
+        ):
             batch.malformed_count += 1
             continue
         pkg_name = pkg_name_raw.strip().lower()[:255]

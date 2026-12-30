@@ -152,7 +152,9 @@ class FakeConnector(BaseConnector):
             )
 
         if page_delay > 0:
-            await asyncio.sleep(min(page_delay, max(0.0, remaining_budget_seconds(deadline_monotonic))))
+            await asyncio.sleep(
+                min(page_delay, max(0.0, remaining_budget_seconds(deadline_monotonic)))
+            )
 
         now = datetime.now(UTC)
         assets: list[NormalizedAsset] = []
@@ -228,9 +230,7 @@ class FakeConnector(BaseConnector):
         has_more = current_page < total_pages
         closed_batch = close_ids if not has_more else ()
         next_cursor = (
-            {"next_page": current_page + 1, "total_pages": total_pages}
-            if has_more
-            else None
+            {"next_page": current_page + 1, "total_pages": total_pages} if has_more else None
         )
         batch_sha = compute_payload_sha256(
             {

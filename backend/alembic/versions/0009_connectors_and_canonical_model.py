@@ -242,7 +242,9 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_asset_identifiers_tenant_id", "asset_identifiers", ["tenant_id"])
-    op.create_index("ix_asset_identifiers_tenant_asset", "asset_identifiers", ["tenant_id", "asset_id"])
+    op.create_index(
+        "ix_asset_identifiers_tenant_asset", "asset_identifiers", ["tenant_id", "asset_id"]
+    )
     op.create_index(
         "ix_asset_identifiers_tenant_lookup",
         "asset_identifiers",
@@ -304,7 +306,9 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_finding_sources_tenant_id", "finding_sources", ["tenant_id"])
-    op.create_index("ix_finding_sources_tenant_finding", "finding_sources", ["tenant_id", "finding_id"])
+    op.create_index(
+        "ix_finding_sources_tenant_finding", "finding_sources", ["tenant_id", "finding_id"]
+    )
     op.create_index(
         "ix_finding_sources_tenant_connector",
         "finding_sources",

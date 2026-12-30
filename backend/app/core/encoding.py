@@ -109,11 +109,11 @@ def validate_json_depth(
             )
         if isinstance(current, dict):
             for val in current.values():
-                if isinstance(val, (dict, list)):
+                if isinstance(val, dict | list):
                     stack.append((val, depth + 1))
         elif isinstance(current, list):
             for item in current:
-                if isinstance(item, (dict, list)):
+                if isinstance(item, dict | list):
                     stack.append((item, depth + 1))
 
 

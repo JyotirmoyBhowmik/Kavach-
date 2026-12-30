@@ -17,7 +17,8 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -52,7 +53,9 @@ class Asset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="fk_assets_tenant_group",
             ondelete="RESTRICT",
         ),
-        CheckConstraint("criticality >= 1 AND criticality <= 5", name="ck_assets_criticality_range"),
+        CheckConstraint(
+            "criticality >= 1 AND criticality <= 5", name="ck_assets_criticality_range"
+        ),
         CheckConstraint(
             "type IN ('host', 'application', 'container', 'cloud_resource')",
             name="ck_assets_type_valid",

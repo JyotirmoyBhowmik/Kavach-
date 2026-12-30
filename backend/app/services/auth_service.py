@@ -80,7 +80,7 @@ def user_to_summary(user: User) -> UserSummary:
     mfa_enrollment_required = bool(
         getattr(user, "mfa_enrollment_required", False) and not user.mfa_enabled
     )
-    tenant_id = getattr(user, "tenant_id", None) or getattr(user, "organization_id")
+    tenant_id = getattr(user, "tenant_id", None) or user.organization_id
     domain_ids = list(getattr(user, "domain_ids", ()))
     group_ids = list(getattr(user, "group_ids", None) or getattr(user, "team_ids", ()))
     domain_roles_raw = getattr(user, "domain_roles", {}) or {}
@@ -311,7 +311,12 @@ class AuthService:
         user_id = UUID(str(claims["sub"]))
         tenant_id = UUID(str(claims["tenant_id"]))
         user = await self._auth_repo.get_user_by_id(tenant_id=tenant_id, user_id=user_id)
-        if user is None or not user.is_active or not user.mfa_enabled or not user.mfa_secret_encrypted:
+        if (
+            user is None
+            or not user.is_active
+            or not user.mfa_enabled
+            or not user.mfa_secret_encrypted
+        ):
             raise AuthenticationError("MFA verification could not be completed.")
         tenant_record = await self._auth_repo.get_tenant_by_id(user.tenant_id)
         if _is_tenant_suspended(tenant_record):
@@ -381,7 +386,8 @@ class AuthService:
         totp_secret = generate_totp_secret()
         recovery_codes = generate_recovery_codes(count=8)
         recovery_hashes = [
-            hash_recovery_code(raw, user_id=user.id, secret_key=secret_key) for raw in recovery_codes
+            hash_recovery_code(raw, user_id=user.id, secret_key=secret_key)
+            for raw in recovery_codes
         ]
 
         user.mfa_secret_encrypted = encrypt_totp_secret(totp_secret, secret_key=secret_key)

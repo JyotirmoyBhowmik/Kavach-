@@ -45,16 +45,12 @@ class AgentReleaseRepository(TenantScopedRepository):
         )
         return list((await self._session.execute(stmt)).scalars().all())
 
-    async def get_release_by_id(
-        self, *, tenant_id: UUID, release_id: UUID
-    ) -> AgentRelease | None:
+    async def get_release_by_id(self, *, tenant_id: UUID, release_id: UUID) -> AgentRelease | None:
         tid = self._require_tenant_id(tenant_id)
         stmt = self._scoped_select(AgentRelease, tid).where(AgentRelease.id == release_id)
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
-    async def get_release_by_version(
-        self, *, tenant_id: UUID, version: str
-    ) -> AgentRelease | None:
+    async def get_release_by_version(self, *, tenant_id: UUID, version: str) -> AgentRelease | None:
         tid = self._require_tenant_id(tenant_id)
         stmt = select(AgentRelease).where(
             AgentRelease.tenant_id == tid,

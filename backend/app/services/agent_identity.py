@@ -164,10 +164,14 @@ async def resolve_or_create_asset_for_agent(
         NormalizedAssetIdentifier(kind=AssetIdentifierKind.HOSTNAME, value=signals.hostname),
     ]
     if signals.fqdn:
-        identifiers.append(NormalizedAssetIdentifier(kind=AssetIdentifierKind.FQDN, value=signals.fqdn))
+        identifiers.append(
+            NormalizedAssetIdentifier(kind=AssetIdentifierKind.FQDN, value=signals.fqdn)
+        )
     if signals.bios_system_uuid:
         identifiers.append(
-            NormalizedAssetIdentifier(kind=AssetIdentifierKind.BIOS_UUID, value=signals.bios_system_uuid)
+            NormalizedAssetIdentifier(
+                kind=AssetIdentifierKind.BIOS_UUID, value=signals.bios_system_uuid
+            )
         )
     for mac in signals.mac_addresses[:4]:
         identifiers.append(NormalizedAssetIdentifier(kind=AssetIdentifierKind.MAC, value=mac))

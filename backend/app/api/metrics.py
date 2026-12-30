@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hmac
 
 from fastapi import APIRouter, Depends, Header, Response
@@ -24,7 +25,11 @@ def _verify_metrics_access(
             status_code=404,
         )
 
-    expected = settings.metrics_auth_token.get_secret_value().strip() if settings.metrics_auth_token else ""
+    expected = (
+        settings.metrics_auth_token.get_secret_value().strip()
+        if settings.metrics_auth_token
+        else ""
+    )
     if not expected:
         if settings.app_env == "production":
             raise KavachError(
@@ -40,7 +45,9 @@ def _verify_metrics_access(
     elif authorization and authorization.lower().startswith("bearer "):
         presented = authorization[7:].strip()
 
-    if not presented or not hmac.compare_digest(presented.encode("utf-8"), expected.encode("utf-8")):
+    if not presented or not hmac.compare_digest(
+        presented.encode("utf-8"), expected.encode("utf-8")
+    ):
         raise KavachError(
             code=ErrorCode.AUTHORIZATION_ERROR,
             message="Invalid or missing metrics scrape credentials.",
@@ -59,10 +66,8 @@ async def prometheus_metrics(
     settings: Settings = Depends(get_settings),
 ) -> Response:
     _verify_metrics_access(settings, authorization, x_metrics_token)
-    try:
+    with contextlib.suppress(Exception):
         metrics_registry.update_from_sqlalchemy_engine(get_engine())
-    except Exception:
-        pass
     payload = metrics_registry.render_prometheus()
     return Response(
         content=payload,

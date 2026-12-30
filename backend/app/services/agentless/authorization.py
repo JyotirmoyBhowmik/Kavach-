@@ -79,9 +79,7 @@ class TargetsSpec:
 
     @property
     def is_empty(self) -> bool:
-        return not (
-            self.cidrs or self.hostnames or self.container_images or self.filesystem_paths
-        )
+        return not (self.cidrs or self.hostnames or self.container_images or self.filesystem_paths)
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,13 +104,9 @@ def parse_cidr_list(raw_cidrs: tuple[str, ...] | list[str]) -> list[IPNetwork]:
         net = ipaddress.ip_network(cleaned, strict=False)
         # Reject overly broad sweeps like /0 or IPv4 </16 (max 65,536 hosts per CIDR entry)
         if net.version == 4 and net.prefixlen < 16:
-            raise ValueError(
-                f"CIDR '{cleaned}' is too broad (minimum IPv4 prefix length is /16)."
-            )
+            raise ValueError(f"CIDR '{cleaned}' is too broad (minimum IPv4 prefix length is /16).")
         if net.version == 6 and net.prefixlen < 64:
-            raise ValueError(
-                f"CIDR '{cleaned}' is too broad (minimum IPv6 prefix length is /64)."
-            )
+            raise ValueError(f"CIDR '{cleaned}' is too broad (minimum IPv6 prefix length is /64).")
         parsed.append(net)
     return parsed
 
@@ -136,12 +130,20 @@ def validate_target_syntax(targets: TargetsSpec) -> list[str]:
 
     for host in targets.hostnames:
         cleaned = str(host).strip().lower().rstrip(".")
-        if not cleaned or _SHELL_METACHARS_RE.search(cleaned) or not SAFE_HOSTNAME_RE.match(cleaned):
+        if (
+            not cleaned
+            or _SHELL_METACHARS_RE.search(cleaned)
+            or not SAFE_HOSTNAME_RE.match(cleaned)
+        ):
             errors.append(f"Invalid hostname target '{host}'.")
 
     for image in targets.container_images:
         cleaned = str(image).strip()
-        if not cleaned or _SHELL_METACHARS_RE.search(cleaned) or not SAFE_CONTAINER_IMAGE_RE.match(cleaned):
+        if (
+            not cleaned
+            or _SHELL_METACHARS_RE.search(cleaned)
+            or not SAFE_CONTAINER_IMAGE_RE.match(cleaned)
+        ):
             errors.append(f"Invalid container image reference '{image}'.")
 
     for path in targets.filesystem_paths:
@@ -194,7 +196,7 @@ def is_within_scan_window(
     ts = (now_utc or datetime.now(UTC)).astimezone(UTC)
     allowed_days = scan_window.get("allowed_days")
     if isinstance(allowed_days, list) and allowed_days:
-        int_days = {int(d) for d in allowed_days if isinstance(d, (int, str))}
+        int_days = {int(d) for d in allowed_days if isinstance(d, int | str)}
         if int_days and ts.weekday() not in int_days:
             return False, f"UTC day {ts.weekday()} is outside approved scan_window.allowed_days."
 
@@ -392,7 +394,10 @@ def authorize_scan_request(
                 reason=f"Target {net} intersects deny-listed range {deny_hit}.",
             )
         if not _is_truly_private_network(net):
-            if not scope.allow_public_targets or not (scope.public_ownership_attestation or "").strip():
+            if (
+                not scope.allow_public_targets
+                or not (scope.public_ownership_attestation or "").strip()
+            ):
                 return AuthorizationDecision(
                     allowed=False,
                     reason_code="PUBLIC_RANGE_NOT_AUTHORIZED",
@@ -448,7 +453,10 @@ def authorize_scan_request(
     for image in targets.container_images:
         cleaned = image.strip()
         if not any(
-            cleaned == pat or (pat.endswith("*") and cleaned.startswith(pat[:-1])) or cleaned.startswith(f"{pat}:") or cleaned.startswith(f"{pat}@")
+            cleaned == pat
+            or (pat.endswith("*") and cleaned.startswith(pat[:-1]))
+            or cleaned.startswith(f"{pat}:")
+            or cleaned.startswith(f"{pat}@")
             for pat in allowed_images
         ):
             return AuthorizationDecision(
@@ -458,10 +466,14 @@ def authorize_scan_request(
             )
 
     # Verify filesystem paths
-    allowed_paths = tuple(p.strip().rstrip("/") or "/" for p in scope.filesystem_paths if str(p).strip())
+    allowed_paths = tuple(
+        p.strip().rstrip("/") or "/" for p in scope.filesystem_paths if str(p).strip()
+    )
     for path in targets.filesystem_paths:
         cleaned = path.strip()
-        if not any(cleaned == pat or cleaned.startswith(f"{pat.rstrip('/')}/") for pat in allowed_paths):
+        if not any(
+            cleaned == pat or cleaned.startswith(f"{pat.rstrip('/')}/") for pat in allowed_paths
+        ):
             return AuthorizationDecision(
                 allowed=False,
                 reason_code="TARGET_OUT_OF_SCOPE",

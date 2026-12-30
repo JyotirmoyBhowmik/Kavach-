@@ -115,9 +115,7 @@ class SeedRepositoryProtocol(Protocol):
         description: str,
         is_read_only: bool,
     ) -> Any: ...
-    async def get_user_by_email_in_org(
-        self, *, organization_id: UUID, email: str
-    ) -> Any: ...
+    async def get_user_by_email_in_org(self, *, organization_id: UUID, email: str) -> Any: ...
     async def get_user_by_email(self, email: str) -> Any: ...
     async def create_seeded_user(
         self,
@@ -234,7 +232,9 @@ def load_seed_users_file(users_file: Path) -> list[SeedUserSpec]:
 
 
 def _slugify_org_name(name: str) -> str:
-    cleaned = "".join(ch.lower() if ch in string.ascii_letters + string.digits else "-" for ch in name)
+    cleaned = "".join(
+        ch.lower() if ch in string.ascii_letters + string.digits else "-" for ch in name
+    )
     parts = [segment for segment in cleaned.split("-") if segment]
     return "-".join(parts) or DEFAULT_ORG_SLUG
 

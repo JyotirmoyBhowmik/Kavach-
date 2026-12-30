@@ -66,7 +66,7 @@ def scrub_sensitive_value(value: Any, *, key_hint: str | None = None, depth: int
             str(k): scrub_sensitive_value(v, key_hint=str(k), depth=depth + 1)
             for k, v in value.items()
         }
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list | tuple):
         return [scrub_sensitive_value(item, depth=depth + 1) for item in value[:50]]
     if isinstance(value, str):
         cleaned = value

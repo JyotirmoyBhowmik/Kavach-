@@ -106,7 +106,11 @@ def parse_seed_bundle(
             )
         )
     rocky_raw = payload.get("rocky_csaf")
-    rocky_docs = rocky_raw if isinstance(rocky_raw, list) else ([rocky_raw] if isinstance(rocky_raw, dict) else [])
+    rocky_docs = (
+        rocky_raw
+        if isinstance(rocky_raw, list)
+        else ([rocky_raw] if isinstance(rocky_raw, dict) else [])
+    )
     for doc in rocky_docs:
         if isinstance(doc, dict):
             _absorb(
@@ -119,7 +123,11 @@ def parse_seed_bundle(
                 )
             )
     alpine_raw = payload.get("alpine_secdb")
-    alpine_docs = alpine_raw if isinstance(alpine_raw, list) else ([alpine_raw] if isinstance(alpine_raw, dict) else [])
+    alpine_docs = (
+        alpine_raw
+        if isinstance(alpine_raw, list)
+        else ([alpine_raw] if isinstance(alpine_raw, dict) else [])
+    )
     for doc in alpine_docs:
         if isinstance(doc, dict):
             _absorb(

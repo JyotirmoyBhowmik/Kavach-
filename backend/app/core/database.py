@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+import contextlib
 import logging
+from collections.abc import AsyncGenerator
 from typing import Any
 from uuid import UUID
 
@@ -102,12 +103,14 @@ async def set_rls_context(
     async def _reset_before_retry(attempt: int, exc: BaseException, delay: float) -> None:
         logger.warning(
             "Transient database connection error while setting RLS context; retrying",
-            extra={"attempt": attempt, "retry_delay_seconds": round(delay, 3), "error_type": type(exc).__name__},
+            extra={
+                "attempt": attempt,
+                "retry_delay_seconds": round(delay, 3),
+                "error_type": type(exc).__name__,
+            },
         )
-        try:
+        with contextlib.suppress(Exception):
             await session.rollback()
-        except Exception:
-            pass
 
     await run_with_cold_start_retry(
         _execute_set_config,
@@ -150,7 +153,11 @@ def _attach_acting_fk_guard(session: AsyncSession, principal: Principal) -> None
             for col in mapper.columns:
                 if (
                     col.nullable
-                    and (col.key == "actor_user_id" or col.key == "author_user_id" or col.key.endswith("_by_user_id"))
+                    and (
+                        col.key == "actor_user_id"
+                        or col.key == "author_user_id"
+                        or col.key.endswith("_by_user_id")
+                    )
                     and getattr(obj, col.key, None) == actor_uid
                 ):
                     setattr(obj, col.key, None)

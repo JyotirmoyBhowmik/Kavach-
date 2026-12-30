@@ -25,7 +25,6 @@ from app.tests.conftest import (
     seed_user,
 )
 
-
 # ---------------------------------------------------------------------------
 # 1. Credential Encryption & Zero-Downtime Key Rotation
 # ---------------------------------------------------------------------------
@@ -56,7 +55,9 @@ def test_credential_encryption_roundtrip_key_rotation_and_tenant_aad_binding() -
     assert svc_v2.needs_rotation(envelope) is True
     assert svc_v2.decrypt_dict(envelope, tenant_id=tenant_a) == {"api_token": "ro_secret_abc123"}
 
-    rotated_envelope, rotated_kid, did_rotate = svc_v2.rotate_ciphertext(envelope, tenant_id=tenant_a)
+    rotated_envelope, rotated_kid, did_rotate = svc_v2.rotate_ciphertext(
+        envelope, tenant_id=tenant_a
+    )
     assert did_rotate is True
     assert rotated_kid == "k2"
     assert rotated_envelope.startswith("v1:k2:")
@@ -69,8 +70,14 @@ def test_credential_encryption_roundtrip_key_rotation_and_tenant_aad_binding() -
     }
 
     # Redaction strips sensitive keys recursively
-    redacted = redact_sensitive_dict({"api_token": "secret", "nested": {"client_secret": "xyz"}, "page": 1})
-    assert redacted == {"api_token": "[REDACTED]", "nested": {"client_secret": "[REDACTED]"}, "page": 1}
+    redacted = redact_sensitive_dict(
+        {"api_token": "secret", "nested": {"client_secret": "xyz"}, "page": 1}
+    )
+    assert redacted == {
+        "api_token": "[REDACTED]",
+        "nested": {"client_secret": "[REDACTED]"},
+        "page": 1,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +149,9 @@ def test_ssrf_url_validator_blocks_non_https_private_ips_and_disallowed_hosts() 
 
 
 @pytest.mark.asyncio
-async def test_safe_vendor_http_client_retries_429_respects_retry_after_and_blocks_redirects() -> None:
+async def test_safe_vendor_http_client_retries_429_respects_retry_after_and_blocks_redirects() -> (
+    None
+):
     attempts = 0
     slept: list[float] = []
 
@@ -261,7 +270,9 @@ async def test_connector_crud_write_only_credentials_test_disable_and_audit_logs
     assert disable_resp.status_code == 200
     assert disable_resp.json()["status"] == "disabled"
 
-    blocked_run = await client.post(f"/api/v1/connectors/{connector_id}/runs", headers=headers, json={})
+    blocked_run = await client.post(
+        f"/api/v1/connectors/{connector_id}/runs", headers=headers, json={}
+    )
     assert blocked_run.status_code == 409
 
     enable_resp = await client.post(f"/api/v1/connectors/{connector_id}/enable", headers=headers)
@@ -390,13 +401,17 @@ async def test_fake_connector_resume_after_interruption_idempotency_and_closure(
     assert len(store.findings) == 6
 
     closed_source = next(
-        fs for fs in store.finding_sources.values() if fs.source_finding_id == "resumable-finding-0001"
+        fs
+        for fs in store.finding_sources.values()
+        if fs.source_finding_id == "resumable-finding-0001"
     )
     assert closed_source.state == "closed"
     assert store.findings[closed_source.finding_id].status == "fixed"
 
     # Sync history endpoint returns cursor-paginated runs + ETag 304 support
-    history_resp = await client.get(f"/api/v1/connectors/{connector_id}/runs?limit=1", headers=headers)
+    history_resp = await client.get(
+        f"/api/v1/connectors/{connector_id}/runs?limit=1", headers=headers
+    )
     assert history_resp.status_code == 200
     history = history_resp.json()
     assert history["total"] == 2
@@ -452,7 +467,9 @@ async def test_rotate_connector_keys_endpoint_reencrypts_legacy_credentials(
     old_ciphertext = store.connectors[UUID(connector_id)].credentials_encrypted
 
     # Simulate deploying a new primary ENCRYPTION_KEY with old key in ENCRYPTION_PREVIOUS_KEYS
-    old_key_spec = test_settings.encryption_key.get_secret_value() if test_settings.encryption_key else ""
+    old_key_spec = (
+        test_settings.encryption_key.get_secret_value() if test_settings.encryption_key else ""
+    )
     new_enc_svc = CredentialEncryptionService(
         primary_key_spec="k2:brand-new-rotated-connector-encryption-key-32ch!!",
         previous_key_specs=[old_key_spec],
@@ -552,7 +569,9 @@ async def test_cross_tenant_isolation_and_rbac_on_connectors(
     connector_id = created.json()["id"]
 
     # Cross-tenant access attempts by Tenant B admin MUST fail across every endpoint
-    assert (await client.get(f"/api/v1/connectors/{connector_id}", headers=h_admin_b)).status_code == 404
+    assert (
+        await client.get(f"/api/v1/connectors/{connector_id}", headers=h_admin_b)
+    ).status_code == 404
     assert (
         await client.patch(
             f"/api/v1/connectors/{connector_id}",
@@ -579,7 +598,9 @@ async def test_cross_tenant_isolation_and_rbac_on_connectors(
     assert list_b.json()["items"] == []
 
     # Auditor can read Tenant A connectors & history, but cannot mutate or run
-    assert (await client.get(f"/api/v1/connectors/{connector_id}", headers=h_auditor_a)).status_code == 200
+    assert (
+        await client.get(f"/api/v1/connectors/{connector_id}", headers=h_auditor_a)
+    ).status_code == 200
     assert (
         await client.get(f"/api/v1/connectors/{connector_id}/runs", headers=h_auditor_a)
     ).status_code == 200

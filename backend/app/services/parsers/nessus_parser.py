@@ -24,7 +24,7 @@ from app.services.parsers.base import (
 
 
 def _child_text(element: object, tag: str) -> str | None:
-    child = getattr(element, "find")(tag)
+    child = element.find(tag)
     if child is None or child.text is None:
         return None
     cleaned = child.text.strip()

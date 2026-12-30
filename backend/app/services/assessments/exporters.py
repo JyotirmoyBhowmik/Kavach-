@@ -124,7 +124,9 @@ def build_snapshot_patch_plan(findings: Sequence[dict[str, Any]]) -> list[dict[s
             key,
             {
                 "package_name": pkg,
-                "installed_version": str(ev.get("installed_version") or rem.get("installed_version") or "n/a"),
+                "installed_version": str(
+                    ev.get("installed_version") or rem.get("installed_version") or "n/a"
+                ),
                 "target_version": None,
                 "fixed_versions": {},
                 "command_by_version": {},
@@ -137,7 +139,9 @@ def build_snapshot_patch_plan(findings: Sequence[dict[str, Any]]) -> list[dict[s
                 "test_required_notice": rem.get("test_required_notice") or TEST_REQUIRED_NOTICE,
             },
         )
-        cve = str(item.get("cve_id") or item.get("canonical_vuln_key") or item.get("external_id") or "")
+        cve = str(
+            item.get("cve_id") or item.get("canonical_vuln_key") or item.get("external_id") or ""
+        )
         if cve and cve not in entry["cve_ids"]:
             entry["cve_ids"].append(cve)
         fixed_ver = str(ev.get("fixed_version") or rem.get("fixed_version") or "").strip()
@@ -150,9 +154,11 @@ def build_snapshot_patch_plan(findings: Sequence[dict[str, Any]]) -> list[dict[s
         if _infer_reboot_required(item, pkg):
             entry["reboot_required"] = True
         cvss = item.get("cvss_score")
-        if isinstance(cvss, (int, float)):
+        if isinstance(cvss, int | float):
             cur = entry["highest_cvss"]
-            entry["highest_cvss"] = round(float(cvss), 1) if cur is None else max(cur, round(float(cvss), 1))
+            entry["highest_cvss"] = (
+                round(float(cvss), 1) if cur is None else max(cur, round(float(cvss), 1))
+            )
         risk = float(item.get("risk_score") or 0.0)
         entry["highest_risk_score"] = max(entry["highest_risk_score"], round(risk, 1))
 
@@ -218,7 +224,7 @@ def _collect_kev_items(assessment: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _compute_coverage_pct(risk: dict[str, Any]) -> float:
-    if isinstance(risk.get("coverage_pct"), (int, float)):
+    if isinstance(risk.get("coverage_pct"), int | float):
         return round(float(risk["coverage_pct"]), 1)
     total = int(risk.get("total_assets") or 0)
     covered = int(risk.get("covered_assets_with_inventory") or 0)
@@ -347,7 +353,16 @@ def iter_assessment_csv_chunks(
             if row_count >= max_rows:
                 return
             yield _encode_csv_row(
-                ["severity_breakdown", assessment.get("scope_type"), sev, sev, open_sev.get(sev, 0), "", "", ""]
+                [
+                    "severity_breakdown",
+                    assessment.get("scope_type"),
+                    sev,
+                    sev,
+                    open_sev.get(sev, 0),
+                    "",
+                    "",
+                    "",
+                ]
             )
             row_count += 1
 
@@ -556,9 +571,9 @@ def build_assessment_sarif_bytes(
                     "defaultConfiguration": {"level": level},
                     "properties": {"tags": ["compliance", str(chk.get("benchmark") or "baseline")]},
                 }
-            fingerprint = hashlib.sha256(
-                f"{chk.get('asset_id')}:{rule_id}".encode("utf-8")
-            ).hexdigest()[:32]
+            fingerprint = hashlib.sha256(f"{chk.get('asset_id')}:{rule_id}".encode()).hexdigest()[
+                :32
+            ]
             results.append(
                 {
                     "ruleId": rule_id,
@@ -605,7 +620,7 @@ def build_assessment_sarif_bytes(
             cvss_score = f.get("cvss_score")
             sec_sev = (
                 f"{float(cvss_score):.1f}"
-                if isinstance(cvss_score, (int, float))
+                if isinstance(cvss_score, int | float)
                 else _SARIF_SCORE_BY_SEVERITY.get(sev, "0.0")
             )
             if vuln_key not in rules_by_id:
@@ -630,7 +645,7 @@ def build_assessment_sarif_bytes(
                 }
             artifact_uri = str(ev.get("location") or pkg_name or f.get("asset_name") or "host")
             fingerprint = hashlib.sha256(
-                f"{f.get('asset_id')}:{vuln_key}:{pkg_name}".encode("utf-8")
+                f"{f.get('asset_id')}:{vuln_key}:{pkg_name}".encode()
             ).hexdigest()[:32]
             results.append(
                 {
@@ -676,7 +691,8 @@ def build_assessment_sarif_bytes(
                         "evidenceSummary": _format_evidence_summary(f),
                         "rebootRequired": _infer_reboot_required(f, pkg_name),
                         "remediationCommand": rem.get("command"),
-                        "testRequiredNotice": rem.get("test_required_notice") or TEST_REQUIRED_NOTICE,
+                        "testRequiredNotice": rem.get("test_required_notice")
+                        or TEST_REQUIRED_NOTICE,
                     },
                 }
             )
@@ -747,11 +763,13 @@ def build_assessment_pdf_bytes(
         cov_pct = _compute_coverage_pct(risk)
         rating_text = (
             f"{float(risk['rating_score']):.1f} ({risk.get('rating_grade') or '?'})"
-            if isinstance(risk.get("rating_score"), (int, float))
+            if isinstance(risk.get("rating_score"), int | float)
             else f"Grade {risk.get('posture_grade', 'N/A')}"
         )
         rating_trend = risk.get("rating_trend_summary") or (
-            f"delta {risk['rating_trend_delta']}" if risk.get("rating_trend_delta") is not None else "n/a"
+            f"delta {risk['rating_trend_delta']}"
+            if risk.get("rating_trend_delta") is not None
+            else "n/a"
         )
 
         doc.add_section_heading("1. Executive Risk Posture, Rating & Coverage")
@@ -875,13 +893,15 @@ def build_assessment_pdf_bytes(
                 ev = item.get("evidence") or {}
                 cve_label = item.get("cve_id") or item.get("external_id") or "FINDING"
                 cvss_val = item.get("cvss_score")
-                cvss_txt = f"{float(cvss_val):.1f}" if isinstance(cvss_val, (int, float)) else "-"
+                cvss_txt = f"{float(cvss_val):.1f}" if isinstance(cvss_val, int | float) else "-"
                 if item.get("cvss_source"):
                     cvss_txt = f"{cvss_txt} ({item['cvss_source']})"
                 if item.get("cvss_vector"):
                     cvss_txt = f"{cvss_txt} {item['cvss_vector']}"
                 epss_val = item.get("epss_score")
-                epss_txt = f"{float(epss_val) * 100:.1f}%" if isinstance(epss_val, (int, float)) else "-"
+                epss_txt = (
+                    f"{float(epss_val) * 100:.1f}%" if isinstance(epss_val, int | float) else "-"
+                )
                 kev_txt = "YES" if item.get("is_kev") else "no"
                 if item.get("is_kev") and item.get("kev_due_date"):
                     kev_txt = f"YES ({item['kev_due_date']})"
@@ -932,10 +952,15 @@ def build_assessment_pdf_bytes(
                         [
                             p["package_name"],
                             p["target_version"],
-                            ", ".join(p["cve_ids"][:4]) + (f" (+{p['cve_count'] - 4})" if p["cve_count"] > 4 else ""),
+                            ", ".join(p["cve_ids"][:4])
+                            + (f" (+{p['cve_count'] - 4})" if p["cve_count"] > 4 else ""),
                             f"{p['highest_cvss']:.1f}" if p["highest_cvss"] is not None else "-",
                             "YES" if p["reboot_required"] else "no",
-                            " | ".join(line.strip() for line in str(p["command"]).splitlines() if line.strip()),
+                            " | ".join(
+                                line.strip()
+                                for line in str(p["command"]).splitlines()
+                                if line.strip()
+                            ),
                         ]
                         for p in patch_plan
                     ],

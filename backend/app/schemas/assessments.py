@@ -31,15 +31,18 @@ class AssessmentCreateRequest(BaseModel):
     def _validate_scope_fields(self) -> AssessmentCreateRequest:
         if self.scope_type in {AssessmentScopeType.DOMAIN, AssessmentScopeType.GROUP}:
             if self.scope_id is None:
-                raise ValueError(f"scope_id is required when scope_type is '{self.scope_type.value}'.")
+                raise ValueError(
+                    f"scope_id is required when scope_type is '{self.scope_type.value}'."
+                )
         elif self.scope_type == AssessmentScopeType.ASSETS:
             if not self.asset_ids:
-                raise ValueError("asset_ids must contain at least one asset ID when scope_type is 'assets'.")
+                raise ValueError(
+                    "asset_ids must contain at least one asset ID when scope_type is 'assets'."
+                )
             if self.scope_id is not None:
                 raise ValueError("scope_id must be omitted when scope_type is 'assets'.")
-        elif self.scope_type == AssessmentScopeType.TENANT:
-            if self.scope_id is not None:
-                raise ValueError("scope_id must be omitted when scope_type is 'tenant'.")
+        elif self.scope_type == AssessmentScopeType.TENANT and self.scope_id is not None:
+            raise ValueError("scope_id must be omitted when scope_type is 'tenant'.")
         return self
 
 

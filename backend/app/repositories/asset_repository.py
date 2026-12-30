@@ -253,10 +253,7 @@ class AssetRepository(TenantScopedRepository):
             filters.append(Asset.owner_group_id.in_(group_scope))
 
         stmt = (
-            update(Asset)
-            .where(*filters)
-            .values(deleted_at=now, updated_at=now)
-            .returning(Asset.id)
+            update(Asset).where(*filters).values(deleted_at=now, updated_at=now).returning(Asset.id)
         )
         result = await self._session.execute(stmt)
         return list(result.scalars().all())

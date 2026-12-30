@@ -29,7 +29,12 @@ def parse_or_generate_traceparent(header_value: str | None) -> tuple[str, str, s
         if match:
             trace_id, parent_span_id, flags = match.groups()
             if trace_id != _ALL_ZERO_TRACE and parent_span_id != _ALL_ZERO_SPAN:
-                return trace_id, parent_span_id, active_span_id, f"00-{trace_id}-{active_span_id}-{flags}"
+                return (
+                    trace_id,
+                    parent_span_id,
+                    active_span_id,
+                    f"00-{trace_id}-{active_span_id}-{flags}",
+                )
 
     trace_id = secrets.token_hex(16)
     return trace_id, "", active_span_id, f"00-{trace_id}-{active_span_id}-01"
@@ -52,8 +57,12 @@ def init_opentelemetry(settings: Settings, app: Any = None) -> bool:
         )
         from opentelemetry.sdk.resources import Resource  # type: ignore[import-not-found]
         from opentelemetry.sdk.trace import TracerProvider  # type: ignore[import-not-found]
-        from opentelemetry.sdk.trace.export import BatchSpanProcessor  # type: ignore[import-not-found]
-        from opentelemetry.sdk.trace.sampling import TraceIdRatioBased  # type: ignore[import-not-found]
+        from opentelemetry.sdk.trace.export import (
+            BatchSpanProcessor,  # type: ignore[import-not-found]
+        )
+        from opentelemetry.sdk.trace.sampling import (
+            TraceIdRatioBased,  # type: ignore[import-not-found]
+        )
     except ImportError:
         logger.warning(
             "OTEL_EXPORTER_OTLP_ENDPOINT is set but OpenTelemetry SDK packages are not installed; "
@@ -83,7 +92,9 @@ def init_opentelemetry(settings: Settings, app: Any = None) -> bool:
 
             FastAPIInstrumentor.instrument_app(app)
         except ImportError:
-            logger.info("FastAPI OpenTelemetry auto-instrumentor not installed; manual spans active.")
+            logger.info(
+                "FastAPI OpenTelemetry auto-instrumentor not installed; manual spans active."
+            )
 
     _otel_initialized = True
     logger.info(

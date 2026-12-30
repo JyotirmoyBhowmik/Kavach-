@@ -235,7 +235,7 @@ class AgentOperationsRepository(TenantScopedRepository):
             if not gset:
                 return {}
             stmt = stmt.where(Group.id.in_(gset))
-        return {gid: name for gid, name in (await self._session.execute(stmt)).all()}
+        return dict((await self._session.execute(stmt)).all())
 
     async def list_active_release_versions(self, *, tenant_id: UUID) -> list[str]:
         tid = self._require_tenant_id(tenant_id)

@@ -4,7 +4,6 @@ from typing import Any
 from uuid import UUID
 
 from app.core.errors import NotFoundError
-from app.core.logging import request_id_ctx
 from app.core.security import Principal, enforce_object_access_with_audit
 from app.repositories.agent_snapshot_repository import AgentSnapshotRepository
 from app.repositories.asset_repository import AssetRepository
@@ -42,9 +41,7 @@ class AgentInventoryReadService:
         package_limit: int = 200,
         ip_address: str | None = None,
     ) -> AssetAgentInventoryResponse:
-        asset = await self._asset_repo.get_by_id(
-            tenant_id=principal.tenant_id, asset_id=asset_id
-        )
+        asset = await self._asset_repo.get_by_id(tenant_id=principal.tenant_id, asset_id=asset_id)
         if asset is None:
             raise NotFoundError("Asset was not found.")
         await enforce_object_access_with_audit(

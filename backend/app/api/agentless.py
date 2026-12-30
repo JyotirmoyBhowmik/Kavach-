@@ -195,7 +195,11 @@ async def list_scan_scopes(
     response_model=ScanScopeResponse,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit_tenant("agentless_write"))],
-    responses={403: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
+    responses={
+        403: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope},
+    },
     summary="Submit a scan scope proposal awaiting tenant_admin approval",
 )
 async def create_scan_scope(
@@ -315,7 +319,11 @@ async def list_scan_schedules(
     response_model=ScanScheduleResponse,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit_tenant("agentless_write"))],
-    responses={403: {"model": ErrorEnvelope}, 404: {"model": ErrorEnvelope}, 409: {"model": ErrorEnvelope}},
+    responses={
+        403: {"model": ErrorEnvelope},
+        404: {"model": ErrorEnvelope},
+        409: {"model": ErrorEnvelope},
+    },
     summary="Create a recurring scan schedule bound to an approved scope and collector",
 )
 async def create_scan_schedule(

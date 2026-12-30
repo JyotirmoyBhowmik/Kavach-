@@ -156,15 +156,11 @@ class VulnerabilityMatchJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     pending_rematch: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     pending_asset_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
-    cursor_asset_id: Mapped[uuid.UUID | None] = mapped_column(
-        PG_UUID(as_uuid=True), nullable=True
-    )
+    cursor_asset_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     last_kb_watermark_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    last_started_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    last_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

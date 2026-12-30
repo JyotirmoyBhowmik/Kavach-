@@ -120,7 +120,10 @@ def test_metrics_registry_normalizes_routes_and_renders_prometheus() -> None:
     reg.set_cert_expiry_seconds("agent_ca", 86400 * 25)
 
     text = reg.render_prometheus()
-    assert 'kavach_http_requests_total{method="GET",route="/api/v1/assets/{id}",status_class="2xx"} 1.0' in text
+    assert (
+        'kavach_http_requests_total{method="GET",route="/api/v1/assets/{id}",status_class="2xx"} 1.0'
+        in text
+    )
     assert 'kavach_ingest_events_total{kind="heartbeat",outcome="accepted"} 1.0' in text
     assert 'kavach_matching_runs_total{outcome="success",trigger="inline_ingest"} 1.0' in text
     assert 'kavach_matching_findings_processed_total{outcome="created"} 3.0' in text

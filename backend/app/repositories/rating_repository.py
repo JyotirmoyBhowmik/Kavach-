@@ -216,7 +216,9 @@ class RatingRepository(TenantScopedRepository):
         tenant_id: UUID,
         now: datetime | None = None,
         record_snapshots: bool = True,
-    ) -> tuple[int, int, ScopeRatingSummary, dict[UUID, ScopeRatingSummary], dict[UUID, ScopeRatingSummary]]:
+    ) -> tuple[
+        int, int, ScopeRatingSummary, dict[UUID, ScopeRatingSummary], dict[UUID, ScopeRatingSummary]
+    ]:
         """Recompute all active asset ratings, group/domain/tenant rollups, and daily snapshots."""
         tid = self._require_tenant_id(tenant_id)
         ts = now or datetime.now(UTC)
@@ -224,9 +226,9 @@ class RatingRepository(TenantScopedRepository):
         cfg = rating_config_from_row(await self.get_config(tenant_id=tid))
 
         group_stmt = select(Group.id, Group.domain_id).where(Group.tenant_id == tid)
-        group_domain_map: dict[UUID, UUID | None] = {
-            gid: did for gid, did in (await self._session.execute(group_stmt)).all()
-        }
+        group_domain_map: dict[UUID, UUID | None] = dict(
+            (await self._session.execute(group_stmt)).all()
+        )
 
         asset_stmt = select(Asset).where(
             Asset.tenant_id == tid,

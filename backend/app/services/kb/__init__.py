@@ -15,7 +15,12 @@ from app.services.kb.types import (
 )
 
 if TYPE_CHECKING:
-    from app.services.kb.http_client import ALLOWED_KB_HOSTS_BY_SOURCE, KbHttpClient, KbHttpError, validate_kb_url
+    from app.services.kb.http_client import (
+        ALLOWED_KB_HOSTS_BY_SOURCE,
+        KbHttpClient,
+        KbHttpError,
+        validate_kb_url,
+    )
 
 __all__ = [
     "ALLOWED_KB_HOSTS_BY_SOURCE",

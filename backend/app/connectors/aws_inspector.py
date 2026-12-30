@@ -65,7 +65,9 @@ FORBIDDEN_IAM_USER_CREDENTIAL_KEYS: frozenset[str] = frozenset(
 DEFAULT_PAGE_SIZE: int = 100
 MAX_PAGE_SIZE: int = 100
 MIN_WEBHOOK_SECRET_LENGTH: int = 24
-DEFAULT_KAVACH_PRINCIPAL_ARN: str = "arn:aws:iam::<KAVACH_AWS_ACCOUNT_ID>:role/kavach-inspector-reader"
+DEFAULT_KAVACH_PRINCIPAL_ARN: str = (
+    "arn:aws:iam::<KAVACH_AWS_ACCOUNT_ID>:role/kavach-inspector-reader"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,7 +142,7 @@ def _parse_inspector_timestamp(value: Any, *, fallback: datetime) -> datetime:
     """Parse AWS Inspector2 REST-JSON timestamps (Unix epoch float/int or ISO-8601 string)."""
     if value is None:
         return fallback
-    if isinstance(value, (int, float)):
+    if isinstance(value, int | float):
         numeric = float(value)
         if numeric > 1e12:
             numeric = numeric / 1000.0
@@ -268,9 +270,15 @@ def _normalize_resource_to_asset(
 
     if resource_type == "AWS_EC2_INSTANCE":
         asset_type = AssetType.HOST
-        ec2 = details.get("awsEc2Instance") if isinstance(details.get("awsEc2Instance"), Mapping) else {}
+        ec2 = (
+            details.get("awsEc2Instance")
+            if isinstance(details.get("awsEc2Instance"), Mapping)
+            else {}
+        )
         # resource.id is either instance ID (i-...) or ARN ending in instance/i-...
-        instance_id = resource_id.rsplit("/", 1)[-1] if resource_id.startswith("arn:") else resource_id
+        instance_id = (
+            resource_id.rsplit("/", 1)[-1] if resource_id.startswith("arn:") else resource_id
+        )
         if instance_id:
             _add_ident(AssetIdentifierKind.CLOUD_INSTANCE_ID, instance_id)
         if resource_id.startswith("arn:"):
@@ -331,7 +339,9 @@ def _normalize_resource_to_asset(
             _add_ident(AssetIdentifierKind.AWS_RESOURCE_ARN, resource_id)
 
         short_digest = image_hash[:19] if image_hash else "unknown"
-        canonical_cloud_id = f"ecr:{registry}:{region}:{repo_name or 'repo'}@{image_hash or resource_id}"
+        canonical_cloud_id = (
+            f"ecr:{registry}:{region}:{repo_name or 'repo'}@{image_hash or resource_id}"
+        )
         _add_ident(AssetIdentifierKind.CLOUD_INSTANCE_ID, canonical_cloud_id)
 
         if repo_name:
@@ -412,7 +422,9 @@ def normalize_inspector_finding(
     aws_account_id = str(raw_finding.get("awsAccountId") or "").strip() or "unknown"
     resources = raw_finding.get("resources")
     primary_resource: Mapping[str, Any] = (
-        resources[0] if isinstance(resources, list) and resources and isinstance(resources[0], Mapping) else {}
+        resources[0]
+        if isinstance(resources, list) and resources and isinstance(resources[0], Mapping)
+        else {}
     )
     region = str(primary_resource.get("region") or default_region).strip().lower()
 
@@ -751,7 +763,9 @@ class AwsInspectorConnector(BaseConnector):
                 key = (account_id, role_arn, reg)
                 if key not in seen_targets:
                     seen_targets.add(key)
-                    targets.append(AwsInspectorTarget(account_id=account_id, role_arn=role_arn, region=reg))
+                    targets.append(
+                        AwsInspectorTarget(account_id=account_id, role_arn=role_arn, region=reg)
+                    )
 
         return targets
 
@@ -813,7 +827,9 @@ class AwsInspectorConnector(BaseConnector):
         """Enforce cross-account IAM Role + ExternalId policy; strictly reject long-lived IAM user keys."""
         if credentials is not None:
             forbidden_found = sorted(
-                k for k in credentials.keys() if str(k).strip().lower() in FORBIDDEN_IAM_USER_CREDENTIAL_KEYS
+                k
+                for k in credentials
+                if str(k).strip().lower() in FORBIDDEN_IAM_USER_CREDENTIAL_KEYS
             )
             if forbidden_found:
                 raise ConnectorError(
@@ -834,7 +850,7 @@ class AwsInspectorConnector(BaseConnector):
 
         if config is not None:
             forbidden_cfg = sorted(
-                k for k in config.keys() if str(k).strip().lower() in FORBIDDEN_IAM_USER_CREDENTIAL_KEYS
+                k for k in config if str(k).strip().lower() in FORBIDDEN_IAM_USER_CREDENTIAL_KEYS
             )
             if forbidden_cfg:
                 raise ConnectorError(
@@ -1043,7 +1059,9 @@ class AwsInspectorConnector(BaseConnector):
         )
 
         filter_criteria: dict[str, Any] = {
-            "findingStatus": [{"comparison": "EQUALS", "value": status_val} for status_val in statuses],
+            "findingStatus": [
+                {"comparison": "EQUALS", "value": status_val} for status_val in statuses
+            ],
             "resourceType": [
                 {"comparison": "EQUALS", "value": rt_val} for rt_val in resource_types
             ],

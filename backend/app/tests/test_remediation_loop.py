@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
 import unittest
+from datetime import UTC, datetime
 
 from app.services.remediation_loop import (
     AgentCandidate,
@@ -16,7 +16,9 @@ from app.services.remediation_loop import (
 
 
 class RemediationLoopTests(unittest.TestCase):
-    def test_select_verification_plan_prefers_active_agent_then_authorized_rescan_then_next_scan(self) -> None:
+    def test_select_verification_plan_prefers_active_agent_then_authorized_rescan_then_next_scan(
+        self,
+    ) -> None:
         # Active agent preferred over offline agent
         plan_agent = select_verification_plan(
             asset_id="asset-1",
@@ -25,8 +27,15 @@ class RemediationLoopTests(unittest.TestCase):
             asset_hostname="api-01.internal",
             finding_scanner="tenable",
             agents=[
-                AgentCandidate(agent_id="ag-off", asset_id="asset-1", status="offline", hostname="api-01-b"),
-                AgentCandidate(agent_id="ag-on", asset_id="asset-1", status="active", hostname="api-01.internal"),
+                AgentCandidate(
+                    agent_id="ag-off", asset_id="asset-1", status="offline", hostname="api-01-b"
+                ),
+                AgentCandidate(
+                    agent_id="ag-on",
+                    asset_id="asset-1",
+                    status="active",
+                    hostname="api-01.internal",
+                ),
             ],
             scopes=[
                 ScanScopeCandidate(
@@ -111,7 +120,9 @@ class RemediationLoopTests(unittest.TestCase):
         self.assertEqual(plan_rescan.rate_limit_rps, 20)
         self.assertEqual(plan_rescan.concurrency, 3)
 
-    def test_evaluate_verification_outcome_handles_verify_hold_regression_and_exceptions(self) -> None:
+    def test_evaluate_verification_outcome_handles_verify_hold_regression_and_exceptions(
+        self,
+    ) -> None:
         now = datetime(2026, 12, 18, 12, 0, 0, tzinfo=UTC)
 
         # Disappeared & no other active sources -> auto-verify
@@ -190,7 +201,10 @@ class RemediationLoopTests(unittest.TestCase):
             ["a1", "a2", "a3", "a4"],
             [
                 ("a1", "active"),
-                ("a1", "offline"),  # duplicate asset with multiple agents counts once in covered assets
+                (
+                    "a1",
+                    "offline",
+                ),  # duplicate asset with multiple agents counts once in covered assets
                 ("a2", "offline"),
                 ("a3", "revoked"),  # revoked agent does not count as covered
                 ("deleted-asset", "active"),  # deleted asset ignored

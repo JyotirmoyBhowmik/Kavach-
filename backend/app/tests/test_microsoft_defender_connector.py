@@ -267,7 +267,9 @@ def test_normalize_defender_endpoint_export_and_odata_records() -> None:
     assert ep_finding.state == FindingSourceState.OPEN
     assert ep_finding.asset.asset_type == AssetType.HOST
     assert ep_finding.asset.hostname == "wkstn-fin-042.corp.kavach.local"
-    assert ep_finding.remediation is not None and "KB-CHROME-123.0.6312.86" in ep_finding.remediation
+    assert (
+        ep_finding.remediation is not None and "KB-CHROME-123.0.6312.86" in ep_finding.remediation
+    )
 
     id_map = {ident.kind: ident.value for ident in ep_finding.asset.identifiers}
     assert id_map[AssetIdentifierKind.MDE_DEVICE_ID] == "d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d"
@@ -308,7 +310,9 @@ def test_permissions_guide_declares_minimum_read_only_roles() -> None:
 
 
 @pytest.mark.asyncio
-async def test_defender_connector_handles_token_refresh_429_throttling_and_resumable_paging() -> None:
+async def test_defender_connector_handles_token_refresh_429_throttling_and_resumable_paging() -> (
+    None
+):
     calls: list[tuple[str, str]] = []
     token_counts: dict[str, int] = {}
     arg_attempts = 0
@@ -389,7 +393,9 @@ async def test_defender_connector_handles_token_refresh_429_throttling_and_resum
             if endpoint_page1_attempts == 2:
                 # Must have refreshed the Entra token automatically!
                 assert request.headers["Authorization"] == "Bearer tok-api.security.microsoft.com-2"
-                return httpx.Response(429, headers={"Retry-After": "0"}, json={"error": "TooManyRequests"})
+                return httpx.Response(
+                    429, headers={"Retry-After": "0"}, json={"error": "TooManyRequests"}
+                )
             assert request.headers["Authorization"] == "Bearer tok-api.security.microsoft.com-2"
             return httpx.Response(
                 200,
@@ -413,7 +419,9 @@ async def test_defender_connector_handles_token_refresh_429_throttling_and_resum
     config = {"sources": [DEFENDER_SOURCE_CLOUD, DEFENDER_SOURCE_ENDPOINT], "arg_page_size": 1}
 
     # Page 1: Defender for Cloud (after 429 retry) -> returns $skipToken cursor
-    b1 = await connector.start_or_resume(config=config, credentials=creds, cursor=None, time_budget_seconds=30)
+    b1 = await connector.start_or_resume(
+        config=config, credentials=creds, cursor=None, time_budget_seconds=30
+    )
     assert len(b1.findings) == 1
     assert b1.findings[0].cve_id == "CVE-2024-3094"
     assert b1.has_more is True
@@ -606,7 +614,10 @@ async def test_microsoft_defender_api_lifecycle_independent_runs_and_tenant_isol
         if request.url.host == "management.azure.com":
             return httpx.Response(
                 200,
-                json={"count": 2, "data": [SAMPLE_CLOUD_VM_SUBASSESSMENT, SAMPLE_CLOUD_HEALTHY_SUBASSESSMENT]},
+                json={
+                    "count": 2,
+                    "data": [SAMPLE_CLOUD_VM_SUBASSESSMENT, SAMPLE_CLOUD_HEALTHY_SUBASSESSMENT],
+                },
             )
         if request.url.host == "api.security.microsoft.com":
             return httpx.Response(200, json={"value": [SAMPLE_ENDPOINT_EXPORT_RECORD]})
@@ -617,7 +628,9 @@ async def test_microsoft_defender_api_lifecycle_independent_runs_and_tenant_isol
     monkeypatch.setitem(
         connector_registry._CONNECTOR_REGISTRY,
         "microsoft_defender",
-        MicrosoftDefenderConnector(transport_factory=lambda: httpx.MockTransport(mock_defender_handler)),
+        MicrosoftDefenderConnector(
+            transport_factory=lambda: httpx.MockTransport(mock_defender_handler)
+        ),
     )
 
     headers_a = auth_headers_for(admin_a, tenant_a.id)
@@ -689,16 +702,18 @@ async def test_microsoft_defender_api_lifecycle_independent_runs_and_tenant_isol
     assert AssetIdentifierKind.AZURE_RESOURCE_ID in persisted_kinds
     assert AssetIdentifierKind.MDE_DEVICE_ID in persisted_kinds
 
-    tenant_a_findings = [
-        f for f in store.findings.values() if f.tenant_id == tenant_a.id
-    ]
+    tenant_a_findings = [f for f in store.findings.values() if f.tenant_id == tenant_a.id]
     statuses = {f.status for f in tenant_a_findings}
     assert FindingStatus.OPEN in statuses
     assert FindingStatus.FIXED in statuses
 
     # 5. Cross-tenant isolation: Tenant B cannot access, test, or run Tenant A's connector
-    assert (await client.get(f"/api/v1/connectors/{connector_id}", headers=headers_b)).status_code == 404
-    assert (await client.post(f"/api/v1/connectors/{connector_id}/test", headers=headers_b)).status_code == 404
+    assert (
+        await client.get(f"/api/v1/connectors/{connector_id}", headers=headers_b)
+    ).status_code == 404
+    assert (
+        await client.post(f"/api/v1/connectors/{connector_id}/test", headers=headers_b)
+    ).status_code == 404
     assert (
         await client.post(
             f"/api/v1/connectors/{connector_id}/runs",

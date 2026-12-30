@@ -147,26 +147,24 @@ async def test_pg_e2e_login_asset_scan_agent_and_tenant_isolation() -> None:
     tid_a: UUID | None = None
     tid_b: UUID | None = None
     try:
-        async with admin_sf() as session:
-            async with session.begin():
-                await set_rls_context(session, tenant_id=None, bypass_rls=True)
-                tid_a, dom_a, grp_a, usr_a, email_a = await _seed_tenant_admin(
-                    session, tag="a", password=password
-                )
-                tid_b, _, _, _, _ = await _seed_tenant_admin(session, tag="b", password=password)
+        async with admin_sf() as session, session.begin():
+            await set_rls_context(session, tenant_id=None, bypass_rls=True)
+            tid_a, dom_a, grp_a, usr_a, email_a = await _seed_tenant_admin(
+                session, tag="a", password=password
+            )
+            tid_b, _, _, _, _ = await _seed_tenant_admin(session, tag="b", password=password)
 
         # 1. Real AuthService login
-        async with app_sf() as session:
-            async with session.begin():
-                await set_rls_context(session, tenant_id=tid_a, bypass_rls=False, auth_lookup=True)
-                auth_svc = AuthService(
-                    auth_repo=AuthRepository(session),
-                    audit_repo=AuditRepository(session),
-                    settings=settings,
-                    session_repo=SessionRepository(session),
-                )
-                issued = await auth_svc.login(email=email_a, password=password)
-                assert issued.refresh_token is not None
+        async with app_sf() as session, session.begin():
+            await set_rls_context(session, tenant_id=tid_a, bypass_rls=False, auth_lookup=True)
+            auth_svc = AuthService(
+                auth_repo=AuthRepository(session),
+                audit_repo=AuditRepository(session),
+                settings=settings,
+                session_repo=SessionRepository(session),
+            )
+            issued = await auth_svc.login(email=email_a, password=password)
+            assert issued.refresh_token is not None
 
         principal_a = Principal(
             user_id=usr_a,
@@ -178,195 +176,191 @@ async def test_pg_e2e_login_asset_scan_agent_and_tenant_isolation() -> None:
         )
 
         # 2. Real AssetService create_asset + 3. Real ScanService upload_scan
-        async with app_sf() as session:
-            async with session.begin():
-                await set_rls_context(session, tenant_id=tid_a, bypass_rls=False)
-                asset_svc = AssetService(
-                    asset_repo=AssetRepository(session),
-                    iam_repo=IamRepository(session),
-                    audit_repo=AuditRepository(session),
-                )
-                created_asset = await asset_svc.create_asset(
-                    payload=AssetCreateRequest(
-                        name=f"pg-asset-{tid_a.hex[:8]}",
-                        type=AssetType.HOST,
-                        hostname="pg-host-01.internal",
-                        ip="10.42.0.10",
-                        environment=Environment.PROD,
-                        owner_group_id=grp_a,
-                    ),
-                    principal=principal_a,
-                )
-                scan_svc = ScanService(
-                    scan_repo=ScanRepository(session),
-                    asset_repo=AssetRepository(session),
-                    iam_repo=IamRepository(session),
-                    audit_repo=AuditRepository(session),
-                    max_upload_bytes=settings.scan_max_upload_bytes,
-                )
-                scan = await scan_svc.upload_scan(
-                    filename="sample_generic.csv",
-                    raw_bytes=FIXTURE_CSV.read_bytes(),
-                    scanner=ScannerType.CSV,
-                    owner_team_id=grp_a,
-                    scan_type=ScanType.FULL,
-                    default_environment=Environment.PROD,
-                    principal=principal_a,
-                )
-                assert scan.new_count >= 1
+        async with app_sf() as session, session.begin():
+            await set_rls_context(session, tenant_id=tid_a, bypass_rls=False)
+            asset_svc = AssetService(
+                asset_repo=AssetRepository(session),
+                iam_repo=IamRepository(session),
+                audit_repo=AuditRepository(session),
+            )
+            created_asset = await asset_svc.create_asset(
+                payload=AssetCreateRequest(
+                    name=f"pg-asset-{tid_a.hex[:8]}",
+                    type=AssetType.HOST,
+                    hostname="pg-host-01.internal",
+                    ip="10.42.0.10",
+                    environment=Environment.PROD,
+                    owner_group_id=grp_a,
+                ),
+                principal=principal_a,
+            )
+            scan_svc = ScanService(
+                scan_repo=ScanRepository(session),
+                asset_repo=AssetRepository(session),
+                iam_repo=IamRepository(session),
+                audit_repo=AuditRepository(session),
+                max_upload_bytes=settings.scan_max_upload_bytes,
+            )
+            scan = await scan_svc.upload_scan(
+                filename="sample_generic.csv",
+                raw_bytes=FIXTURE_CSV.read_bytes(),
+                scanner=ScannerType.CSV,
+                owner_team_id=grp_a,
+                scan_type=ScanType.FULL,
+                default_environment=Environment.PROD,
+                principal=principal_a,
+            )
+            assert scan.new_count >= 1
 
         # 4. Real Agent enrollment + inventory snapshot ingest
-        async with app_sf() as session:
-            async with session.begin():
-                await set_rls_context(session, tenant_id=tid_a, bypass_rls=False, auth_lookup=True)
-                agent_repo = AgentRepository(session)
-                audit_repo = AuditRepository(session)
-                token_resp = await AgentAdminService(
-                    agent_repo=agent_repo,
-                    iam_repo=IamRepository(session),
-                    audit_repo=audit_repo,
-                    settings=settings,
-                ).create_enrollment_token(
-                    payload=EnrollmentTokenCreateRequest(
-                        owner_group_id=grp_a,
-                        label="pg-e2e-token",
-                    ),
-                    principal=principal_a,
+        async with app_sf() as session, session.begin():
+            await set_rls_context(session, tenant_id=tid_a, bypass_rls=False, auth_lookup=True)
+            agent_repo = AgentRepository(session)
+            audit_repo = AuditRepository(session)
+            token_resp = await AgentAdminService(
+                agent_repo=agent_repo,
+                iam_repo=IamRepository(session),
+                audit_repo=audit_repo,
+                settings=settings,
+            ).create_enrollment_token(
+                payload=EnrollmentTokenCreateRequest(
+                    owner_group_id=grp_a,
+                    label="pg-e2e-token",
+                ),
+                principal=principal_a,
+            )
+            enroll_resp = await AgentService(
+                agent_repo=agent_repo,
+                connector_repo=ConnectorRepository(session),
+                audit_repo=audit_repo,
+                rate_limiter=AuthRateLimiter(),
+                settings=settings,
+            ).enroll(
+                payload=AgentEnrollRequest(
+                    schema_version="1.0",
+                    enrollment_token=token_resp.enrollment_token,
+                    csr_pem=_generate_csr_pem("pg-agent-01.internal"),
+                    agent_version="1.0.0",
+                    os={
+                        "family": "linux",
+                        "name": "ubuntu",
+                        "version": "24.04",
+                        "arch": "amd64",
+                    },
+                    identity_signals={
+                        "hostname": "pg-agent-01.internal",
+                        "fqdn": "pg-agent-01.internal",
+                        "machine_id_sha256": "a" * 64,
+                        "bios_system_uuid": "11111111-2222-3333-4444-555555555555",
+                        "boot_id": "boot-pg-001",
+                        "primary_ips": ["10.42.0.15"],
+                    },
                 )
-                enroll_resp = await AgentService(
-                    agent_repo=agent_repo,
-                    connector_repo=ConnectorRepository(session),
-                    audit_repo=audit_repo,
-                    rate_limiter=AuthRateLimiter(),
-                    settings=settings,
-                ).enroll(
-                    payload=AgentEnrollRequest(
-                        schema_version="1.0",
-                        enrollment_token=token_resp.enrollment_token,
-                        csr_pem=_generate_csr_pem("pg-agent-01.internal"),
-                        agent_version="1.0.0",
-                        os={
-                            "family": "linux",
-                            "name": "ubuntu",
-                            "version": "24.04",
-                            "arch": "amd64",
-                        },
-                        identity_signals={
-                            "hostname": "pg-agent-01.internal",
-                            "fqdn": "pg-agent-01.internal",
-                            "machine_id_sha256": "a" * 64,
-                            "bios_system_uuid": "11111111-2222-3333-4444-555555555555",
-                            "boot_id": "boot-pg-001",
-                            "primary_ips": ["10.42.0.15"],
-                        },
-                    )
-                )
-                agent_row = (
-                    await session.execute(select(Agent).where(Agent.id == enroll_resp.agent_id))
-                ).scalar_one()
-                snap_id = uuid4()
-                digest = hashlib.sha256(b"pg-e2e-openssl-3.0.13").hexdigest()
-                payload_bytes = json.dumps(
-                    {
-                        "schema_version": "1.0",
-                        "mode": "full",
-                        "snapshot_id": str(snap_id),
-                        "sequence": 1,
-                        "collected_at": datetime.now(UTC).isoformat(),
-                        "identity_signals": {
-                            "hostname": "pg-agent-01.internal",
-                            "machine_id_sha256": "a" * 64,
-                            "boot_id": "boot-pg-001",
-                            "primary_ips": ["10.42.0.15"],
-                        },
-                        "os": {
-                            "family": "linux",
-                            "name": "ubuntu",
-                            "version": "24.04",
-                            "arch": "amd64",
-                        },
-                        "kernel_build": {"release": "6.8.0-45-generic"},
-                        "packages": [
-                            {
-                                "ecosystem": "deb",
-                                "name": "openssl",
-                                "version": "3.0.13-1ubuntu3.4",
-                                "architecture": "amd64",
-                                "source": "apt",
-                            }
-                        ],
-                        "listening_ports": [],
-                        "services": [],
-                        "configuration_checks": [],
-                        "state_digest_sha256": digest,
-                    }
-                ).encode("utf-8")
-                inv_resp = await AgentInventoryService(
-                    agent_repo=agent_repo,
-                    inventory_repo=AgentInventoryRepository(session),
-                    snapshot_repo=AgentSnapshotRepository(session),
-                    audit_repo=audit_repo,
-                    settings=settings,
-                ).ingest_inventory(
-                    agent=agent_row,
-                    idempotency_key_header=f"pg-e2e-{snap_id.hex}",
-                    raw_bytes=payload_bytes,
-                )
-                assert inv_resp.snapshot_id == snap_id
+            )
+            agent_row = (
+                await session.execute(select(Agent).where(Agent.id == enroll_resp.agent_id))
+            ).scalar_one()
+            snap_id = uuid4()
+            digest = hashlib.sha256(b"pg-e2e-openssl-3.0.13").hexdigest()
+            payload_bytes = json.dumps(
+                {
+                    "schema_version": "1.0",
+                    "mode": "full",
+                    "snapshot_id": str(snap_id),
+                    "sequence": 1,
+                    "collected_at": datetime.now(UTC).isoformat(),
+                    "identity_signals": {
+                        "hostname": "pg-agent-01.internal",
+                        "machine_id_sha256": "a" * 64,
+                        "boot_id": "boot-pg-001",
+                        "primary_ips": ["10.42.0.15"],
+                    },
+                    "os": {
+                        "family": "linux",
+                        "name": "ubuntu",
+                        "version": "24.04",
+                        "arch": "amd64",
+                    },
+                    "kernel_build": {"release": "6.8.0-45-generic"},
+                    "packages": [
+                        {
+                            "ecosystem": "deb",
+                            "name": "openssl",
+                            "version": "3.0.13-1ubuntu3.4",
+                            "architecture": "amd64",
+                            "source": "apt",
+                        }
+                    ],
+                    "listening_ports": [],
+                    "services": [],
+                    "configuration_checks": [],
+                    "state_digest_sha256": digest,
+                }
+            ).encode("utf-8")
+            inv_resp = await AgentInventoryService(
+                agent_repo=agent_repo,
+                inventory_repo=AgentInventoryRepository(session),
+                snapshot_repo=AgentSnapshotRepository(session),
+                audit_repo=audit_repo,
+                settings=settings,
+            ).ingest_inventory(
+                agent=agent_row,
+                idempotency_key_header=f"pg-e2e-{snap_id.hex}",
+                raw_bytes=payload_bytes,
+            )
+            assert inv_resp.snapshot_id == snap_id
 
         # 5. Tenant B isolation check under real PostgreSQL RLS
-        async with app_sf() as session:
-            async with session.begin():
-                await set_rls_context(session, tenant_id=tid_b, bypass_rls=False)
-                assert (
-                    await session.execute(select(Asset).where(Asset.id == created_asset.id))
-                ).scalar_one_or_none() is None
-                assert (
-                    await session.execute(select(Scan).where(Scan.id == scan.id))
-                ).scalar_one_or_none() is None
-                assert (
-                    await session.execute(select(Agent).where(Agent.id == enroll_resp.agent_id))
-                ).scalar_one_or_none() is None
-                assert (
-                    await session.execute(
-                        select(InventorySnapshot).where(InventorySnapshot.snapshot_id == snap_id)
-                    )
-                ).scalar_one_or_none() is None
+        async with app_sf() as session, session.begin():
+            await set_rls_context(session, tenant_id=tid_b, bypass_rls=False)
+            assert (
+                await session.execute(select(Asset).where(Asset.id == created_asset.id))
+            ).scalar_one_or_none() is None
+            assert (
+                await session.execute(select(Scan).where(Scan.id == scan.id))
+            ).scalar_one_or_none() is None
+            assert (
+                await session.execute(select(Agent).where(Agent.id == enroll_resp.agent_id))
+            ).scalar_one_or_none() is None
+            assert (
+                await session.execute(
+                    select(InventorySnapshot).where(InventorySnapshot.snapshot_id == snap_id)
+                )
+            ).scalar_one_or_none() is None
     finally:
         if tid_a is not None or tid_b is not None:
-            async with admin_sf() as session:
-                async with session.begin():
-                    await set_rls_context(session, tenant_id=None, bypass_rls=True)
+            async with admin_sf() as session, session.begin():
+                await set_rls_context(session, tenant_id=None, bypass_rls=True)
+                await session.execute(
+                    text("ALTER TABLE audit_logs DISABLE TRIGGER trg_audit_logs_append_only")
+                )
+                try:
+                    for tid in (tid_a, tid_b):
+                        if tid is None:
+                            continue
+                        for stmt in (
+                            "DELETE FROM agent_ingest_records WHERE tenant_id = :tid",
+                            "DELETE FROM inventory_snapshots WHERE tenant_id = :tid",
+                            "DELETE FROM asset_packages WHERE tenant_id = :tid",
+                            "DELETE FROM agents WHERE tenant_id = :tid",
+                            "DELETE FROM enrollment_tokens WHERE tenant_id = :tid",
+                            "DELETE FROM findings WHERE tenant_id = :tid",
+                            "DELETE FROM vulnerabilities WHERE tenant_id = :tid",
+                            "DELETE FROM scans WHERE tenant_id = :tid",
+                            "DELETE FROM assets WHERE tenant_id = :tid",
+                            "DELETE FROM refresh_tokens WHERE tenant_id = :tid",
+                            "DELETE FROM device_sessions WHERE tenant_id = :tid",
+                            "DELETE FROM group_memberships WHERE tenant_id = :tid",
+                            "DELETE FROM groups WHERE tenant_id = :tid",
+                            "DELETE FROM domains WHERE tenant_id = :tid",
+                            "DELETE FROM audit_logs WHERE tenant_id = :tid",
+                            "DELETE FROM users WHERE tenant_id = :tid",
+                            "DELETE FROM tenants WHERE id = :tid",
+                        ):
+                            await session.execute(text(stmt), {"tid": tid})
+                finally:
                     await session.execute(
-                        text("ALTER TABLE audit_logs DISABLE TRIGGER trg_audit_logs_append_only")
+                        text("ALTER TABLE audit_logs ENABLE TRIGGER trg_audit_logs_append_only")
                     )
-                    try:
-                        for tid in (tid_a, tid_b):
-                            if tid is None:
-                                continue
-                            for stmt in (
-                                "DELETE FROM agent_ingest_records WHERE tenant_id = :tid",
-                                "DELETE FROM inventory_snapshots WHERE tenant_id = :tid",
-                                "DELETE FROM asset_packages WHERE tenant_id = :tid",
-                                "DELETE FROM agents WHERE tenant_id = :tid",
-                                "DELETE FROM enrollment_tokens WHERE tenant_id = :tid",
-                                "DELETE FROM findings WHERE tenant_id = :tid",
-                                "DELETE FROM vulnerabilities WHERE tenant_id = :tid",
-                                "DELETE FROM scans WHERE tenant_id = :tid",
-                                "DELETE FROM assets WHERE tenant_id = :tid",
-                                "DELETE FROM refresh_tokens WHERE tenant_id = :tid",
-                                "DELETE FROM device_sessions WHERE tenant_id = :tid",
-                                "DELETE FROM group_memberships WHERE tenant_id = :tid",
-                                "DELETE FROM groups WHERE tenant_id = :tid",
-                                "DELETE FROM domains WHERE tenant_id = :tid",
-                                "DELETE FROM audit_logs WHERE tenant_id = :tid",
-                                "DELETE FROM users WHERE tenant_id = :tid",
-                                "DELETE FROM tenants WHERE id = :tid",
-                            ):
-                                await session.execute(text(stmt), {"tid": tid})
-                    finally:
-                        await session.execute(
-                            text("ALTER TABLE audit_logs ENABLE TRIGGER trg_audit_logs_append_only")
-                        )
         await app_engine.dispose()
         await admin_engine.dispose()

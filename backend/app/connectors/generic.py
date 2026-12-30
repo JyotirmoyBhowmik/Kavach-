@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import csv
 import io
 import ipaddress
@@ -31,7 +32,6 @@ from app.connectors.http_client import (
     validate_outbound_url,
 )
 from app.connectors.safe_jsonpath import (
-    SafeJsonPathError,
     compile_safe_jsonpath,
     evaluate_safe_jsonpath,
     extract_first,
@@ -144,9 +144,7 @@ FORBIDDEN_HEADER_NAMES: frozenset[str] = frozenset(
 )
 
 _HEADER_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,63}$")
-_HOSTNAME_RE = re.compile(
-    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
-)
+_HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 _CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
 _LINK_NEXT_RE = re.compile(r'<([^>]+)>\s*;\s*[^,]*\brel\s*=\s*"?next"?', re.IGNORECASE)
 
@@ -200,7 +198,11 @@ class GenericOAuthTokenProvider:
         deadline_monotonic: float | None = None,
     ) -> str:
         cached = self._cache.get(self._cache_key)
-        if not force_refresh and cached is not None and time.monotonic() < cached.expires_at_monotonic:
+        if (
+            not force_refresh
+            and cached is not None
+            and time.monotonic() < cached.expires_at_monotonic
+        ):
             return cached.access_token
 
         form_data: dict[str, str] = {"grant_type": "client_credentials"}
@@ -209,9 +211,9 @@ class GenericOAuthTokenProvider:
             "Content-Type": "application/x-www-form-urlencoded",
         }
         if self._client_auth_method == "basic":
-            encoded = base64.b64encode(
-                f"{self._client_id}:{self._client_secret}".encode("utf-8")
-            ).decode("ascii")
+            encoded = base64.b64encode(f"{self._client_id}:{self._client_secret}".encode()).decode(
+                "ascii"
+            )
             headers["Authorization"] = f"Basic {encoded}"
         else:
             form_data["client_id"] = self._client_id
@@ -285,7 +287,9 @@ def validate_generic_allowed_hosts(raw_hosts: Any) -> tuple[str, ...]:
     cleaned: list[str] = []
     for raw in raw_hosts:
         if not isinstance(raw, str):
-            raise ConnectorHostNotAllowedError("Each allowed_hosts entry must be a hostname string.")
+            raise ConnectorHostNotAllowedError(
+                "Each allowed_hosts entry must be a hostname string."
+            )
         host = raw.strip().lower().rstrip(".")
         if not host:
             raise ConnectorHostNotAllowedError("allowed_hosts cannot contain blank entries.")
@@ -510,7 +514,11 @@ def validate_generic_connector_config(
     mapping_validated = validate_generic_mapping_config(config.get("mapping"))
 
     auth_cfg = config.get("auth") if isinstance(config.get("auth"), Mapping) else {}
-    auth_type = str(auth_cfg.get("type") or (AUTH_NONE if mode == GENERIC_MODE_WEBHOOK else AUTH_BEARER)).strip().lower()
+    auth_type = (
+        str(auth_cfg.get("type") or (AUTH_NONE if mode == GENERIC_MODE_WEBHOOK else AUTH_BEARER))
+        .strip()
+        .lower()
+    )
     if auth_type not in ALLOWED_AUTH_TYPES:
         raise ConnectorError(
             f"Unsupported generic auth type '{auth_type}'. Allowed: {', '.join(sorted(ALLOWED_AUTH_TYPES))}.",
@@ -654,13 +662,18 @@ def validate_generic_connector_config(
                     status_code=400,
                 )
         else:
-            if auth_type == AUTH_API_KEY_HEADER and not str(credentials.get("api_key") or "").strip():
+            if (
+                auth_type == AUTH_API_KEY_HEADER
+                and not str(credentials.get("api_key") or "").strip()
+            ):
                 raise ConnectorError(
                     "auth.type='api_key_header' requires non-empty credential 'api_key'.",
                     code=ErrorCode.CONNECTOR_AUTH_FAILED,
                     status_code=400,
                 )
-            elif auth_type == AUTH_BEARER and not str(credentials.get("bearer_token") or "").strip():
+            elif (
+                auth_type == AUTH_BEARER and not str(credentials.get("bearer_token") or "").strip()
+            ):
                 raise ConnectorError(
                     "auth.type='bearer' requires non-empty credential 'bearer_token'.",
                     code=ErrorCode.CONNECTOR_AUTH_FAILED,
@@ -703,7 +716,7 @@ def validate_generic_connector_config(
 def _parse_iso_dt(raw: Any, fallback: datetime) -> datetime:
     if isinstance(raw, datetime):
         return raw.astimezone(UTC) if raw.tzinfo else raw.replace(tzinfo=UTC)
-    if isinstance(raw, (int, float)) and raw > 0:
+    if isinstance(raw, int | float) and raw > 0:
         try:
             ts = float(raw)
             if ts > 1e12:
@@ -870,7 +883,9 @@ def normalize_generic_record(
 
     resolved_asset_name = asset_name or fqdn or hostname or ip_address
     if not resolved_asset_name:
-        raise ValueError("Record did not match any asset identifier (asset_name/hostname/fqdn/ip_address).")
+        raise ValueError(
+            "Record did not match any asset identifier (asset_name/hostname/fqdn/ip_address)."
+        )
 
     raw_asset_type = (
         extract_scalar_str(record, fm.get("asset_type"))
@@ -950,9 +965,7 @@ def normalize_generic_record(
             if ck and cv:
                 tags_dict[ck] = cv
     elif isinstance(raw_tags, list):
-        clean_tag_list = [
-            t for t in (_sanitize_text(str(x), 64) for x in raw_tags[:15]) if t
-        ]
+        clean_tag_list = [t for t in (_sanitize_text(str(x), 64) for x in raw_tags[:15]) if t]
         if clean_tag_list:
             tags_dict["tags"] = ",".join(clean_tag_list)[:160]
     elif isinstance(raw_tags, str) and raw_tags.strip():
@@ -1002,10 +1015,8 @@ def normalize_generic_record(
     source_score = cvss_score
     raw_source_score = extract_first(record, fm.get("source_score"))
     if raw_source_score is not None:
-        try:
+        with contextlib.suppress(TypeError, ValueError):
             source_score = round(float(raw_source_score), 2)
-        except (TypeError, ValueError):
-            pass
 
     port: int | None = None
     raw_port = extract_first(record, fm.get("port"))
@@ -1139,8 +1150,7 @@ def preview_generic_mapping(
                         "criticality": nf.asset.criticality,
                         "tags": dict(nf.asset.tags),
                         "identifiers": [
-                            {"kind": i.kind.value, "value": i.value}
-                            for i in nf.asset.identifiers
+                            {"kind": i.kind.value, "value": i.value} for i in nf.asset.identifiers
                         ],
                     },
                     "payload_sha256": nf.payload_sha256,
@@ -1306,7 +1316,7 @@ class GenericConnector(BaseConnector):
                     code=ErrorCode.CONNECTOR_AUTH_FAILED,
                     status_code=400,
                 )
-            encoded = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
+            encoded = base64.b64encode(f"{username}:{password}".encode()).decode("ascii")
             return {"Authorization": f"Basic {encoded}"}, None
 
         if auth_type == AUTH_OAUTH_CLIENT_CREDENTIALS:
@@ -1422,18 +1432,30 @@ class GenericConnector(BaseConnector):
         allowed_hosts = validated["allowed_hosts"]
         http_client = self._build_scoped_http_client(allowed_hosts)
         auth_cfg = config.get("auth") if isinstance(config.get("auth"), Mapping) else {}
-        extra_headers = config.get("extra_headers") if isinstance(config.get("extra_headers"), Mapping) else None
+        extra_headers = (
+            config.get("extra_headers")
+            if isinstance(config.get("extra_headers"), Mapping)
+            else None
+        )
 
         if mode == GENERIC_MODE_REST_PULL:
             base_url = str(config.get("base_url") or "").strip().rstrip("/")
             endpoint_path = str(config.get("endpoint_path") or "/").strip()
             target_url = f"{base_url}{endpoint_path}"
             host = urlsplit(target_url).hostname or allowed_hosts[0]
-            params = dict(config.get("query_params") or {}) if isinstance(config.get("query_params"), Mapping) else {}
-            pag_cfg = config.get("pagination") if isinstance(config.get("pagination"), Mapping) else {}
+            params = (
+                dict(config.get("query_params") or {})
+                if isinstance(config.get("query_params"), Mapping)
+                else {}
+            )
+            pag_cfg = (
+                config.get("pagination") if isinstance(config.get("pagination"), Mapping) else {}
+            )
             pag_style = str(pag_cfg.get("style") or PAGINATION_NONE).strip().lower()
             if pag_style == PAGINATION_PAGE_NUMBER:
-                params[str(pag_cfg.get("page_param") or "page")] = int(pag_cfg.get("start_page") or 1)
+                params[str(pag_cfg.get("page_param") or "page")] = int(
+                    pag_cfg.get("start_page") or 1
+                )
                 if pag_cfg.get("page_size_param"):
                     params[str(pag_cfg["page_size_param"])] = 1
             elif pag_style == PAGINATION_OFFSET:
@@ -1447,7 +1469,11 @@ class GenericConnector(BaseConnector):
             host = urlsplit(target_url).hostname or allowed_hosts[0]
             params = None
             file_format = str(config.get("file_format") or "json").strip().lower()
-            accept = "text/csv, text/plain;q=0.9, */*;q=0.5" if file_format == "csv" else "application/json"
+            accept = (
+                "text/csv, text/plain;q=0.9, */*;q=0.5"
+                if file_format == "csv"
+                else "application/json"
+            )
 
         try:
             response = await self._authorized_get(
@@ -1486,7 +1512,10 @@ class GenericConnector(BaseConnector):
 
         # Verify payload parses and matches the configured safe JSONPath mapping
         try:
-            if mode == GENERIC_MODE_FILE_FETCH and str(config.get("file_format") or "json").lower() == "csv":
+            if (
+                mode == GENERIC_MODE_FILE_FETCH
+                and str(config.get("file_format") or "json").lower() == "csv"
+            ):
                 rows = parse_csv_records(
                     response.text[:MAX_GENERIC_FILE_BYTES],
                     delimiter=str(config.get("csv_delimiter") or ","),
@@ -1543,13 +1572,19 @@ class GenericConnector(BaseConnector):
                 findings=(),
                 next_cursor=None,
                 has_more=False,
-                batch_payload_sha256=compute_payload_sha256({"mode": GENERIC_MODE_WEBHOOK, "noop": True}),
+                batch_payload_sha256=compute_payload_sha256(
+                    {"mode": GENERIC_MODE_WEBHOOK, "noop": True}
+                ),
             )
 
         allowed_hosts = validated["allowed_hosts"]
         http_client = self._build_scoped_http_client(allowed_hosts)
         auth_cfg = config.get("auth") if isinstance(config.get("auth"), Mapping) else {}
-        extra_headers = config.get("extra_headers") if isinstance(config.get("extra_headers"), Mapping) else None
+        extra_headers = (
+            config.get("extra_headers")
+            if isinstance(config.get("extra_headers"), Mapping)
+            else None
+        )
 
         if mode == GENERIC_MODE_FILE_FETCH:
             return await self._run_file_fetch_batch(
@@ -1596,7 +1631,9 @@ class GenericConnector(BaseConnector):
         pag_cfg = config.get("pagination") if isinstance(config.get("pagination"), Mapping) else {}
         pag_style = str(pag_cfg.get("style") or PAGINATION_NONE).strip().lower()
         try:
-            page_size = max(1, min(int(pag_cfg.get("page_size") or DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE))
+            page_size = max(
+                1, min(int(pag_cfg.get("page_size") or DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE)
+            )
         except (TypeError, ValueError):
             page_size = DEFAULT_PAGE_SIZE
 
@@ -1792,7 +1829,9 @@ class GenericConnector(BaseConnector):
 
         file_url = str(config.get("file_url") or "").strip()
         file_format = str(config.get("file_format") or "json").strip().lower()
-        accept = "text/csv, text/plain;q=0.9, */*;q=0.5" if file_format == "csv" else "application/json"
+        accept = (
+            "text/csv, text/plain;q=0.9, */*;q=0.5" if file_format == "csv" else "application/json"
+        )
 
         response = await self._authorized_get(
             http_client=http_client,

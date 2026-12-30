@@ -86,7 +86,9 @@ GitHubFetcher = Callable[[str, dict[str, str]], GitHubFetchResponse]
 def normalize_agent_release_repo(raw: str | None) -> str:
     candidate = (raw or DEFAULT_AGENT_RELEASE_REPO).strip().strip("/")
     if not _REPO_SLUG_RE.fullmatch(candidate) or ".." in candidate:
-        raise ValueError(f"AGENT_RELEASE_REPO must be a valid GitHub 'owner/repo' slug (got {raw!r}).")
+        raise ValueError(
+            f"AGENT_RELEASE_REPO must be a valid GitHub 'owner/repo' slug (got {raw!r})."
+        )
     return candidate
 
 
@@ -108,9 +110,13 @@ def _default_github_fetcher(url: str, headers: dict[str, str]) -> GitHubFetchRes
     try:
         with urllib.request.urlopen(req, timeout=6.0) as resp:  # nosec B310
             resp_headers = {str(k).lower(): str(v) for k, v in resp.headers.items()}
-            return GitHubFetchResponse(status_code=int(resp.status), body=resp.read(), headers=resp_headers)
+            return GitHubFetchResponse(
+                status_code=int(resp.status), body=resp.read(), headers=resp_headers
+            )
     except urllib.error.HTTPError as exc:
-        resp_headers = {str(k).lower(): str(v) for k, v in exc.headers.items()} if exc.headers else {}
+        resp_headers = (
+            {str(k).lower(): str(v) for k, v in exc.headers.items()} if exc.headers else {}
+        )
         body = exc.read() if exc.fp is not None else b""
         return GitHubFetchResponse(status_code=int(exc.code), body=body, headers=resp_headers)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -153,30 +159,63 @@ def _pick_asset_url(
     return None
 
 
-def _resolve_release_assets(repo: str, tag_name: str, version: str, assets_by_name: dict[str, str]) -> dict[str, str]:
+def _resolve_release_assets(
+    repo: str, tag_name: str, version: str, assets_by_name: dict[str, str]
+) -> dict[str, str]:
     resolved: dict[str, str] = {}
-    match_specs: list[tuple[AgentDownloadAsset, tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = [
-        (AgentDownloadAsset.WINDOWS_MSI, (f"kavach-agent-{version}-amd64.msi", f"kavach-agent-{version}.msi"), (".msi",), ("amd64",)),
-        (AgentDownloadAsset.LINUX_DEB, (f"kavach-agent_{version}_linux_amd64.deb",), (".deb",), ("amd64",)),
-        (AgentDownloadAsset.LINUX_RPM, (f"kavach-agent_{version}_linux_amd64.rpm",), (".rpm",), ("amd64",)),
-        (AgentDownloadAsset.LINUX_TAR_AMD64, (f"kavach-agent_{version}_linux_amd64.tar.gz",), (".tar.gz",), ("linux", "amd64")),
-        (AgentDownloadAsset.LINUX_TAR_ARM64, (f"kavach-agent_{version}_linux_arm64.tar.gz",), (".tar.gz",), ("linux", "arm64")),
+    match_specs: list[
+        tuple[AgentDownloadAsset, tuple[str, ...], tuple[str, ...], tuple[str, ...]]
+    ] = [
+        (
+            AgentDownloadAsset.WINDOWS_MSI,
+            (f"kavach-agent-{version}-amd64.msi", f"kavach-agent-{version}.msi"),
+            (".msi",),
+            ("amd64",),
+        ),
+        (
+            AgentDownloadAsset.LINUX_DEB,
+            (f"kavach-agent_{version}_linux_amd64.deb",),
+            (".deb",),
+            ("amd64",),
+        ),
+        (
+            AgentDownloadAsset.LINUX_RPM,
+            (f"kavach-agent_{version}_linux_amd64.rpm",),
+            (".rpm",),
+            ("amd64",),
+        ),
+        (
+            AgentDownloadAsset.LINUX_TAR_AMD64,
+            (f"kavach-agent_{version}_linux_amd64.tar.gz",),
+            (".tar.gz",),
+            ("linux", "amd64"),
+        ),
+        (
+            AgentDownloadAsset.LINUX_TAR_ARM64,
+            (f"kavach-agent_{version}_linux_arm64.tar.gz",),
+            (".tar.gz",),
+            ("linux", "arm64"),
+        ),
         (AgentDownloadAsset.CHECKSUMS, ("checksums.txt",), (), ()),
     ]
     for asset_enum, preferred, suffixes, contains_all in match_specs:
-        url = _pick_asset_url(assets_by_name, preferred_names=preferred, suffixes=suffixes, contains_all=contains_all)
+        url = _pick_asset_url(
+            assets_by_name, preferred_names=preferred, suffixes=suffixes, contains_all=contains_all
+        )
         if not url and suffixes and contains_all == ("amd64",):
             url = _pick_asset_url(assets_by_name, preferred_names=(), suffixes=suffixes)
         if url:
             resolved[asset_enum.value] = url
 
-    resolved[AgentDownloadAsset.INSTALL_PS1.value] = (
-        _pick_asset_url(assets_by_name, preferred_names=("install.ps1",))
-        or _validate_https_redirect_url(f"https://raw.githubusercontent.com/{repo}/{tag_name}/agent/scripts/install.ps1")
+    resolved[AgentDownloadAsset.INSTALL_PS1.value] = _pick_asset_url(
+        assets_by_name, preferred_names=("install.ps1",)
+    ) or _validate_https_redirect_url(
+        f"https://raw.githubusercontent.com/{repo}/{tag_name}/agent/scripts/install.ps1"
     )
-    resolved[AgentDownloadAsset.INSTALL_SH.value] = (
-        _pick_asset_url(assets_by_name, preferred_names=("install.sh",))
-        or _validate_https_redirect_url(f"https://raw.githubusercontent.com/{repo}/{tag_name}/agent/scripts/install.sh")
+    resolved[AgentDownloadAsset.INSTALL_SH.value] = _pick_asset_url(
+        assets_by_name, preferred_names=("install.sh",)
+    ) or _validate_https_redirect_url(
+        f"https://raw.githubusercontent.com/{repo}/{tag_name}/agent/scripts/install.sh"
     )
     return resolved
 
@@ -188,7 +227,9 @@ def _parse_latest_agent_release(repo: str, payload: Any) -> AgentReleaseInfo:
         (
             item
             for item in payload
-            if isinstance(item, dict) and item.get("draft") is not True and str(item.get("tag_name") or "").strip().startswith("agent-v")
+            if isinstance(item, dict)
+            and item.get("draft") is not True
+            and str(item.get("tag_name") or "").strip().startswith("agent-v")
         ),
         None,
     )
@@ -202,7 +243,11 @@ def _parse_latest_agent_release(repo: str, payload: Any) -> AgentReleaseInfo:
     version = tag_name.removeprefix("agent-v").lstrip("v") or tag_name
     html_url = str(selected.get("html_url") or f"https://github.com/{repo}/releases/tag/{tag_name}")
     published_raw = selected.get("published_at")
-    published_at = str(published_raw).strip() if isinstance(published_raw, str) and published_raw.strip() else None
+    published_at = (
+        str(published_raw).strip()
+        if isinstance(published_raw, str) and published_raw.strip()
+        else None
+    )
 
     assets_by_name: dict[str, str] = {}
     for asset in selected.get("assets") or []:
@@ -213,7 +258,9 @@ def _parse_latest_agent_release(repo: str, payload: Any) -> AgentReleaseInfo:
                 assets_by_name[name] = dl_url
 
     has_cosign_bundles = any(name.lower().endswith(".sigstore.json") for name in assets_by_name)
-    checksums_cosign = _pick_asset_url(assets_by_name, preferred_names=("checksums.txt.sigstore.json",))
+    checksums_cosign = _pick_asset_url(
+        assets_by_name, preferred_names=("checksums.txt.sigstore.json",)
+    )
     return AgentReleaseInfo(
         repo=repo,
         tag_name=tag_name,
@@ -257,7 +304,8 @@ class AgentDownloadsService:
                 if cached.release is not None:
                     return cached.release
                 raise AgentDownloadNotFoundError(
-                    cached.not_found_detail or f"No published agent release found in '{normalized_repo}'."
+                    cached.not_found_detail
+                    or f"No published agent release found in '{normalized_repo}'."
                 )
 
         url = f"{GITHUB_API_BASE}/repos/{normalized_repo}/releases?per_page=25"
@@ -272,12 +320,17 @@ class AgentDownloadsService:
         if response.status_code == 404:
             detail = f"GitHub repository '{normalized_repo}' or its releases could not be found (no published agent release available)."
             with self._lock:
-                self._cache[normalized_repo] = _CacheEntry(fetched_at=self._clock(), release=None, not_found_detail=detail)
+                self._cache[normalized_repo] = _CacheEntry(
+                    fetched_at=self._clock(), release=None, not_found_detail=detail
+                )
             raise AgentDownloadNotFoundError(detail)
 
         if response.status_code == 429 or (
             response.status_code == 403
-            and (lower_headers.get("x-ratelimit-remaining") == "0" or b"rate limit" in response.body.lower())
+            and (
+                lower_headers.get("x-ratelimit-remaining") == "0"
+                or b"rate limit" in response.body.lower()
+            )
         ):
             retry_after = _extract_retry_after(lower_headers, now_epoch=self._epoch_clock())
             raise AgentReleaseRateLimitError(
@@ -286,34 +339,50 @@ class AgentDownloadsService:
             )
 
         if response.status_code < 200 or response.status_code >= 300:
-            raise AgentReleaseUpstreamError(f"GitHub Releases API returned HTTP {response.status_code} for '{normalized_repo}'.")
+            raise AgentReleaseUpstreamError(
+                f"GitHub Releases API returned HTTP {response.status_code} for '{normalized_repo}'."
+            )
 
         try:
             payload = json.loads(response.body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise AgentReleaseUpstreamError(f"GitHub Releases API returned invalid JSON for '{normalized_repo}'.") from exc
+            raise AgentReleaseUpstreamError(
+                f"GitHub Releases API returned invalid JSON for '{normalized_repo}'."
+            ) from exc
 
         try:
             release = _parse_latest_agent_release(normalized_repo, payload)
         except AgentDownloadNotFoundError as exc:
             with self._lock:
-                self._cache[normalized_repo] = _CacheEntry(fetched_at=self._clock(), release=None, not_found_detail=str(exc))
+                self._cache[normalized_repo] = _CacheEntry(
+                    fetched_at=self._clock(), release=None, not_found_detail=str(exc)
+                )
             raise
 
         with self._lock:
             self._cache[normalized_repo] = _CacheEntry(fetched_at=self._clock(), release=release)
         return release
 
-    def resolve_download_url(self, *, asset: AgentDownloadAsset | str, repo: str = DEFAULT_AGENT_RELEASE_REPO) -> str:
+    def resolve_download_url(
+        self, *, asset: AgentDownloadAsset | str, repo: str = DEFAULT_AGENT_RELEASE_REPO
+    ) -> str:
         try:
-            asset_enum = asset if isinstance(asset, AgentDownloadAsset) else AgentDownloadAsset(str(asset).strip())
+            asset_enum = (
+                asset
+                if isinstance(asset, AgentDownloadAsset)
+                else AgentDownloadAsset(str(asset).strip())
+            )
         except ValueError as exc:
             valid = ", ".join(item.value for item in AgentDownloadAsset)
-            raise AgentDownloadNotFoundError(f"Unknown agent download asset '{asset}'. Valid assets: {valid}.") from exc
+            raise AgentDownloadNotFoundError(
+                f"Unknown agent download asset '{asset}'. Valid assets: {valid}."
+            ) from exc
         release = self.get_latest_release(repo=repo)
         target = release.assets.get(asset_enum.value)
         if not target:
-            raise AgentDownloadNotFoundError(f"Asset '{asset_enum.value}' is not attached to release '{release.tag_name}' in '{release.repo}'.")
+            raise AgentDownloadNotFoundError(
+                f"Asset '{asset_enum.value}' is not attached to release '{release.tag_name}' in '{release.repo}'."
+            )
         return target
 
 

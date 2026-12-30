@@ -201,7 +201,9 @@ def compute_dashboard_metrics(
 
     open_by_sev_response = OpenFindingsBySeverityResponse(
         total_open=len(open_findings),
-        items=[SeverityCountItem(severity=sev, count=severity_counts[sev]) for sev in SEVERITY_ORDER],
+        items=[
+            SeverityCountItem(severity=sev, count=severity_counts[sev]) for sev in SEVERITY_ORDER
+        ],
         cache_hit=cache_hit,
         generated_at=current_time,
     )
@@ -215,7 +217,11 @@ def compute_dashboard_metrics(
         resolved_at = finding.fixed_at or finding.verified_at
         if resolved_at is None:
             continue
-        hours = max(0.0, (_ensure_utc(resolved_at) - _ensure_utc(finding.first_seen_at)).total_seconds() / 3600.0)
+        hours = max(
+            0.0,
+            (_ensure_utc(resolved_at) - _ensure_utc(finding.first_seen_at)).total_seconds()
+            / 3600.0,
+        )
         sev = finding.severity.lower()
         if sev not in mttr_buckets:
             sev = Severity.INFO.value
@@ -251,7 +257,9 @@ def compute_dashboard_metrics(
     mttr_response = MttrBySeverityResponse(
         overall_resolved_count=len(all_mttr_hours),
         overall_avg_mttr_hours=overall_avg_hours,
-        overall_avg_mttr_days=round(overall_avg_hours / 24.0, 2) if overall_avg_hours is not None else None,
+        overall_avg_mttr_days=(
+            round(overall_avg_hours / 24.0, 2) if overall_avg_hours is not None else None
+        ),
         items=mttr_items,
         cache_hit=cache_hit,
         generated_at=current_time,
@@ -281,9 +289,7 @@ def compute_dashboard_metrics(
                 compliant_count += 1
 
     compliance_pct = (
-        round((compliant_count / total_evaluated) * 100.0, 2)
-        if total_evaluated > 0
-        else 100.0
+        round((compliant_count / total_evaluated) * 100.0, 2) if total_evaluated > 0 else 100.0
     )
     sla_response = SlaComplianceResponse(
         total_evaluated=total_evaluated,
@@ -431,7 +437,9 @@ def compute_dashboard_metrics(
         if not finding.is_kev:
             continue
         asset = assets_by_id.get(finding.asset_id)
-        is_overdue = bool(finding.sla_due is not None and _ensure_utc(finding.sla_due) < current_time)
+        is_overdue = bool(
+            finding.sla_due is not None and _ensure_utc(finding.sla_due) < current_time
+        )
         if is_overdue:
             overdue_kev_count += 1
         kev_items.append(
@@ -476,9 +484,7 @@ def compute_dashboard_metrics(
         scores = [float(f.risk_score) for f in g_findings]
         g_crit_high = sum(1 for f in g_findings if f.severity.lower() in ("critical", "high"))
         g_overdue = sum(
-            1
-            for f in g_findings
-            if f.sla_due is not None and _ensure_utc(f.sla_due) < current_time
+            1 for f in g_findings if f.sla_due is not None and _ensure_utc(f.sla_due) < current_time
         )
         g_kev = sum(1 for f in g_findings if f.is_kev)
         g_rating = compute_scope_rating(group_rating_inputs.get(gid, ()), config=active_rating_cfg)
@@ -540,9 +546,7 @@ def compute_dashboard_metrics(
         )
         for src, f_ids in source_findings.items()
     ]
-    coverage_items.sort(
-        key=lambda item: (-item.assets_count, -item.findings_count, item.source)
-    )
+    coverage_items.sort(key=lambda item: (-item.assets_count, -item.findings_count, item.source))
     coverage_response = SourceCoverageResponse(
         total_assets=len(snapshot.assets),
         covered_assets=len(covered_asset_ids),

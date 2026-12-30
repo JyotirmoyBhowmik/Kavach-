@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -194,7 +195,9 @@ def compile_safe_jsonpath(expression: str) -> CompiledJsonPath:
                         pos += 1
                         break
                     if ord(cur) < 32:
-                        raise SafeJsonPathError("Control characters are not allowed in JSONPath keys.")
+                        raise SafeJsonPathError(
+                            "Control characters are not allowed in JSONPath keys."
+                        )
                     buf.append(cur)
                     pos += 1
                 if not closed or pos >= length or expr[pos] != "]":
@@ -202,7 +205,9 @@ def compile_safe_jsonpath(expression: str) -> CompiledJsonPath:
                 pos += 1
                 key_name = "".join(buf)
                 if not key_name or len(key_name) > 128:
-                    raise SafeJsonPathError("JSONPath bracket key must be between 1 and 128 characters.")
+                    raise SafeJsonPathError(
+                        "JSONPath bracket key must be between 1 and 128 characters."
+                    )
                 if key_name.lower() in FORBIDDEN_KEY_NAMES:
                     raise SafeJsonPathError(f"Forbidden key '{key_name}' in JSONPath expression.")
                 segments.append(PathSegment(kind="key", key=key_name))
@@ -254,16 +259,14 @@ def evaluate_compiled_jsonpath(
         elif seg.kind == "index":
             assert seg.index is not None
             for node in current:
-                if isinstance(node, (list, tuple)):
-                    try:
+                if isinstance(node, list | tuple):
+                    with contextlib.suppress(IndexError):
                         next_nodes.append(node[seg.index])
-                    except IndexError:
-                        pass
                     if len(next_nodes) >= max_matches:
                         break
         elif seg.kind == "wildcard":
             for node in current:
-                if isinstance(node, (list, tuple)):
+                if isinstance(node, list | tuple):
                     for item in node:
                         next_nodes.append(item)
                         if len(next_nodes) >= max_matches:
@@ -296,7 +299,7 @@ def extract_first(data: Any, expression: str | None) -> Any:
 
 def extract_scalar_str(data: Any, expression: str | None) -> str | None:
     value = extract_first(data, expression)
-    if value is None or isinstance(value, (dict, list)):
+    if value is None or isinstance(value, dict | list):
         return None
     cleaned = str(value).strip()
     return cleaned if cleaned else None
@@ -308,9 +311,9 @@ def extract_str_list(data: Any, expression: str | None, *, limit: int = 50) -> l
     matches = evaluate_safe_jsonpath(data, expression, max_matches=limit)
     out: list[str] = []
     for item in matches:
-        if isinstance(item, (list, tuple)):
+        if isinstance(item, list | tuple):
             for sub in item:
-                if sub is not None and not isinstance(sub, (dict, list)):
+                if sub is not None and not isinstance(sub, dict | list):
                     s = str(sub).strip()
                     if s and s not in out:
                         out.append(s)

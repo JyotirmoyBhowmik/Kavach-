@@ -55,9 +55,7 @@ async def list_match_candidates(
     response: Response,
     status_filter: AssetMatchCandidateStatus | None = Query(default=None, alias="status"),
     limit: int = Query(default=50, ge=1, le=100),
-    principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
-    ),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)),
     service: IdentityService = Depends(get_identity_service),
 ) -> AssetMatchCandidateListResponse | Response:
     result = await service.list_match_candidates(
@@ -196,9 +194,7 @@ async def split_asset(
 )
 async def list_merge_events(
     limit: int = Query(default=50, ge=1, le=100),
-    principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
-    ),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)),
     service: IdentityService = Depends(get_identity_service),
 ) -> list[AssetMergeEventResponse]:
     return await service.list_merge_events(principal=principal, limit=limit)
@@ -271,9 +267,7 @@ async def get_deduplicated_finding(
     summary="Retrieve the tenant's configured source priority order for finding deduplication",
 )
 async def get_source_priority(
-    principal: Principal = Depends(
-        require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)
-    ),
+    principal: Principal = Depends(require_role(Role.TENANT_ADMIN, Role.AUDITOR, Role.ANALYST)),
     service: IdentityService = Depends(get_identity_service),
 ) -> TenantSourcePriorityResponse:
     return await service.get_source_priority(principal=principal)

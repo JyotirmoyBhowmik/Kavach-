@@ -36,10 +36,10 @@ def _handle_signal(signum: int, _frame: object) -> None:
 def _signed_headers(secret: str, raw_body: bytes) -> dict[str, str]:
     timestamp = str(int(time.time()))
     nonce = secrets.token_urlsafe(24)
-    signed_bytes = f"{timestamp}.{nonce}.".encode("utf-8") + raw_body
-    signature = "sha256=" + hmac.new(
-        secret.encode("utf-8"), signed_bytes, hashlib.sha256
-    ).hexdigest()
+    signed_bytes = f"{timestamp}.{nonce}.".encode() + raw_body
+    signature = (
+        "sha256=" + hmac.new(secret.encode("utf-8"), signed_bytes, hashlib.sha256).hexdigest()
+    )
     return {
         "Content-Type": "application/json",
         "Accept": "application/json",
@@ -70,7 +70,9 @@ def _invoke_tick(base_url: str, secret: str, max_connectors: int, timeout_second
         print(f"[kavach-loop] Tick HTTP {exc.code}: {body}", file=sys.stderr, flush=True)
         return False
     except Exception as exc:
-        print(f"[kavach-loop] Tick failed: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        print(
+            f"[kavach-loop] Tick failed: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True
+        )
         return False
 
 

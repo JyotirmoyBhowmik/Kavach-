@@ -8,7 +8,13 @@ from app.core.encryption import CredentialEncryptionService
 from app.core.errors import AuthorizationError, ErrorCode, KavachError, NotFoundError
 from app.core.logging import request_id_ctx
 from app.core.security import Principal, Role
-from app.models.mobile import DigestFrequency, NotificationPreference, PushPlatform, PushProvider, PushToken
+from app.models.mobile import (
+    DigestFrequency,
+    NotificationPreference,
+    PushPlatform,
+    PushProvider,
+    PushToken,
+)
 from app.models.remediation import NotificationEventType, TenantNotificationChannel
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.finding_repository import FindingRepository
@@ -112,7 +118,9 @@ class NotificationService:
 
     def _require_finding_repo(self) -> FindingRepository:
         if self._finding_repo is None:
-            raise RuntimeError("FindingRepository is required for remediation notification operations.")
+            raise RuntimeError(
+                "FindingRepository is required for remediation notification operations."
+            )
         return self._finding_repo
 
     async def register_push_token(
@@ -154,9 +162,9 @@ class NotificationService:
             details={
                 "platform": record.platform,
                 "provider": record.provider,
-                "device_session_id": str(record.device_session_id)
-                if record.device_session_id
-                else None,
+                "device_session_id": (
+                    str(record.device_session_id) if record.device_session_id else None
+                ),
             },
         )
         return _push_token_to_response(record)
@@ -247,9 +255,7 @@ class NotificationService:
             return _preferences_to_response(record)
 
         if "digest_frequency" in raw_updates and raw_updates["digest_frequency"] is not None:
-            raw_updates["digest_frequency"] = DigestFrequency(
-                raw_updates["digest_frequency"]
-            ).value
+            raw_updates["digest_frequency"] = DigestFrequency(raw_updates["digest_frequency"]).value
 
         next_start = raw_updates.get("quiet_hours_start", record.quiet_hours_start)
         next_end = raw_updates.get("quiet_hours_end", record.quiet_hours_end)

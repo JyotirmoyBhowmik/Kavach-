@@ -117,16 +117,26 @@ class NmapXmlScanParser(ScanParserPlugin):
 
             for port_el in host_el.findall("./ports/port"):
                 state_el = port_el.find("./state")
-                port_state = (state_el.attrib.get("state") or "").lower() if state_el is not None else "open"
+                port_state = (
+                    (state_el.attrib.get("state") or "").lower() if state_el is not None else "open"
+                )
                 if port_state != "open":
                     continue
 
                 port_num = parse_optional_port(port_el.attrib.get("portid"))
                 protocol = (port_el.attrib.get("protocol") or "tcp").strip().lower()[:16]
                 svc_el = port_el.find("./service")
-                svc_name = (svc_el.attrib.get("name") or "unknown").strip() if svc_el is not None else "unknown"
-                svc_product = (svc_el.attrib.get("product") or "").strip() if svc_el is not None else ""
-                svc_version = (svc_el.attrib.get("version") or "").strip() if svc_el is not None else ""
+                svc_name = (
+                    (svc_el.attrib.get("name") or "unknown").strip()
+                    if svc_el is not None
+                    else "unknown"
+                )
+                svc_product = (
+                    (svc_el.attrib.get("product") or "").strip() if svc_el is not None else ""
+                )
+                svc_version = (
+                    (svc_el.attrib.get("version") or "").strip() if svc_el is not None else ""
+                )
                 svc_banner = " ".join(p for p in (svc_product, svc_version) if p).strip()
                 location = f"{svc_name}:{port_num}/{protocol}" if port_num else svc_name
 
@@ -167,7 +177,11 @@ class NmapXmlScanParser(ScanParserPlugin):
                                 port=port_num,
                                 protocol=protocol,
                                 location=location[:512],
-                                evidence=" | ".join(script_outputs)[:1000] if script_outputs else svc_banner or None,
+                                evidence=(
+                                    " | ".join(script_outputs)[:1000]
+                                    if script_outputs
+                                    else svc_banner or None
+                                ),
                             )
                         )
                 else:
@@ -194,7 +208,9 @@ class NmapXmlScanParser(ScanParserPlugin):
                         ParsedFindingRecord(
                             record_index=record_idx,
                             asset=asset_ref,
-                            vulnerability_external_id=f"NMAP-SERVICE-{protocol.upper()}-{port_num or 0}-{svc_name.upper()}"[:160],
+                            vulnerability_external_id=f"NMAP-SERVICE-{protocol.upper()}-{port_num or 0}-{svc_name.upper()}"[
+                                :160
+                            ],
                             title=title[:300],
                             severity=severity,
                             description=f"Nmap discovered open port {port_num}/{protocol} running {svc_banner or svc_name}.",

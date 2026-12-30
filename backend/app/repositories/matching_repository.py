@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, or_, select, text, update
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent import Agent, AgentStatus
@@ -32,7 +32,7 @@ from app.services.identity_engine import DEFAULT_SOURCE_PRIORITY
 
 def matching_lock_key(tenant_id: UUID) -> int:
     """Derive a deterministic signed 64-bit PostgreSQL advisory lock key for one tenant's matching."""
-    digest = hashlib.sha256(f"kavach:vuln-match:{tenant_id}".encode("utf-8")).digest()
+    digest = hashlib.sha256(f"kavach:vuln-match:{tenant_id}".encode()).digest()
     return int.from_bytes(digest[:8], byteorder="big", signed=True)
 
 
@@ -108,16 +108,22 @@ class MatchingRepository(TenantScopedRepository):
     ) -> int:
         """Flag all active tenants having enrolled agent assets for incremental rematch (bypass RLS)."""
         tenant_ids = (
-            await self._session.execute(
-                select(func.distinct(Agent.tenant_id)).where(
-                    Agent.status.in_([AgentStatus.ACTIVE.value, AgentStatus.OFFLINE.value])
+            (
+                await self._session.execute(
+                    select(func.distinct(Agent.tenant_id)).where(
+                        Agent.status.in_([AgentStatus.ACTIVE.value, AgentStatus.OFFLINE.value])
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         if not tenant_ids:
             tenant_ids = (
-                await self._session.execute(select(Tenant.id).where(Tenant.is_active.is_(True)))
-            ).scalars().all()
+                (await self._session.execute(select(Tenant.id).where(Tenant.is_active.is_(True))))
+                .scalars()
+                .all()
+            )
 
         now = datetime.now(UTC)
         count = 0
@@ -215,9 +221,7 @@ class MatchingRepository(TenantScopedRepository):
     ) -> tuple[Asset | None, Agent | None, InventorySnapshot | None, list[AssetPackage]]:
         tid = self._require_tenant_id(tenant_id)
         asset = (
-            await self._session.execute(
-                self._scoped_select(Asset, tid).where(Asset.id == asset_id)
-            )
+            await self._session.execute(self._scoped_select(Asset, tid).where(Asset.id == asset_id))
         ).scalar_one_or_none()
         if asset is None:
             return None, None, None, []
@@ -274,7 +278,7 @@ class MatchingRepository(TenantScopedRepository):
             .where(or_(*clauses))
         )
         rows = (await self._session.execute(stmt)).all()
-        return [(adv, rng) for adv, rng in rows]
+        return list(rows)
 
     async def list_active_vex_suppressions(
         self,
@@ -410,7 +414,9 @@ class MatchingRepository(TenantScopedRepository):
                 cvss_v4_score=cvss_v4_score,
                 cvss_v4_vector=cvss_v4_vector[:128] if cvss_v4_vector else None,
                 distro_severity=distro_severity[:32] if distro_severity else None,
-                distro_severity_source=distro_severity_source[:64] if distro_severity_source else None,
+                distro_severity_source=(
+                    distro_severity_source[:64] if distro_severity_source else None
+                ),
                 cwe=cwe[:64] if cwe else None,
                 cwe_id=cwe[:32] if cwe else None,
                 epss_score=epss_score,
@@ -492,9 +498,7 @@ class MatchingRepository(TenantScopedRepository):
         finding_id: UUID,
     ) -> list[FindingSource]:
         tid = self._require_tenant_id(tenant_id)
-        stmt = self._scoped_select(FindingSource, tid).where(
-            FindingSource.finding_id == finding_id
-        )
+        stmt = self._scoped_select(FindingSource, tid).where(FindingSource.finding_id == finding_id)
         return list((await self._session.execute(stmt)).scalars().all())
 
     async def list_active_matcher_findings_for_asset(
@@ -526,7 +530,7 @@ class MatchingRepository(TenantScopedRepository):
                 ),
             )
         )
-        return [(f, fs) for f, fs in (await self._session.execute(stmt)).all()]
+        return list((await self._session.execute(stmt)).all())
 
     async def list_matcher_reconcile_candidates_for_asset(
         self,
@@ -561,7 +565,7 @@ class MatchingRepository(TenantScopedRepository):
                 ),
             )
         )
-        return [(f, fs) for f, fs in (await self._session.execute(stmt)).all()]
+        return list((await self._session.execute(stmt)).all())
 
     async def get_vulnerability_by_id(
         self,
@@ -588,13 +592,10 @@ class MatchingRepository(TenantScopedRepository):
         now: datetime,
     ) -> int:
         tid = self._require_tenant_id(tenant_id)
-        stmt = (
-            select(FindingVerification)
-            .where(
-                FindingVerification.tenant_id == tid,
-                FindingVerification.finding_id == finding_id,
-                FindingVerification.status.in_(["scheduled", "verifying"]),
-            )
+        stmt = select(FindingVerification).where(
+            FindingVerification.tenant_id == tid,
+            FindingVerification.finding_id == finding_id,
+            FindingVerification.status.in_(["scheduled", "verifying"]),
         )
         rows = list((await self._session.execute(stmt)).scalars().all())
         for row in rows:

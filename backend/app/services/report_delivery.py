@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
-from typing import Any, Literal
+from typing import Literal
 
 TOKEN_DOMAIN = "kavach-report-download-v1"
 MAX_RECIPIENTS_PER_DELIVERY = 25
@@ -232,11 +232,19 @@ def is_schedule_due(schedule: ReportScheduleConfig, *, now: datetime | None = No
         return False
     ref = (now or datetime.now(UTC)).astimezone(UTC)
     if schedule.next_run_at is not None:
-        nxt = schedule.next_run_at.astimezone(UTC) if schedule.next_run_at.tzinfo else schedule.next_run_at.replace(tzinfo=UTC)
+        nxt = (
+            schedule.next_run_at.astimezone(UTC)
+            if schedule.next_run_at.tzinfo
+            else schedule.next_run_at.replace(tzinfo=UTC)
+        )
         return ref >= nxt
     if schedule.last_sent_at is None:
         return True
-    last = schedule.last_sent_at.astimezone(UTC) if schedule.last_sent_at.tzinfo else schedule.last_sent_at.replace(tzinfo=UTC)
+    last = (
+        schedule.last_sent_at.astimezone(UTC)
+        if schedule.last_sent_at.tzinfo
+        else schedule.last_sent_at.replace(tzinfo=UTC)
+    )
     return ref >= next_scheduled_run_at(schedule.cadence, from_time=last)
 
 

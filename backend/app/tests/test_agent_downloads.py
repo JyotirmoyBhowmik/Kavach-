@@ -15,7 +15,9 @@ from app.services.agent_downloads_service import (
 )
 
 
-def _json_resp(payload: object, *, status_code: int = 200, headers: dict[str, str] | None = None) -> GitHubFetchResponse:
+def _json_resp(
+    payload: object, *, status_code: int = 200, headers: dict[str, str] | None = None
+) -> GitHubFetchResponse:
     return GitHubFetchResponse(
         status_code=status_code,
         body=json.dumps(payload).encode("utf-8"),
@@ -61,13 +63,31 @@ async def test_agent_download_redirect_302_and_caches_for_10_minutes(
             "published_at": "2026-12-20T00:00:00Z",
             "html_url": f"https://github.com/JyotirmoyBhowmik/Kavach-/releases/tag/{tag}",
             "assets": [
-                {"name": "kavach-agent-1.0.0-amd64.msi", "browser_download_url": f"{dl_base}/kavach-agent-1.0.0-amd64.msi"},
-                {"name": "kavach-agent_1.0.0_linux_amd64.deb", "browser_download_url": f"{dl_base}/kavach-agent_1.0.0_linux_amd64.deb"},
-                {"name": "kavach-agent_1.0.0_linux_amd64.rpm", "browser_download_url": f"{dl_base}/kavach-agent_1.0.0_linux_amd64.rpm"},
-                {"name": "kavach-agent_1.0.0_linux_amd64.tar.gz", "browser_download_url": f"{dl_base}/kavach-agent_1.0.0_linux_amd64.tar.gz"},
-                {"name": "kavach-agent_1.0.0_linux_arm64.tar.gz", "browser_download_url": f"{dl_base}/kavach-agent_1.0.0_linux_arm64.tar.gz"},
+                {
+                    "name": "kavach-agent-1.0.0-amd64.msi",
+                    "browser_download_url": f"{dl_base}/kavach-agent-1.0.0-amd64.msi",
+                },
+                {
+                    "name": "kavach-agent_1.0.0_linux_amd64.deb",
+                    "browser_download_url": f"{dl_base}/kavach-agent_1.0.0_linux_amd64.deb",
+                },
+                {
+                    "name": "kavach-agent_1.0.0_linux_amd64.rpm",
+                    "browser_download_url": f"{dl_base}/kavach-agent_1.0.0_linux_amd64.rpm",
+                },
+                {
+                    "name": "kavach-agent_1.0.0_linux_amd64.tar.gz",
+                    "browser_download_url": f"{dl_base}/kavach-agent_1.0.0_linux_amd64.tar.gz",
+                },
+                {
+                    "name": "kavach-agent_1.0.0_linux_arm64.tar.gz",
+                    "browser_download_url": f"{dl_base}/kavach-agent_1.0.0_linux_arm64.tar.gz",
+                },
                 {"name": "checksums.txt", "browser_download_url": f"{dl_base}/checksums.txt"},
-                {"name": "checksums.txt.sigstore.json", "browser_download_url": f"{dl_base}/checksums.txt.sigstore.json"},
+                {
+                    "name": "checksums.txt.sigstore.json",
+                    "browser_download_url": f"{dl_base}/checksums.txt.sigstore.json",
+                },
             ],
         }
     ]
@@ -78,7 +98,9 @@ async def test_agent_download_redirect_302_and_caches_for_10_minutes(
         return _json_resp(payload)
 
     clock_val = 500.0
-    service = AgentDownloadsService(fetcher=_fetcher, cache_ttl_seconds=600.0, clock=lambda: clock_val)
+    service = AgentDownloadsService(
+        fetcher=_fetcher, cache_ttl_seconds=600.0, clock=lambda: clock_val
+    )
     app.dependency_overrides[get_agent_downloads_service] = lambda: service
     try:
         for asset in AgentDownloadAsset:

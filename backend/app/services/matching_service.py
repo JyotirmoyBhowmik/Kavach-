@@ -12,7 +12,6 @@ from uuid import UUID
 from app.core.config import Settings
 from app.core.errors import NotFoundError
 from app.core.logging import request_id_ctx
-from app.models.agent_inventory import AssetPackage
 from app.models.connector import FindingSource, FindingSourceState
 from app.models.matching import (
     MatchJobStatus,
@@ -33,8 +32,12 @@ from app.schemas.matching import (
     VexSuppressionListResponse,
     VexSuppressionResponse,
 )
+from app.services.finding_workflow import (
+    DEFAULT_SEVERITY_SLA_POLICY,
+    SeveritySlaPolicy,
+    compute_severity_sla_due,
+)
 from app.services.identity_engine import (
-    DEFAULT_SOURCE_PRIORITY,
     SourceObservation,
     reconcile_finding_sources,
 )
@@ -54,11 +57,6 @@ from app.services.remediation_loop import (
     VerificationMethod,
     VerificationStatus,
     evaluate_verification_outcome,
-)
-from app.services.finding_workflow import (
-    DEFAULT_SEVERITY_SLA_POLICY,
-    SeveritySlaPolicy,
-    compute_severity_sla_due,
 )
 from app.services.risk_scoring import (
     DEFAULT_RISK_WEIGHTS,
@@ -291,7 +289,9 @@ class MatchingService:
 
             has_more = bool(job.pending_asset_ids) or bool(job.pending_rematch)
             elapsed = round(max(0.0, time.monotonic() - started_mono), 4)
-            job.status = MatchJobStatus.PARTIAL.value if has_more else MatchJobStatus.COMPLETED.value
+            job.status = (
+                MatchJobStatus.PARTIAL.value if has_more else MatchJobStatus.COMPLETED.value
+            )
             job.last_duration_seconds = elapsed
             if not has_more:
                 job.last_completed_at = ts
@@ -349,7 +349,9 @@ class MatchingService:
             job.status = MatchJobStatus.FAILED.value
             job.last_error = err
             await self._repo.save_match_job(job)
-            logger.exception("Vulnerability matching pass failed", extra={"tenant_id": str(tenant_id)})
+            logger.exception(
+                "Vulnerability matching pass failed", extra={"tenant_id": str(tenant_id)}
+            )
             raise
 
     async def match_asset_inline(
@@ -394,11 +396,15 @@ class MatchingService:
 
         kernel_info = (snapshot.kernel_info if snapshot else None) or {}
         os_info = (snapshot.os_info if snapshot else None) or {}
-        os_family = (agent.os_family if agent else None) or os_info.get("family") or (
-            "windows" if asset.os and "windows" in asset.os.lower() else None
+        os_family = (
+            (agent.os_family if agent else None)
+            or os_info.get("family")
+            or ("windows" if asset.os and "windows" in asset.os.lower() else None)
         )
         os_name = (agent.os_name if agent else None) or os_info.get("name") or asset.os
-        os_version = (agent.os_version if agent else None) or os_info.get("version") or asset.os_version
+        os_version = (
+            (agent.os_version if agent else None) or os_info.get("version") or asset.os_version
+        )
         os_arch = (agent.os_arch if agent else None) or os_info.get("arch")
         kernel_rel = (agent.kernel_release if agent else None) or kernel_info.get("release")
 
@@ -592,7 +598,8 @@ class MatchingService:
                     source=s.source,
                     source_finding_id=s.source_finding_id,
                     state=s.state,
-                    severity=getattr(s, "source_severity", None) or getattr(s, "severity", finding.severity),
+                    severity=getattr(s, "source_severity", None)
+                    or getattr(s, "severity", finding.severity),
                     first_seen=getattr(s, "first_seen", None) or getattr(s, "first_seen_at", now),
                     last_seen=getattr(s, "last_seen", None) or getattr(s, "last_seen_at", now),
                     verified_fix_at=s.verified_fix_at,
@@ -622,7 +629,9 @@ class MatchingService:
                 reconciled_status = FindingStatus.FIXED.value
 
             pkg_ver_map = {
-                (r.name or "").strip().lower(): compose_package_version(
+                (r.name or "")
+                .strip()
+                .lower(): compose_package_version(
                     r.version,
                     epoch=getattr(r, "epoch", None),
                     release=getattr(r, "release", None),
@@ -639,13 +648,15 @@ class MatchingService:
             ev_range_type = (
                 "DPKG"
                 if ev_eco.startswith("deb")
-                else "RPM"
-                if ev_eco.startswith("rpm")
-                else "APK"
-                if ev_eco.startswith("apk")
-                else "MSRC_KB"
-                if ev_eco.startswith("windows")
-                else "SEMVER"
+                else (
+                    "RPM"
+                    if ev_eco.startswith("rpm")
+                    else (
+                        "APK"
+                        if ev_eco.startswith("apk")
+                        else "MSRC_KB" if ev_eco.startswith("windows") else "SEMVER"
+                    )
+                )
             )
             confirmed_upgrade = bool(
                 observed_after_ver
@@ -678,7 +689,9 @@ class MatchingService:
                     detected_in_observation=False,
                     other_active_sources=other_active,
                     method=finding.verification_method or VerificationMethod.AGENT_INVENTORY.value,
-                    cve_or_id=(vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id),
+                    cve_or_id=(
+                        (vuln.cve_id or vuln.external_id) if vuln else str(finding.vulnerability_id)
+                    ),
                     asset_name=asset.name,
                     before_version=ev_installed_before,
                     after_version=observed_after_ver,
@@ -774,18 +787,22 @@ class MatchingService:
         desired_source_state = (
             FindingSourceState.SUPPRESSED.value
             if decision.suppressed_by_vex and decision.vex_state == VexState.NOT_AFFECTED.value
-            else FindingSourceState.FIXED.value
-            if decision.suppressed_by_vex and decision.vex_state == VexState.FIXED.value
-            else FindingSourceState.OPEN.value
+            else (
+                FindingSourceState.FIXED.value
+                if decision.suppressed_by_vex and decision.vex_state == VexState.FIXED.value
+                else FindingSourceState.OPEN.value
+            )
         )
 
         if existing is None:
             init_status = (
                 FindingStatus.FALSE_POSITIVE.value
                 if decision.suppressed_by_vex and decision.vex_state == VexState.NOT_AFFECTED.value
-                else FindingStatus.FIXED.value
-                if decision.suppressed_by_vex and decision.vex_state == VexState.FIXED.value
-                else FindingStatus.OPEN.value
+                else (
+                    FindingStatus.FIXED.value
+                    if decision.suppressed_by_vex and decision.vex_state == VexState.FIXED.value
+                    else FindingStatus.OPEN.value
+                )
             )
             risk_res = compute_finding_risk_score(
                 RiskScoreInputs(
@@ -828,7 +845,9 @@ class MatchingService:
                 match_confidence=decision.match_confidence,
                 match_explanation=decision.match_explanation,
                 match_evidence=decision.match_evidence,
-                vex_suppression_id=UUID(decision.vex_suppression_id) if decision.vex_suppression_id else None,
+                vex_suppression_id=(
+                    UUID(decision.vex_suppression_id) if decision.vex_suppression_id else None
+                ),
             )
             await self._repo.save_finding(finding)
             src = FindingSource(
@@ -841,11 +860,11 @@ class MatchingService:
                 source_score=decision.cvss_score,
                 first_seen=now,
                 last_seen=now,
-                verified_fix_at=now if desired_source_state == FindingSourceState.FIXED.value else None,
+                verified_fix_at=(
+                    now if desired_source_state == FindingSourceState.FIXED.value else None
+                ),
                 payload_sha256=hashlib.sha256(
-                    f"{decision.advisory_id}:{asset.id}:{decision.location}:{decision.formatted_evidence}".encode(
-                        "utf-8"
-                    )
+                    f"{decision.advisory_id}:{asset.id}:{decision.location}:{decision.formatted_evidence}".encode()
                 ).hexdigest(),
             )
             await self._repo.save_finding_source(src)
@@ -866,14 +885,16 @@ class MatchingService:
                 source_score=decision.cvss_score,
                 first_seen=now,
                 last_seen=now,
-                verified_fix_at=now if desired_source_state == FindingSourceState.FIXED.value else None,
+                verified_fix_at=(
+                    now if desired_source_state == FindingSourceState.FIXED.value else None
+                ),
                 payload_sha256="0" * 64,
             )
             sources.append(matcher_src)
         else:
-            if (
-                not decision.suppressed_by_vex
-                and matcher_src.state in (FindingSourceState.FIXED.value, FindingSourceState.CLOSED.value)
+            if not decision.suppressed_by_vex and matcher_src.state in (
+                FindingSourceState.FIXED.value,
+                FindingSourceState.CLOSED.value,
             ):
                 matcher_src.state = FindingSourceState.REOPENED.value
             else:
@@ -892,7 +913,8 @@ class MatchingService:
                 source=s.source,
                 source_finding_id=s.source_finding_id,
                 state=s.state,
-                severity=getattr(s, "source_severity", None) or getattr(s, "severity", existing.severity),
+                severity=getattr(s, "source_severity", None)
+                or getattr(s, "severity", existing.severity),
                 first_seen=getattr(s, "first_seen", None) or getattr(s, "first_seen_at", now),
                 last_seen=getattr(s, "last_seen", None) or getattr(s, "last_seen_at", now),
                 verified_fix_at=s.verified_fix_at,
@@ -933,7 +955,9 @@ class MatchingService:
                 FindingStatus.ACCEPTED_RISK.value,
             ):
                 if rec.reopened_increment:
-                    existing.reopened_count = int(existing.reopened_count or 0) + rec.reopened_increment
+                    existing.reopened_count = (
+                        int(existing.reopened_count or 0) + rec.reopened_increment
+                    )
                 existing.status = rec.status
                 is_regression = (
                     prev_status in (FindingStatus.FIXED.value, FindingStatus.VERIFIED.value)
@@ -1071,7 +1095,9 @@ class MatchingService:
             justification=request.justification.value if request.justification else None,
             impact_statement=request.impact_statement,
             asset_id=request.asset_id,
-            package_name=request.package_name.strip().lower()[:255] if request.package_name else None,
+            package_name=(
+                request.package_name.strip().lower()[:255] if request.package_name else None
+            ),
             ecosystem=request.ecosystem.strip().lower()[:64] if request.ecosystem else None,
             active=True,
             expires_at=request.expires_at,

@@ -239,7 +239,9 @@ def verify_signed_scan_now_directive(
 
     current = (now if now.tzinfo else now.replace(tzinfo=UTC)).astimezone(UTC)
     issued_utc = (issued_at if issued_at.tzinfo else issued_at.replace(tzinfo=UTC)).astimezone(UTC)
-    expires_utc = (expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=UTC)).astimezone(UTC)
+    expires_utc = (expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=UTC)).astimezone(
+        UTC
+    )
     if issued_utc > current + timedelta(seconds=SCAN_NOW_CLOCK_SKEW_SECONDS):
         return False, "scan_now directive issued_at is in the future"
     if expires_utc <= issued_utc:
@@ -370,7 +372,10 @@ def derive_asset_discovery_source(tags: Mapping[str, Any] | None, has_agent: boo
     t = {str(k).lower(): str(v).lower() for k, v in (tags or {}).items()}
     managed_by = t.get("managed_by", "")
     source = t.get("source", "") or t.get("import_source", "") or managed_by
-    if any(k in source for k in ("connector", "aws", "azure", "gcp", "qualys", "tenable", "crowdstrike")):
+    if any(
+        k in source
+        for k in ("connector", "aws", "azure", "gcp", "qualys", "tenable", "crowdstrike")
+    ):
         return "connector"
     if any(k in source for k in ("csv", "import", "upload", "manual_import")):
         return "import"
@@ -402,7 +407,9 @@ def evaluate_bulk_offline_alerts(
 
     for ag in live_agents:
         by_group.setdefault(ag.owner_group_id, []).append(ag)
-        thresh_s = gt.get(ag.owner_group_id, (default_threshold_seconds, default_min_count, default_pct))[0]
+        thresh_s = gt.get(
+            ag.owner_group_id, (default_threshold_seconds, default_min_count, default_pct)
+        )[0]
         is_off, _ = is_agent_offline_by_threshold(
             status=ag.status,
             last_seen=ag.last_seen,
@@ -472,7 +479,9 @@ def resolve_latest_agent_version(
     """Return configured_latest if present, else highest valid SemVer seen across active/offline agents."""
     if configured_latest and configured_latest.strip():
         return configured_latest.strip().lstrip("v")
-    versions = [a.version.strip().lstrip("v") for a in agents if a.version and _parse_semver(a.version)]
+    versions = [
+        a.version.strip().lstrip("v") for a in agents if a.version and _parse_semver(a.version)
+    ]
     if not versions:
         return None
     best = versions[0]
@@ -509,7 +518,9 @@ def summarize_agent_coverage(
     failed_collectors: list[dict[str, Any]] = []
 
     for ag in live_agents:
-        thresh_s = gt.get(ag.owner_group_id, (default_threshold_seconds, default_min_count, default_pct))[0]
+        thresh_s = gt.get(
+            ag.owner_group_id, (default_threshold_seconds, default_min_count, default_pct)
+        )[0]
         is_off, off_secs = is_agent_offline_by_threshold(
             status=ag.status,
             last_seen=ag.last_seen,

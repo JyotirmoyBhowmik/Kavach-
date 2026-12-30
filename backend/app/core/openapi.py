@@ -17,7 +17,10 @@ from app.core.errors import (
 from app.core.middleware import API_VERSION_HEADER, DEPRECATION_HEADER, SUNSET_HEADER
 
 OPENAPI_TAGS: list[dict[str, str]] = [
-    {"name": "probes", "description": "Unprefixed container liveness, DB health, and readiness probes."},
+    {
+        "name": "probes",
+        "description": "Unprefixed container liveness, DB health, and readiness probes.",
+    },
     {"name": "system", "description": "Tenant-scoped platform status under /api/v1/system."},
     {
         "name": "authentication",
@@ -33,20 +36,50 @@ OPENAPI_TAGS: list[dict[str, str]] = [
     },
     {"name": "tenants", "description": "Multi-tenant onboarding, domains, groups, and settings."},
     {"name": "iam", "description": "Tenant-scoped users, roles, teams, and immutable audit logs."},
-    {"name": "assets", "description": "Technical asset inventory, search, bulk operations, and CSV import."},
-    {"name": "scans", "description": "In-memory vulnerability scan ingestion and finding deduplication."},
+    {
+        "name": "assets",
+        "description": "Technical asset inventory, search, bulk operations, and CSV import.",
+    },
+    {
+        "name": "scans",
+        "description": "In-memory vulnerability scan ingestion and finding deduplication.",
+    },
     {
         "name": "connectors",
         "description": "Tenant-scoped external connectors with encrypted write-only credentials and resumable sync runs.",
     },
-    {"name": "collectors", "description": "Endpoint collector enrollment, heartbeats, and batch ingestion."},
-    {"name": "agentless", "description": "Authorized agentless network/container scan scopes, signed jobs, and kill switches."},
-    {"name": "agents", "description": "Read-only Kavach endpoint agents (/agent/v1/*) and enrollment/policy admin APIs."},
-    {"name": "identity", "description": "Cross-source asset identity resolution, matches, and merges."},
-    {"name": "findings", "description": "Finding triage, remediation SLA workflow, comments, and exceptions."},
-    {"name": "vulnerabilities", "description": "Enriched CVE catalog and tenant risk-scoring policies."},
-    {"name": "integrations", "description": "Jira/ServiceNow ticketing, API keys, and outbound webhooks."},
-    {"name": "reporting", "description": "Executive/analyst dashboards and compliance report exports."},
+    {
+        "name": "collectors",
+        "description": "Endpoint collector enrollment, heartbeats, and batch ingestion.",
+    },
+    {
+        "name": "agentless",
+        "description": "Authorized agentless network/container scan scopes, signed jobs, and kill switches.",
+    },
+    {
+        "name": "agents",
+        "description": "Read-only Kavach endpoint agents (/agent/v1/*) and enrollment/policy admin APIs.",
+    },
+    {
+        "name": "identity",
+        "description": "Cross-source asset identity resolution, matches, and merges.",
+    },
+    {
+        "name": "findings",
+        "description": "Finding triage, remediation SLA workflow, comments, and exceptions.",
+    },
+    {
+        "name": "vulnerabilities",
+        "description": "Enriched CVE catalog and tenant risk-scoring policies.",
+    },
+    {
+        "name": "integrations",
+        "description": "Jira/ServiceNow ticketing, API keys, and outbound webhooks.",
+    },
+    {
+        "name": "reporting",
+        "description": "Executive/analyst dashboards and compliance report exports.",
+    },
     {"name": "webhooks", "description": "Inbound signed vendor and ticketing webhooks."},
     {"name": "internal", "description": "HMAC-authenticated internal cron scheduler triggers."},
 ]
@@ -79,9 +112,7 @@ def _rewrite_problem_responses(schema: dict[str, Any]) -> None:
                 continue
             if "422" in responses and isinstance(responses["422"], dict):
                 responses["422"]["description"] = "Validation Error (RFC 9457 Problem Details)"
-                responses["422"]["content"] = {
-                    PROBLEM_JSON_MEDIA_TYPE: {"schema": problem_ref}
-                }
+                responses["422"]["content"] = {PROBLEM_JSON_MEDIA_TYPE: {"schema": problem_ref}}
             for status_key, response_obj in responses.items():
                 if not isinstance(response_obj, dict):
                     continue

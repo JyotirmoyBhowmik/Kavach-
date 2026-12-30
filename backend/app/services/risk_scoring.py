@@ -253,9 +253,7 @@ def extract_vendor_scores(
             if key not in seen_keys:
                 seen_keys.add(key)
                 extracted.append(
-                    VendorScoreInput(
-                        source="aws_inspector", label="AWS Inspector", raw_value=val
-                    )
+                    VendorScoreInput(source="aws_inspector", label="AWS Inspector", raw_value=val)
                 )
 
     source_labels = {
@@ -274,9 +272,7 @@ def extract_vendor_scores(
         key = (src, f"{float(score_val):.1f}")
         if key not in seen_keys and not any(k[0] == src for k in seen_keys):
             seen_keys.add(key)
-            extracted.append(
-                VendorScoreInput(source=src, label=label, raw_value=float(score_val))
-            )
+            extracted.append(VendorScoreInput(source=src, label=label, raw_value=float(score_val)))
 
     return tuple(extracted)
 
@@ -309,7 +305,9 @@ def compute_finding_risk_score(
         cvss_raw = f"{clamped_cvss:.1f} / 10.0"
         cvss_avail = True
         cvss_excluded = False
-        cvss_expl = f"CVSS base score {clamped_cvss:.1f} scales to {cvss_norm:.0f}/100 technical severity."
+        cvss_expl = (
+            f"CVSS base score {clamped_cvss:.1f} scales to {cvss_norm:.0f}/100 technical severity."
+        )
     elif cvss_status_l == "rejected":
         cvss_norm = 0.0
         cvss_raw = "Rejected"
@@ -334,9 +332,7 @@ def compute_finding_risk_score(
         )
         epss_raw = f"{clamped_epss * 100.0:.1f}%{pct_text}"
         epss_avail = True
-        epss_expl = (
-            f"EPSS estimates a {clamped_epss * 100.0:.1f}% probability of exploitation in the next 30 days{pct_text}."
-        )
+        epss_expl = f"EPSS estimates a {clamped_epss * 100.0:.1f}% probability of exploitation in the next 30 days{pct_text}."
     else:
         epss_norm = 0.0
         epss_raw = "Not available"
@@ -392,29 +388,95 @@ def compute_finding_risk_score(
     clamped_crit = max(1, min(5, int(inputs.asset_criticality)))
     crit_norm = float(clamped_crit * 20)
     crit_raw = f"Tier {clamped_crit} / 5"
-    crit_expl = f"Asset business criticality tier {clamped_crit}/5 maps to {crit_norm:.0f}/100 impact."
+    crit_expl = (
+        f"Asset business criticality tier {clamped_crit}/5 maps to {crit_norm:.0f}/100 impact."
+    )
 
     # 6. Internet Exposure (True -> 100, False -> 0)
     if inputs.internet_exposed:
         exp_norm = 100.0
         exp_raw = "Internet-exposed"
-        exp_expl = "Asset is directly reachable from the public internet; full exposure weight applied."
+        exp_expl = (
+            "Asset is directly reachable from the public internet; full exposure weight applied."
+        )
     else:
         exp_norm = 0.0
         exp_raw = "Internal only"
         exp_expl = "Asset is internal-only with no direct internet exposure."
 
     raw_specs = [
-        ("cvss", "CVSS Base Score", cvss_raw, cvss_norm, active_weights.cvss, ratios["cvss"], cvss_avail, cvss_excluded, cvss_expl),
-        ("epss", "EPSS Exploit Probability", epss_raw, epss_norm, active_weights.epss, ratios["epss"], epss_avail, False, epss_expl),
-        ("kev", "CISA KEV Exploitation", kev_raw, kev_norm, active_weights.kev, ratios["kev"], kev_avail, False, kev_expl),
-        ("vendor_score", "Vendor Threat Score", vendor_raw, vendor_norm, active_weights.vendor_score, ratios["vendor_score"], vendor_avail, False, vendor_expl),
-        ("asset_criticality", "Asset Criticality", crit_raw, crit_norm, active_weights.asset_criticality, ratios["asset_criticality"], True, False, crit_expl),
-        ("internet_exposure", "Internet Exposure", exp_raw, exp_norm, active_weights.internet_exposure, ratios["internet_exposure"], True, False, exp_expl),
+        (
+            "cvss",
+            "CVSS Base Score",
+            cvss_raw,
+            cvss_norm,
+            active_weights.cvss,
+            ratios["cvss"],
+            cvss_avail,
+            cvss_excluded,
+            cvss_expl,
+        ),
+        (
+            "epss",
+            "EPSS Exploit Probability",
+            epss_raw,
+            epss_norm,
+            active_weights.epss,
+            ratios["epss"],
+            epss_avail,
+            False,
+            epss_expl,
+        ),
+        (
+            "kev",
+            "CISA KEV Exploitation",
+            kev_raw,
+            kev_norm,
+            active_weights.kev,
+            ratios["kev"],
+            kev_avail,
+            False,
+            kev_expl,
+        ),
+        (
+            "vendor_score",
+            "Vendor Threat Score",
+            vendor_raw,
+            vendor_norm,
+            active_weights.vendor_score,
+            ratios["vendor_score"],
+            vendor_avail,
+            False,
+            vendor_expl,
+        ),
+        (
+            "asset_criticality",
+            "Asset Criticality",
+            crit_raw,
+            crit_norm,
+            active_weights.asset_criticality,
+            ratios["asset_criticality"],
+            True,
+            False,
+            crit_expl,
+        ),
+        (
+            "internet_exposure",
+            "Internet Exposure",
+            exp_raw,
+            exp_norm,
+            active_weights.internet_exposure,
+            ratios["internet_exposure"],
+            True,
+            False,
+            exp_expl,
+        ),
     ]
 
     # Re-normalize remaining active weights whenever CVSS is explicitly excluded.
-    active_weight_sum = sum(raw_w for _k, _l, _rv, _nv, raw_w, _r, _a, excl, _e in raw_specs if not excl)
+    active_weight_sum = sum(
+        raw_w for _k, _l, _rv, _nv, raw_w, _r, _a, excl, _e in raw_specs if not excl
+    )
     if active_weight_sum <= 0.0:
         active_weight_sum = 1.0
 
@@ -475,7 +537,9 @@ def compute_sla_due(
         "medium": policy.medium_days,
         "low": policy.low_days,
     }
-    anchor = first_seen_at if first_seen_at.tzinfo is not None else first_seen_at.replace(tzinfo=UTC)
+    anchor = (
+        first_seen_at if first_seen_at.tzinfo is not None else first_seen_at.replace(tzinfo=UTC)
+    )
     computed_due = anchor + timedelta(days=days_by_tier[tier])
 
     if is_kev and kev_due_date is not None and policy.kev_sla_override:

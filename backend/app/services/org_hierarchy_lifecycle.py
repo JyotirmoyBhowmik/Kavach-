@@ -114,10 +114,13 @@ async def execute_update_domain_member_role(
         user_id=user_id,
         role=payload.role.value,
     )
-    refreshed = await tenant_repo.get_domain_by_id(
-        tenant_id=principal.tenant_id,
-        domain_id=domain.id,
-    ) or domain
+    refreshed = (
+        await tenant_repo.get_domain_by_id(
+            tenant_id=principal.tenant_id,
+            domain_id=domain.id,
+        )
+        or domain
+    )
     await audit_repo.create_event(
         tenant_id=principal.tenant_id,
         actor_user_id=principal.audit_actor_user_id,
@@ -156,10 +159,13 @@ async def execute_remove_domain_member(
     )
     if not removed:
         raise NotFoundError("User is not a member of this domain.")
-    refreshed = await tenant_repo.get_domain_by_id(
-        tenant_id=principal.tenant_id,
-        domain_id=domain.id,
-    ) or domain
+    refreshed = (
+        await tenant_repo.get_domain_by_id(
+            tenant_id=principal.tenant_id,
+            domain_id=domain.id,
+        )
+        or domain
+    )
     await audit_repo.create_event(
         tenant_id=principal.tenant_id,
         actor_user_id=principal.audit_actor_user_id,
@@ -231,7 +237,9 @@ async def execute_soft_delete_domain(
         outcome="success",
         details={
             "slug": domain.slug,
-            "reassigned_to_domain_id": str(reassign_to_domain_id) if reassign_to_domain_id else None,
+            "reassigned_to_domain_id": (
+                str(reassign_to_domain_id) if reassign_to_domain_id else None
+            ),
             "blockers_moved": blockers,
         },
     )

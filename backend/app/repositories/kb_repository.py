@@ -36,7 +36,7 @@ from app.services.kb.types import (
 
 def kb_advisory_lock_key(feed_key: str) -> int:
     """Derive a deterministic signed 64-bit PostgreSQL advisory lock key for a KB feed."""
-    digest = hashlib.sha256(f"kavach:kb-sync:{feed_key}".encode("utf-8")).digest()
+    digest = hashlib.sha256(f"kavach:kb-sync:{feed_key}".encode()).digest()
     return int.from_bytes(digest[:8], byteorder="big", signed=True)
 
 
@@ -60,8 +60,10 @@ class KbRepository:
     ) -> tuple[list[str], list[tuple[str, str, str]], list[str], list[str]]:
         """Inspect distinct ecosystems & agent OS distributions used across active tenants."""
         eco_rows = (
-            await self._session.execute(select(func.distinct(AssetPackage.ecosystem)))
-        ).scalars().all()
+            (await self._session.execute(select(func.distinct(AssetPackage.ecosystem))))
+            .scalars()
+            .all()
+        )
         ecosystems = sorted({str(e).strip().lower() for e in eco_rows if e and str(e).strip()})
 
         agent_rows = (
@@ -76,8 +78,7 @@ class KbRepository:
             )
         ).all()
         os_tuples = [
-            (str(fam or ""), str(name or ""), str(ver or ""))
-            for fam, name, ver in agent_rows
+            (str(fam or ""), str(name or ""), str(ver or "")) for fam, name, ver in agent_rows
         ]
 
         pinned_ecos: set[str] = set()
@@ -115,8 +116,12 @@ class KbRepository:
                 config_key="default",
                 auto_discover_from_inventory=auto_discover_from_inventory,
                 enabled_sources=list(dict.fromkeys(enabled_sources)),
-                configured_ecosystems=list(dict.fromkeys(e.strip() for e in configured_ecosystems if e.strip())),
-                configured_distros=list(dict.fromkeys(d.strip() for d in configured_distros if d.strip())),
+                configured_ecosystems=list(
+                    dict.fromkeys(e.strip() for e in configured_ecosystems if e.strip())
+                ),
+                configured_distros=list(
+                    dict.fromkeys(d.strip() for d in configured_distros if d.strip())
+                ),
                 prune_unused_ranges=prune_unused_ranges,
                 epss_store_all=epss_store_all,
                 source_intervals_hours=dict(source_intervals_hours),
@@ -159,7 +164,9 @@ class KbRepository:
         if row is None:
             row = TenantKbConfig(
                 tenant_id=tenant_id,
-                pinned_ecosystems=list(dict.fromkeys(e.strip() for e in pinned_ecosystems if e.strip())),
+                pinned_ecosystems=list(
+                    dict.fromkeys(e.strip() for e in pinned_ecosystems if e.strip())
+                ),
                 pinned_distros=list(dict.fromkeys(d.strip() for d in pinned_distros if d.strip())),
                 disabled_sources=list(dict.fromkeys(disabled_sources)),
                 updated_by_user_id=updated_by_user_id,
@@ -169,9 +176,7 @@ class KbRepository:
             row.pinned_ecosystems = list(
                 dict.fromkeys(e.strip() for e in pinned_ecosystems if e.strip())
             )
-            row.pinned_distros = list(
-                dict.fromkeys(d.strip() for d in pinned_distros if d.strip())
-            )
+            row.pinned_distros = list(dict.fromkeys(d.strip() for d in pinned_distros if d.strip()))
             row.disabled_sources = list(dict.fromkeys(disabled_sources))
             row.updated_by_user_id = updated_by_user_id
             row.updated_at = now
@@ -230,9 +235,11 @@ class KbRepository:
         ts = now or datetime.now(UTC)
         sev_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
         compacted = [
-            compact_advisory_for_storage(raw_item, drop_raw_events=True, drop_raw_metadata=True)
-            if drop_raw_payloads
-            else raw_item
+            (
+                compact_advisory_for_storage(raw_item, drop_raw_events=True, drop_raw_metadata=True)
+                if drop_raw_payloads
+                else raw_item
+            )
             for raw_item in advisories
         ]
 
@@ -243,10 +250,14 @@ class KbRepository:
         for i in range(0, len(adv_ids), chunk_size):
             chunk = adv_ids[i : i + chunk_size]
             found = (
-                await self._session.execute(
-                    select(KbAdvisory).where(KbAdvisory.advisory_id.in_(chunk))
+                (
+                    await self._session.execute(
+                        select(KbAdvisory).where(KbAdvisory.advisory_id.in_(chunk))
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             for existing_row in found:
                 existing_by_adv_id[existing_row.advisory_id] = existing_row
 
@@ -333,7 +344,9 @@ class KbRepository:
                     row.kev_date_added = item.kev_date_added or row.kev_date_added
                     row.kev_due_date = item.kev_due_date or row.kev_due_date
                     row.kev_ransomware_use = item.kev_ransomware_use or row.kev_ransomware_use
-                if item.published_at and (not row.published_at or item.published_at < row.published_at):
+                if item.published_at and (
+                    not row.published_at or item.published_at < row.published_at
+                ):
                     row.published_at = item.published_at
                 if item.modified_at and (not row.modified_at or item.modified_at > row.modified_at):
                     row.modified_at = item.modified_at
@@ -368,14 +381,20 @@ class KbRepository:
         for i in range(0, len(prov_row_ids), chunk_size):
             chunk_ids = prov_row_ids[i : i + chunk_size]
             found_prov = (
-                await self._session.execute(
-                    select(KbAdvisoryProvenance).where(
-                        KbAdvisoryProvenance.advisory_row_id.in_(chunk_ids)
+                (
+                    await self._session.execute(
+                        select(KbAdvisoryProvenance).where(
+                            KbAdvisoryProvenance.advisory_row_id.in_(chunk_ids)
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             for ep in found_prov:
-                existing_prov[(ep.advisory_row_id, ep.source, ep.source_record_id, ep.feed_key)] = ep
+                existing_prov[(ep.advisory_row_id, ep.source, ep.source_record_id, ep.feed_key)] = (
+                    ep
+                )
 
         for row, item in rows_for_items:
             for rng in item.affected_ranges:
@@ -429,8 +448,12 @@ class KbRepository:
                     existing.source_url = prov.source_url
                     existing.source_license = prov.source_license or existing.source_license
                     existing.payload_sha256 = prov.payload_sha256
-                    existing.source_published_at = prov.source_published_at or existing.source_published_at
-                    existing.source_modified_at = prov.source_modified_at or existing.source_modified_at
+                    existing.source_published_at = (
+                        prov.source_published_at or existing.source_published_at
+                    )
+                    existing.source_modified_at = (
+                        prov.source_modified_at or existing.source_modified_at
+                    )
                     existing.fetched_at = prov.fetched_at
                     existing.raw_metadata = dict(prov.raw_metadata)
                     existing.updated_at = ts
@@ -557,10 +580,14 @@ class KbRepository:
             for i in range(0, len(cve_keys), chunk_size):
                 chunk = cve_keys[i : i + chunk_size]
                 chunk_rows = (
-                    await self._session.execute(
-                        select(KbAdvisory).where(KbAdvisory.advisory_id.in_(chunk))
+                    (
+                        await self._session.execute(
+                            select(KbAdvisory).where(KbAdvisory.advisory_id.in_(chunk))
+                        )
                     )
-                ).scalars().all()
+                    .scalars()
+                    .all()
+                )
                 rows.extend(chunk_rows)
         updated = 0
         seen: set[str] = set()
@@ -601,7 +628,9 @@ class KbRepository:
                         feed_key=feed_key,
                         source_url=source_url,
                         source_license="FIRST-EPSS-Attribution",
-                        payload_sha256=hashlib.sha256(f"{cve_id}:{score}:{pct}".encode()).hexdigest(),
+                        payload_sha256=hashlib.sha256(
+                            f"{cve_id}:{score}:{pct}".encode()
+                        ).hexdigest(),
                         fetched_at=ts,
                     )
                 )
@@ -637,7 +666,9 @@ class KbRepository:
         """Return total PostgreSQL database size in bytes (safe fallback to 0 on restricted roles)."""
         try:
             async with self._session.begin_nested():
-                res = await self._session.execute(text("SELECT pg_database_size(current_database())"))
+                res = await self._session.execute(
+                    text("SELECT pg_database_size(current_database())")
+                )
                 val = res.scalar()
                 return max(0, int(val or 0))
         except Exception:
@@ -645,8 +676,12 @@ class KbRepository:
 
     async def get_kb_storage_metrics(self) -> tuple[int, int, int, dict[str, tuple[int, int]]]:
         """Measure advisory count, package range count, total KB bytes, and (count, bytes) per feed_key."""
-        adv_count = int((await self._session.execute(select(func.count(KbAdvisory.id)))).scalar() or 0)
-        rng_count = int((await self._session.execute(select(func.count(KbAffectedPackage.id)))).scalar() or 0)
+        adv_count = int(
+            (await self._session.execute(select(func.count(KbAdvisory.id)))).scalar() or 0
+        )
+        rng_count = int(
+            (await self._session.execute(select(func.count(KbAffectedPackage.id)))).scalar() or 0
+        )
         per_feed: dict[str, tuple[int, int]] = {}
         total_bytes = 0
         try:
@@ -689,7 +724,9 @@ class KbRepository:
         try:
             async with self._session.begin_nested():
                 cve_res = await self._session.execute(
-                    select(func.upper(Vulnerability.cve_id)).where(Vulnerability.cve_id.is_not(None)).distinct()
+                    select(func.upper(Vulnerability.cve_id))
+                    .where(Vulnerability.cve_id.is_not(None))
+                    .distinct()
                 )
                 referenced_cves = {str(r[0]).upper() for r in cve_res.all() if r[0]}
         except Exception:
@@ -738,9 +775,7 @@ class KbRepository:
             )
         if plan.prune_advisory_ids:
             adv_uuids = [UUID(aid) for aid in plan.prune_advisory_ids]
-            await self._session.execute(
-                delete(KbAdvisory).where(KbAdvisory.id.in_(adv_uuids))
-            )
+            await self._session.execute(delete(KbAdvisory).where(KbAdvisory.id.in_(adv_uuids)))
         if plan.prune_range_ids or plan.prune_advisory_ids:
             await self._session.flush()
 
@@ -765,7 +800,9 @@ class KbRepository:
             select(KbSyncAlert)
             .where(
                 KbSyncAlert.feed_key == feed_key,
-                KbSyncAlert.status.in_([KbAlertStatus.OPEN.value, KbAlertStatus.ACKNOWLEDGED.value]),
+                KbSyncAlert.status.in_(
+                    [KbAlertStatus.OPEN.value, KbAlertStatus.ACKNOWLEDGED.value]
+                ),
             )
             .limit(1)
         )
@@ -882,12 +919,16 @@ class KbRepository:
 
         ids = [r.id for r in page]
         ranges_rows = (
-            await self._session.execute(
-                select(KbAffectedPackage.advisory_row_id).where(
-                    KbAffectedPackage.advisory_row_id.in_(ids)
+            (
+                await self._session.execute(
+                    select(KbAffectedPackage.advisory_row_id).where(
+                        KbAffectedPackage.advisory_row_id.in_(ids)
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         range_counts: dict[UUID, int] = {}
         for aid in ranges_rows:
             range_counts[aid] = range_counts.get(aid, 0) + 1

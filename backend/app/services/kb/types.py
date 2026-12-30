@@ -17,7 +17,9 @@ from urllib.parse import urlsplit
 
 try:
     from defusedxml import ElementTree as _DefusedET  # type: ignore[import-untyped]
-except ModuleNotFoundError:  # pragma: no cover - fallback when defusedxml isn't installed in offline test env
+except (
+    ModuleNotFoundError
+):  # pragma: no cover - fallback when defusedxml isn't installed in offline test env
     import xml.etree.ElementTree as _StdET
 
     _DefusedET = None
@@ -188,7 +190,9 @@ def safe_decompress_bz2(raw_bytes: bytes, *, max_output_bytes: int = 64 * 1024 *
         piece = decomp.decompress(mv[offset : offset + chunk_size], max_length=remaining + 1)
         out.extend(piece)
         if len(out) > max_output_bytes:
-            raise KbFeedSecurityError(f"Decompressed bzip2 stream exceeded {max_output_bytes} bytes.")
+            raise KbFeedSecurityError(
+                f"Decompressed bzip2 stream exceeded {max_output_bytes} bytes."
+            )
         while not decomp.needs_input and not decomp.eof:
             remaining = max_output_bytes - len(out)
             extra = decomp.decompress(b"", max_length=remaining + 1)
@@ -333,7 +337,9 @@ class ParseBatchResult:
     feed_metadata: dict[str, Any] = field(default_factory=dict)
 
 
-def deduplicate_ranges(ranges: Iterable[NormalizedAffectedRange]) -> tuple[tuple[NormalizedAffectedRange, ...], int]:
+def deduplicate_ranges(
+    ranges: Iterable[NormalizedAffectedRange],
+) -> tuple[tuple[NormalizedAffectedRange, ...], int]:
     """Deduplicate affected ranges by deterministic ``dedup_hash`` while counting duplicates."""
     seen: set[str] = set()
     unique: list[NormalizedAffectedRange] = []
@@ -448,7 +454,9 @@ def resolve_effective_kb_scope(
 
         if "debian" in name:
             major = ver.split(".", 1)[0]
-            codename = ver if ver in DEBIAN_VERSION_BY_CODENAME else DEBIAN_CODENAME_BY_VERSION.get(major)
+            codename = (
+                ver if ver in DEBIAN_VERSION_BY_CODENAME else DEBIAN_CODENAME_BY_VERSION.get(major)
+            )
             if codename:
                 debian_codenames.add(codename)
                 norm_ver = DEBIAN_VERSION_BY_CODENAME.get(codename, major or codename)
@@ -460,7 +468,9 @@ def resolve_effective_kb_scope(
         if "ubuntu" in name:
             parts = ver.split(".")
             mm = ".".join(parts[:2]) if len(parts) >= 2 else ver
-            codename = ver if ver in UBUNTU_VERSION_BY_CODENAME else UBUNTU_CODENAME_BY_VERSION.get(mm)
+            codename = (
+                ver if ver in UBUNTU_VERSION_BY_CODENAME else UBUNTU_CODENAME_BY_VERSION.get(mm)
+            )
             if codename:
                 ubuntu_codenames.add(codename)
                 norm_ver = UBUNTU_VERSION_BY_CODENAME.get(codename, mm or codename)

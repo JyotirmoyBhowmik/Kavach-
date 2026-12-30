@@ -30,7 +30,9 @@ _IGNORED_HTTP_STATUS_CODES: frozenset[int] = frozenset({400, 401, 403, 404, 405,
 _sentry_initialized = False
 
 
-def sanitize_sentry_event(event: dict[str, Any], hint: dict[str, Any] | None = None) -> dict[str, Any] | None:
+def sanitize_sentry_event(
+    event: dict[str, Any], hint: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
     """Scrub headers, secrets, and user emails from Sentry events; drop noisy 4xx client errors."""
     # Drop expected client/auth errors to preserve Sentry free-tier monthly quota (5,000 events/mo)
     if hint and "exc_info" in hint and hint["exc_info"]:
@@ -44,7 +46,11 @@ def sanitize_sentry_event(event: dict[str, Any], hint: dict[str, Any] | None = N
         headers = request_data.get("headers")
         if isinstance(headers, dict):
             request_data["headers"] = {
-                k: "[REDACTED]" if str(k).lower() in _SENSITIVE_HEADERS else scrub_sensitive_value(v, key_hint=str(k))
+                k: (
+                    "[REDACTED]"
+                    if str(k).lower() in _SENSITIVE_HEADERS
+                    else scrub_sensitive_value(v, key_hint=str(k))
+                )
                 for k, v in headers.items()
             }
         if "cookies" in request_data:
@@ -71,7 +77,9 @@ def resolve_release_version(settings: Settings) -> str:
     """Resolve deployment release tag from SENTRY_RELEASE, VERCEL_GIT_COMMIT_SHA, or APP_VERSION."""
     if settings.sentry_release:
         return settings.sentry_release
-    git_sha = (os.environ.get("VERCEL_GIT_COMMIT_SHA") or os.environ.get("GITHUB_SHA") or "").strip()
+    git_sha = (
+        os.environ.get("VERCEL_GIT_COMMIT_SHA") or os.environ.get("GITHUB_SHA") or ""
+    ).strip()
     if git_sha:
         return f"{settings.app_name.lower()}@{settings.app_version}+{git_sha[:12]}"
     return f"{settings.app_name.lower()}@{settings.app_version}"
@@ -89,11 +97,19 @@ def init_sentry(settings: Settings) -> bool:
 
     try:
         import sentry_sdk  # type: ignore[import-not-found]
-        from sentry_sdk.integrations.fastapi import FastApiIntegration  # type: ignore[import-not-found]
-        from sentry_sdk.integrations.logging import LoggingIntegration  # type: ignore[import-not-found]
-        from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration  # type: ignore[import-not-found]
+        from sentry_sdk.integrations.fastapi import (
+            FastApiIntegration,  # type: ignore[import-not-found]
+        )
+        from sentry_sdk.integrations.logging import (
+            LoggingIntegration,  # type: ignore[import-not-found]
+        )
+        from sentry_sdk.integrations.sqlalchemy import (
+            SqlalchemyIntegration,  # type: ignore[import-not-found]
+        )
     except ImportError:
-        logger.warning("SENTRY_DSN configured but sentry-sdk is not installed; skipping Sentry init.")
+        logger.warning(
+            "SENTRY_DSN configured but sentry-sdk is not installed; skipping Sentry init."
+        )
         return False
 
     sentry_sdk.init(

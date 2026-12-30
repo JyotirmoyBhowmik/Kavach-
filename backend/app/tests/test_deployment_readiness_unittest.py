@@ -72,14 +72,10 @@ class ColdStartRetryTests(unittest.TestCase):
         self.assertTrue(is_transient_db_connect_error(OSError(errno.ECONNRESET, "reset")))
         self.assertTrue(is_transient_db_connect_error(CannotConnectNowError("waking")))
         self.assertTrue(
-            is_transient_db_connect_error(
-                OperationalError("the database system is starting up")
-            )
+            is_transient_db_connect_error(OperationalError("the database system is starting up"))
         )
         self.assertTrue(
-            is_transient_db_connect_error(
-                DBAPIError("dropped", connection_invalidated=True)
-            )
+            is_transient_db_connect_error(DBAPIError("dropped", connection_invalidated=True))
         )
         self.assertTrue(
             is_transient_db_connect_error(
@@ -188,7 +184,9 @@ class ColdStartRetryTests(unittest.TestCase):
 class InlineJobBudgetTests(unittest.TestCase):
     def test_budget_clamps_and_slices_cleanly(self) -> None:
         clock = _FakeClock()
-        high_budget = InlineJobBudget(total_budget_seconds=120.0, reserve_seconds=0.5, clock_fn=clock)
+        high_budget = InlineJobBudget(
+            total_budget_seconds=120.0, reserve_seconds=0.5, clock_fn=clock
+        )
         self.assertEqual(high_budget.clamped_total_seconds, 55.0)
         self.assertTrue(high_budget.can_start_step(1.0))
         self.assertAlmostEqual(
@@ -230,11 +228,7 @@ class DeploymentContractTests(unittest.TestCase):
             for node in ast.walk(main_tree)
             if isinstance(node, ast.Import)
             for alias in node.names
-        ] + [
-            node.module or ""
-            for node in ast.walk(main_tree)
-            if isinstance(node, ast.ImportFrom)
-        ]
+        ] + [node.module or "" for node in ast.walk(main_tree) if isinstance(node, ast.ImportFrom)]
         self.assertFalse(any("alembic" in name for name in imported_modules))
 
     def test_vercel_migrate_guards_and_single_head(self) -> None:
@@ -245,7 +239,9 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertFalse(should_run_unset)
         self.assertTrue(should_run_prod)
 
-        target, ignored = resolve_target_revision({}, versions_dir=BACKEND_DIR / "alembic" / "versions")
+        target, ignored = resolve_target_revision(
+            {}, versions_dir=BACKEND_DIR / "alembic" / "versions"
+        )
         self.assertEqual(target, "head")
         self.assertEqual(ignored, [])
 
@@ -283,9 +279,9 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertIn("--exit-on-error", sh_text)
 
     def test_observability_alerts_and_sentry_scrubbing(self) -> None:
-        alerts_text = (
-            REPO_ROOT / "infra" / "monitoring" / "prometheus" / "alerts.yml"
-        ).read_text(encoding="utf-8")
+        alerts_text = (REPO_ROOT / "infra" / "monitoring" / "prometheus" / "alerts.yml").read_text(
+            encoding="utf-8"
+        )
         metrics_text = (BACKEND_DIR / "app" / "core" / "metrics.py").read_text(encoding="utf-8")
 
         # Extract all kavach_* metric names (strip _bucket/_sum/_count histogram suffixes)

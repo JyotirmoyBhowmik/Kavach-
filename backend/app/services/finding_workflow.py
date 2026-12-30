@@ -195,9 +195,15 @@ def can_role_perform_transition(
         if dst == FindingStatus.VERIFIED.value:
             return False, "Only an analyst or tenant_admin can verify a remediated finding."
         if dst in EXCEPTION_STATUSES:
-            return False, "Remediators must request an exception rather than marking risk accepted or false positive directly."
+            return (
+                False,
+                "Remediators must request an exception rather than marking risk accepted or false positive directly.",
+            )
         if src in EXCEPTION_STATUSES:
-            return False, "Only an analyst or tenant_admin can reopen a risk-accepted or false-positive finding."
+            return (
+                False,
+                "Only an analyst or tenant_admin can reopen a risk-accepted or false-positive finding.",
+            )
         if src == FindingStatus.VERIFIED.value:
             return False, "Only an analyst or tenant_admin can reopen a verified finding."
         allowed = REMEDIATOR_ALLOWED_TRANSITIONS.get(src, frozenset())
@@ -264,7 +270,10 @@ def validate_assignment_permission(principal: Principal) -> tuple[bool, str | No
 
 def validate_comment_or_attachment_permission(principal: Principal) -> tuple[bool, str | None]:
     if principal.role in READ_ONLY_ROLES:
-        return False, f"Role '{principal.role.value}' is read-only and cannot post comments or attachments."
+        return (
+            False,
+            f"Role '{principal.role.value}' is read-only and cannot post comments or attachments.",
+        )
     return True, None
 
 
@@ -283,7 +292,10 @@ def validate_exception_decision_permission(
     if approver_principal.role not in ANALYST_AND_ADMIN_ROLES:
         return False, "Only an analyst or tenant_admin may approve or reject exceptions."
     if str(approver_principal.user_id) == str(requester_user_id):
-        return False, "Four-eyes violation: the exception requester cannot approve or reject their own request."
+        return (
+            False,
+            "Four-eyes violation: the exception requester cannot approve or reject their own request.",
+        )
     return True, None
 
 
@@ -341,7 +353,9 @@ def compute_severity_sla_due(
         return None
 
     active_policy = policy or DEFAULT_SEVERITY_SLA_POLICY
-    anchor = first_seen_at if first_seen_at.tzinfo is not None else first_seen_at.replace(tzinfo=UTC)
+    anchor = (
+        first_seen_at if first_seen_at.tzinfo is not None else first_seen_at.replace(tzinfo=UTC)
+    )
     due = anchor + timedelta(days=active_policy.days_for_severity(severity))
 
     if is_kev and kev_due_date is not None and active_policy.kev_sla_override:

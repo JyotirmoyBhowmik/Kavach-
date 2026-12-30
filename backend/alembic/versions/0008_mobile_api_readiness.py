@@ -20,9 +20,7 @@ STRICT_RLS_TABLES: tuple[str, ...] = (
     "push_tokens",
     "notification_preferences",
 )
-AUTH_LOOKUP_RLS_TABLES: tuple[str, ...] = (
-    "device_sessions",
-)
+AUTH_LOOKUP_RLS_TABLES: tuple[str, ...] = ("device_sessions",)
 ALL_NEW_RLS_TABLES: tuple[str, ...] = STRICT_RLS_TABLES + AUTH_LOOKUP_RLS_TABLES
 
 
@@ -255,9 +253,7 @@ def upgrade() -> None:
             name="fk_notification_preferences_tenant_user",
             ondelete="CASCADE",
         ),
-        sa.UniqueConstraint(
-            "tenant_id", "user_id", name="uq_notification_preferences_tenant_user"
-        ),
+        sa.UniqueConstraint("tenant_id", "user_id", name="uq_notification_preferences_tenant_user"),
     )
     op.create_index(
         "ix_notification_preferences_tenant_id", "notification_preferences", ["tenant_id"]

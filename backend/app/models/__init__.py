@@ -130,6 +130,11 @@ from app.models.platform import (
     PlatformAuditLog,
     TenantStatus,
 )
+from app.models.rating import (
+    AssetRating,
+    RatingSnapshot,
+    TenantRatingConfig,
+)
 from app.models.remediation import (
     ExceptionStatus,
     ExceptionType,
@@ -144,11 +149,6 @@ from app.models.remediation import (
     NotificationEventType,
     TenantNotificationChannel,
     TenantSlaPolicy,
-)
-from app.models.rating import (
-    AssetRating,
-    RatingSnapshot,
-    TenantRatingConfig,
 )
 from app.models.reporting import (
     ReportExport,

@@ -326,7 +326,7 @@ async def execute_replace_user_groups(
         if group is None:
             raise NotFoundError(f"Group '{group_id}' was not found in your tenant.")
 
-    membership_role = (payload.role.value if payload.role is not None else target.role_name)
+    membership_role = payload.role.value if payload.role is not None else target.role_name
     if membership_role == Role.PLATFORM_ADMIN.value:
         membership_role = Role.TENANT_ADMIN.value
 
@@ -337,10 +337,13 @@ async def execute_replace_user_groups(
         group_ids=deduped_group_ids,
         role=membership_role,
     )
-    refreshed = await iam_repo.get_user_by_id(
-        tenant_id=principal.tenant_id,
-        user_id=target.id,
-    ) or target
+    refreshed = (
+        await iam_repo.get_user_by_id(
+            tenant_id=principal.tenant_id,
+            user_id=target.id,
+        )
+        or target
+    )
 
     await audit_repo.create_event(
         tenant_id=principal.tenant_id,
