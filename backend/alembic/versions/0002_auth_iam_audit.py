@@ -232,29 +232,29 @@ def downgrade() -> None:
     op.execute("DROP TRIGGER IF EXISTS trg_audit_logs_append_only ON audit_logs;")
     op.execute("DROP FUNCTION IF EXISTS prevent_audit_logs_mutation();")
 
-    op.drop_index("ix_audit_logs_action", table_name="audit_logs")
-    op.drop_index("ix_audit_logs_org_created", table_name="audit_logs")
+    op.execute("DROP INDEX IF EXISTS ix_audit_logs_action")
+    op.execute("DROP INDEX IF EXISTS ix_audit_logs_org_created")
     op.drop_table("audit_logs")
 
-    op.drop_index("ix_refresh_tokens_user_active", table_name="refresh_tokens")
-    op.drop_index("ix_refresh_tokens_family_id", table_name="refresh_tokens")
+    op.execute("DROP INDEX IF EXISTS ix_refresh_tokens_user_active")
+    op.execute("DROP INDEX IF EXISTS ix_refresh_tokens_family_id")
     op.drop_table("refresh_tokens")
 
-    op.drop_index("ix_mfa_recovery_codes_user_id", table_name="mfa_recovery_codes")
+    op.execute("DROP INDEX IF EXISTS ix_mfa_recovery_codes_user_id")
     op.drop_table("mfa_recovery_codes")
 
-    op.drop_index("ix_team_memberships_user_id", table_name="team_memberships")
+    op.execute("DROP INDEX IF EXISTS ix_team_memberships_user_id")
     op.drop_table("team_memberships")
 
-    op.drop_index("ix_users_org_role", table_name="users")
-    op.drop_index("ix_users_email", table_name="users")
+    op.execute("DROP INDEX IF EXISTS ix_users_org_role")
+    op.execute("DROP INDEX IF EXISTS ix_users_email")
     op.drop_table("users")
 
-    op.drop_index("ix_teams_org_id", table_name="teams")
+    op.execute("DROP INDEX IF EXISTS ix_teams_org_id")
     op.drop_table("teams")
 
-    op.drop_index("ix_roles_name", table_name="roles")
+    op.execute("DROP INDEX IF EXISTS ix_roles_name")
     op.drop_table("roles")
 
-    op.drop_index("ix_organizations_slug", table_name="organizations")
+    op.execute("DROP INDEX IF EXISTS ix_organizations_slug")
     op.drop_table("organizations")

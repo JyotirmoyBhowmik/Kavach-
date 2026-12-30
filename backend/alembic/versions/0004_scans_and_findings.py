@@ -222,15 +222,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_findings_last_scan", table_name="findings")
-    op.drop_index("ix_findings_asset_scanner", table_name="findings")
-    op.drop_index("ix_findings_org_status_sev", table_name="findings")
+    op.execute("DROP INDEX IF EXISTS ix_findings_last_scan")
+    op.execute("DROP INDEX IF EXISTS ix_findings_asset_scanner")
+    op.execute("DROP INDEX IF EXISTS ix_findings_org_status_sev")
     op.drop_table("findings")
 
-    op.drop_index("ix_scans_org_status", table_name="scans")
-    op.drop_index("ix_scans_org_team", table_name="scans")
-    op.drop_index("ix_scans_org_created", table_name="scans")
+    op.execute("DROP INDEX IF EXISTS ix_scans_org_status")
+    op.execute("DROP INDEX IF EXISTS ix_scans_org_team")
+    op.execute("DROP INDEX IF EXISTS ix_scans_org_created")
     op.drop_table("scans")
 
-    op.drop_index("ix_vulnerabilities_org_severity", table_name="vulnerabilities")
+    op.execute("DROP INDEX IF EXISTS ix_vulnerabilities_org_severity")
     op.drop_table("vulnerabilities")

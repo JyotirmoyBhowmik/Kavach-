@@ -95,7 +95,7 @@ async def blocklist_revoked_fingerprints(
     expires_at: datetime | None,
     now: datetime,
 ) -> None:
-    redis_client = get_redis_client(settings.redis_url)
+    redis_client = get_redis_client(settings)
     if redis_client is None:
         return
     ttl = max(300, int((expires_at - now).total_seconds())) if expires_at else 7 * 86400
@@ -108,7 +108,7 @@ async def blocklist_revoked_fingerprints(
 
 
 async def is_fingerprint_blocklisted(settings: Settings, fingerprint: str) -> bool:
-    redis_client = get_redis_client(settings.redis_url)
+    redis_client = get_redis_client(settings)
     if redis_client is None:
         return False
     try:

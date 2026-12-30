@@ -46,5 +46,19 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Do not re-introduce the broken legacy double-prefixed constraint on downgrade.
-    pass
+    # Older downgrades (0023, 0011, 0010, 0009) drop the double-prefixed constraint by name, so it
+    # must exist again. Recreate it with the full current kind list (a superset: nothing is rejected).
+    op.execute(
+        """
+        ALTER TABLE asset_identifiers
+        ADD CONSTRAINT ck_asset_identifiers_ck_asset_identifiers_kind_valid
+        CHECK (
+            kind IN (
+                'hostname', 'ip', 'fqdn', 'mac', 'cloud_instance_id',
+                'azure_resource_id', 'tenable_asset_uuid', 'crowdstrike_aid', 'agent_id',
+                'container_image_digest', 'aws_resource_arn', 'mde_device_id',
+                'machine_id_hash', 'bios_uuid'
+            )
+        )
+        """
+    )

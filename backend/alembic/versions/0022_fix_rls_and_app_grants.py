@@ -144,3 +144,18 @@ def downgrade() -> None:
             );
             """
         )
+
+    # Default privileges granted in upgrade() survive table drops; without this a later re-upgrade
+    # would give kavach_app UPDATE/DELETE on append-only tables such as audit_logs.
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
+                ALTER DEFAULT PRIVILEGES IN SCHEMA public
+                    REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLES FROM kavach_app;
+            END IF;
+        END
+        $$;
+        """
+    )

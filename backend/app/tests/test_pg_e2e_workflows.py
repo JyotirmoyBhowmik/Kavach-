@@ -79,7 +79,7 @@ async def _seed_tenant_admin(
     role_id = (
         await session.execute(select(RoleModel.id).where(RoleModel.name == Role.TENANT_ADMIN.value))
     ).scalar_one()
-    email = f"admin-{tag}-{hx}@pg-e2e.test"
+    email = f"admin-{tag}-{hx}@pg-e2e.example.com"
     session.add_all(
         [
             Tenant(

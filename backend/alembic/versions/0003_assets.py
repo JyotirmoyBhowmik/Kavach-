@@ -97,9 +97,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("uq_assets_org_name_active", table_name="assets")
-    op.drop_index("ix_assets_tags_gin", table_name="assets")
-    op.drop_index("ix_assets_org_env_crit", table_name="assets")
-    op.drop_index("ix_assets_org_team", table_name="assets")
-    op.drop_index("ix_assets_org_active", table_name="assets")
+    op.execute("DROP INDEX IF EXISTS uq_assets_org_name_active")
+    op.execute("DROP INDEX IF EXISTS ix_assets_tags_gin")
+    op.execute("DROP INDEX IF EXISTS ix_assets_org_env_crit")
+    op.execute("DROP INDEX IF EXISTS ix_assets_org_team")
+    op.execute("DROP INDEX IF EXISTS ix_assets_org_active")
     op.drop_table("assets")
