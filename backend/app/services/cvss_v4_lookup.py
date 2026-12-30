@@ -296,9 +296,13 @@ MAX_COMPOSED: dict[str, dict[int, list[str]]] = {
         },
         1: {
             0: ["VC:L/VI:H/VA:H/CR:H/IR:H/AR:H/", "VC:H/VI:L/VA:H/CR:H/IR:H/AR:H/"],
-            1: ["VC:L/VI:H/VA:L/CR:H/IR:M/AR:H/", "VC:L/VI:H/VA:H/CR:H/IR:M/AR:M/",
-                "VC:H/VI:L/VA:H/CR:M/IR:H/AR:M/", "VC:H/VI:L/VA:L/CR:M/IR:H/AR:H/",
-                "VC:L/VI:L/VA:H/CR:H/IR:H/AR:M/"],
+            1: [
+                "VC:L/VI:H/VA:L/CR:H/IR:M/AR:H/",
+                "VC:L/VI:H/VA:H/CR:H/IR:M/AR:M/",
+                "VC:H/VI:L/VA:H/CR:M/IR:H/AR:M/",
+                "VC:H/VI:L/VA:L/CR:M/IR:H/AR:H/",
+                "VC:L/VI:L/VA:H/CR:H/IR:H/AR:M/",
+            ],
         },
         2: {
             1: ["VC:L/VI:L/VA:L/CR:H/IR:H/AR:H/"],

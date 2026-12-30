@@ -30,10 +30,7 @@ export function FixFirstSection() {
     void loadPlan();
   }, [loadPlan]);
 
-  const rows = useMemo(
-    () => buildFixFirstRows(plan?.actions ?? [], topN),
-    [plan?.actions, topN],
-  );
+  const rows = useMemo(() => buildFixFirstRows(plan?.actions ?? [], topN), [plan?.actions, topN]);
 
   const handleExportCsv = () => {
     const csv = fixFirstRowsToCsv(rows);
@@ -81,7 +78,10 @@ export function FixFirstSection() {
             disabled={loading}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
             <span>Refresh</span>
           </button>
           <button

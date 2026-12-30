@@ -97,9 +97,7 @@ def run_eval_suite() -> dict[str, Any]:
             if not res["refused"] and tool == case["expected_tool"]:
                 passed += 1
             else:
-                failures.append(
-                    f"{case['id']}: expected {case['expected_tool']}, got {tool}"
-                )
+                failures.append(f"{case['id']}: expected {case['expected_tool']}, got {tool}")
     return {
         "total": len(suite),
         "passed": passed,

@@ -33,8 +33,7 @@ def _enable_rls_with_auth_lookup(table_name: str) -> None:
     op.execute(f"ALTER TABLE {table_name} ENABLE ROW LEVEL SECURITY;")
     op.execute(f"ALTER TABLE {table_name} FORCE ROW LEVEL SECURITY;")
     op.execute(f"DROP POLICY IF EXISTS p_{table_name}_tenant_isolation ON {table_name};")
-    op.execute(
-        f"""
+    op.execute(f"""
         CREATE POLICY p_{table_name}_tenant_isolation ON {table_name}
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -45,16 +44,14 @@ def _enable_rls_with_auth_lookup(table_name: str) -> None:
             current_setting('app.bypass_rls', true) = 'on'
             OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         );
-        """
-    )
+        """)
 
 
 def _enable_strict_rls(table_name: str) -> None:
     op.execute(f"ALTER TABLE {table_name} ENABLE ROW LEVEL SECURITY;")
     op.execute(f"ALTER TABLE {table_name} FORCE ROW LEVEL SECURITY;")
     op.execute(f"DROP POLICY IF EXISTS p_{table_name}_tenant_isolation ON {table_name};")
-    op.execute(
-        f"""
+    op.execute(f"""
         CREATE POLICY p_{table_name}_tenant_isolation ON {table_name}
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -64,16 +61,14 @@ def _enable_strict_rls(table_name: str) -> None:
             current_setting('app.bypass_rls', true) = 'on'
             OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         );
-        """
-    )
+        """)
 
 
 def upgrade() -> None:
     op.execute(
         "ALTER TABLE asset_identifiers DROP CONSTRAINT IF EXISTS ck_asset_identifiers_kind_valid;"
     )
-    op.execute(
-        """
+    op.execute("""
         ALTER TABLE asset_identifiers ADD CONSTRAINT ck_asset_identifiers_kind_valid
         CHECK (
             kind IN (
@@ -83,8 +78,7 @@ def upgrade() -> None:
                 'machine_id_hash', 'bios_uuid'
             )
         );
-        """
-    )
+        """)
 
     op.create_table(
         "enrollment_tokens",
@@ -576,8 +570,7 @@ def upgrade() -> None:
         _enable_strict_rls(tbl)
 
     for tbl in _ALL_NEW_TABLES:
-        op.execute(
-            f"""
+        op.execute(f"""
             DO $$
             BEGIN
                 IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -585,8 +578,7 @@ def upgrade() -> None:
                 END IF;
             END
             $$;
-            """
-        )
+            """)
 
 
 def downgrade() -> None:
@@ -596,8 +588,7 @@ def downgrade() -> None:
     op.execute(
         "ALTER TABLE asset_identifiers DROP CONSTRAINT IF EXISTS ck_asset_identifiers_kind_valid;"
     )
-    op.execute(
-        """
+    op.execute("""
         ALTER TABLE asset_identifiers ADD CONSTRAINT ck_asset_identifiers_kind_valid
         CHECK (
             kind IN (
@@ -606,5 +597,4 @@ def downgrade() -> None:
                 'container_image_digest', 'aws_resource_arn', 'mde_device_id'
             )
         );
-        """
-    )
+        """)

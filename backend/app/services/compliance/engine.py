@@ -33,8 +33,8 @@ class ComplianceException:
 
 def is_exception_active(exc: ComplianceException, *, now: datetime | None = None) -> bool:
     ref = now or datetime.now(UTC)
-    exp = exc.expires_at if exc.expires_at.tzinfo is not None else exc.expires_at.replace(
-        tzinfo=UTC
+    exp = (
+        exc.expires_at if exc.expires_at.tzinfo is not None else exc.expires_at.replace(tzinfo=UTC)
     )
     return exp > ref
 
@@ -56,9 +56,7 @@ def evaluate_compliance_dashboard(
                 return e
         return None
 
-    fw_counts: dict[str, dict[str, int]] = {
-        fw: defaultdict(int) for fw in SUPPORTED_FRAMEWORKS
-    }
+    fw_counts: dict[str, dict[str, int]] = {fw: defaultdict(int) for fw in SUPPORTED_FRAMEWORKS}
     drift_alerts: list[dict[str, Any]] = []
     evaluated_rows: list[dict[str, Any]] = []
 

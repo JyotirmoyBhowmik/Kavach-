@@ -189,8 +189,7 @@ def upgrade() -> None:
     op.execute("ALTER TABLE collectors ENABLE ROW LEVEL SECURITY;")
     op.execute("ALTER TABLE collectors FORCE ROW LEVEL SECURITY;")
     op.execute("DROP POLICY IF EXISTS p_collectors_tenant_isolation ON collectors;")
-    op.execute(
-        """
+    op.execute("""
         CREATE POLICY p_collectors_tenant_isolation ON collectors
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -203,15 +202,13 @@ def upgrade() -> None:
             OR current_setting('app.platform_admin', true) = 'true'
             OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         );
-        """
-    )
+        """)
 
     # Enable & force strict tenant-only RLS on collector_batches
     op.execute("ALTER TABLE collector_batches ENABLE ROW LEVEL SECURITY;")
     op.execute("ALTER TABLE collector_batches FORCE ROW LEVEL SECURITY;")
     op.execute("DROP POLICY IF EXISTS p_collector_batches_tenant_isolation ON collector_batches;")
-    op.execute(
-        """
+    op.execute("""
         CREATE POLICY p_collector_batches_tenant_isolation ON collector_batches
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -223,11 +220,9 @@ def upgrade() -> None:
             OR current_setting('app.platform_admin', true) = 'true'
             OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         );
-        """
-    )
+        """)
 
-    op.execute(
-        """
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -235,8 +230,7 @@ def upgrade() -> None:
             END IF;
         END
         $$;
-        """
-    )
+        """)
 
 
 def downgrade() -> None:

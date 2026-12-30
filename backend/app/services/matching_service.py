@@ -1211,12 +1211,16 @@ class MatchingService:
             raise NotFoundError("Finding was not found in the active tenant.")
         finding, vuln = pair
         evidence = finding.match_evidence if isinstance(finding.match_evidence, dict) else {}
-        cve_or_adv = str(
-            evidence.get("cve_id")
-            or vuln.cve_id
-            or evidence.get("advisory_id")
-            or vuln.external_id
-        ).strip().upper()[:96]
+        cve_or_adv = (
+            str(
+                evidence.get("cve_id")
+                or vuln.cve_id
+                or evidence.get("advisory_id")
+                or vuln.external_id
+            )
+            .strip()
+            .upper()[:96]
+        )
         pkg_name = str(evidence.get("package_name") or "").strip().lower()[:255] or None
         installed_ver = str(evidence.get("installed_version") or "").strip()[:128] or None
         fixed_ver = str(evidence.get("fixed_version") or "").strip()[:128] or None
@@ -1375,10 +1379,7 @@ class MatchingService:
 
     def get_accuracy_scorecard(self) -> AccuracyScorecardResponse:
         report_path = (
-            Path(__file__).resolve().parents[1]
-            / "tests"
-            / "accuracy"
-            / "latest_report.json"
+            Path(__file__).resolve().parents[1] / "tests" / "accuracy" / "latest_report.json"
         )
         if not report_path.exists():
             return AccuracyScorecardResponse(status="not_generated")

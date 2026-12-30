@@ -77,7 +77,8 @@ export function DeveloperPortalSection() {
             <code className="font-mono">Retry-After</code>).
           </p>
           <p className="text-slate-600">
-            Deprecation policy: minimum 6-month window with <code className="font-mono">Deprecation</code>,{' '}
+            Deprecation policy: minimum 6-month window with{' '}
+            <code className="font-mono">Deprecation</code>,{' '}
             <code className="font-mono">Sunset</code>, and <code className="font-mono">Link</code>{' '}
             headers. Typed Python, TypeScript, and Go SDKs build automatically from{' '}
             <code className="font-mono">backend/openapi.json</code>.

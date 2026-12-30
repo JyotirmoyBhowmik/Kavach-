@@ -135,8 +135,7 @@ def upgrade() -> None:
     op.execute(
         "DROP POLICY IF EXISTS p_finding_verifications_tenant_isolation ON finding_verifications;"
     )
-    op.execute(
-        """
+    op.execute("""
         CREATE POLICY p_finding_verifications_tenant_isolation ON finding_verifications
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -146,10 +145,8 @@ def upgrade() -> None:
             current_setting('app.bypass_rls', true) = 'on'
             OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         );
-        """
-    )
-    op.execute(
-        """
+        """)
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -157,16 +154,14 @@ def upgrade() -> None:
             END IF;
         END
         $$;
-        """
-    )
+        """)
 
 
 def downgrade() -> None:
     op.execute(
         "DROP POLICY IF EXISTS p_finding_verifications_tenant_isolation ON finding_verifications;"
     )
-    op.execute(
-        """
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -174,8 +169,7 @@ def downgrade() -> None:
             END IF;
         END
         $$;
-        """
-    )
+        """)
     op.drop_table("finding_verifications")
 
     op.drop_constraint("ck_findings_verification_status_valid", "findings", type_="check")

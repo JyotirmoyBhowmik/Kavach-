@@ -5465,12 +5465,7 @@ export interface components {
      * @enum {string}
      */
     MatchConfidenceTier:
-      | 'cloud_id'
-      | 'agent_id'
-      | 'fqdn'
-      | 'hostname_ip'
-      | 'hostname_only'
-      | 'ip_only';
+      'cloud_id' | 'agent_id' | 'fqdn' | 'hostname_ip' | 'hostname_only' | 'ip_only';
     /**
      * MatchJobStatus
      * @enum {string}
@@ -16565,8 +16560,14 @@ export interface operations {
           'application/json': Record<string, unknown>;
         };
       };
-      401: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
-      403: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+      401: {
+        headers: { [name: string]: unknown };
+        content: { 'application/problem+json': unknown };
+      };
+      403: {
+        headers: { [name: string]: unknown };
+        content: { 'application/problem+json': unknown };
+      };
     };
   };
   reviewAccuracyFeedback: {
@@ -16595,10 +16596,22 @@ export interface operations {
           'application/json': Record<string, unknown>;
         };
       };
-      401: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
-      403: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
-      404: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
-      422: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+      401: {
+        headers: { [name: string]: unknown };
+        content: { 'application/problem+json': unknown };
+      };
+      403: {
+        headers: { [name: string]: unknown };
+        content: { 'application/problem+json': unknown };
+      };
+      404: {
+        headers: { [name: string]: unknown };
+        content: { 'application/problem+json': unknown };
+      };
+      422: {
+        headers: { [name: string]: unknown };
+        content: { 'application/problem+json': unknown };
+      };
     };
   };
   getAccuracyScorecard: {
@@ -16618,8 +16631,14 @@ export interface operations {
           'application/json': Record<string, unknown>;
         };
       };
-      401: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
-      403: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+      401: {
+        headers: { [name: string]: unknown };
+        content: { 'application/problem+json': unknown };
+      };
+      403: {
+        headers: { [name: string]: unknown };
+        content: { 'application/problem+json': unknown };
+      };
     };
   };
   reportFindingFalsePositive: {
@@ -16656,10 +16675,22 @@ export interface operations {
           'application/json': Record<string, unknown>;
         };
       };
-      401: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
-      403: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
-      404: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
-      422: { headers: { [name: string]: unknown }; content: { 'application/problem+json': unknown } };
+      401: {
+        headers: { [name: string]: unknown };
+        content: { 'application/problem+json': unknown };
+      };
+      403: {
+        headers: { [name: string]: unknown };
+        content: { 'application/problem+json': unknown };
+      };
+      404: {
+        headers: { [name: string]: unknown };
+        content: { 'application/problem+json': unknown };
+      };
+      422: {
+        headers: { [name: string]: unknown };
+        content: { 'application/problem+json': unknown };
+      };
     };
   };
   listVexSuppressions: {

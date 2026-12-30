@@ -41,6 +41,4 @@ class TenantOnboardingMetrics(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     wizard_completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    onboarding_step: Mapped[str] = mapped_column(
-        String(48), nullable=False, default="kb_readiness"
-    )
+    onboarding_step: Mapped[str] = mapped_column(String(48), nullable=False, default="kb_readiness")

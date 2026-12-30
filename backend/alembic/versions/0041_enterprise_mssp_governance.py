@@ -22,8 +22,7 @@ depends_on: str | Sequence[str] | None = None
 def _rls(table: str, tenant_col: str = "tenant_id") -> None:
     op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;")
     op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY;")
-    op.execute(
-        f"""
+    op.execute(f"""
         CREATE POLICY tenant_isolation ON {table}
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -33,18 +32,15 @@ def _rls(table: str, tenant_col: str = "tenant_id") -> None:
             current_setting('app.bypass_rls', true) = 'on'
             OR {tenant_col} = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         );
-        """
-    )
-    op.execute(
-        f"""
+        """)
+    op.execute(f"""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
                 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE {table} TO kavach_app;
             END IF;
         END $$;
-        """
-    )
+        """)
 
 
 def upgrade() -> None:

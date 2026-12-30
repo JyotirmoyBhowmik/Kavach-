@@ -27,10 +27,16 @@ async def _load_tenant_compliance_results(
     tenant_id: Any,
 ) -> list[ComplianceResult]:
     rows = (
-        await session.execute(
-            select(AssetConfigResult).where(AssetConfigResult.tenant_id == tenant_id).limit(2000)
+        (
+            await session.execute(
+                select(AssetConfigResult)
+                .where(AssetConfigResult.tenant_id == tenant_id)
+                .limit(2000)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     out: list[ComplianceResult] = []
     for r in rows:
         raw_status = str(getattr(r, "status", "") or "").lower()
@@ -130,7 +136,5 @@ async def export_compliance_evidence(
     return Response(
         content=json.dumps(dashboard, indent=2),
         media_type="application/json; charset=utf-8",
-        headers={
-            "Content-Disposition": 'attachment; filename="kavach-compliance-evidence.json"'
-        },
+        headers={"Content-Disposition": 'attachment; filename="kavach-compliance-evidence.json"'},
     )

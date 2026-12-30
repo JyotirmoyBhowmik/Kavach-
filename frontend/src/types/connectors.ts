@@ -5,13 +5,7 @@ export type ConnectorStatus = 'active' | 'disabled' | 'error';
 export type SyncRunStatus = 'queued' | 'running' | 'partial' | 'completed' | 'failed';
 
 export type ConnectorSchedule =
-  | 'manual'
-  | 'every_15m'
-  | 'hourly'
-  | 'every_6h'
-  | 'every_12h'
-  | 'daily'
-  | 'weekly';
+  'manual' | 'every_15m' | 'hourly' | 'every_6h' | 'every_12h' | 'daily' | 'weekly';
 
 export type ConnectorAlertType = 'repeated_failure' | 'stuck_run';
 
@@ -71,19 +65,10 @@ export interface ConnectorRecord {
 export type GenericConnectorMode = 'rest_pull' | 'webhook' | 'file_fetch';
 
 export type GenericAuthType =
-  | 'none'
-  | 'api_key_header'
-  | 'bearer'
-  | 'basic'
-  | 'oauth_client_credentials';
+  'none' | 'api_key_header' | 'bearer' | 'basic' | 'oauth_client_credentials';
 
 export type GenericPaginationStyle =
-  | 'none'
-  | 'cursor'
-  | 'page_number'
-  | 'offset'
-  | 'next_url'
-  | 'link_header';
+  'none' | 'cursor' | 'page_number' | 'offset' | 'next_url' | 'link_header';
 
 export interface GenericMappingPreviewFinding {
   source: string;

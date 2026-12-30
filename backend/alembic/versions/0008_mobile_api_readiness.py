@@ -96,15 +96,13 @@ def upgrade() -> None:
         "refresh_tokens",
         sa.Column("device_session_id", postgresql.UUID(as_uuid=True), nullable=True),
     )
-    op.execute(
-        """
+    op.execute("""
         ALTER TABLE refresh_tokens
         ADD CONSTRAINT fk_refresh_tokens_tenant_session
         FOREIGN KEY (tenant_id, device_session_id)
         REFERENCES device_sessions (tenant_id, id)
         ON DELETE SET NULL (device_session_id);
-        """
-    )
+        """)
     op.create_index(
         "ix_refresh_tokens_device_session",
         "refresh_tokens",
@@ -160,15 +158,13 @@ def upgrade() -> None:
         ),
         sa.UniqueConstraint("tenant_id", "token", name="uq_push_tokens_tenant_token"),
     )
-    op.execute(
-        """
+    op.execute("""
         ALTER TABLE push_tokens
         ADD CONSTRAINT fk_push_tokens_tenant_session
         FOREIGN KEY (tenant_id, device_session_id)
         REFERENCES device_sessions (tenant_id, id)
         ON DELETE SET NULL (device_session_id);
-        """
-    )
+        """)
     op.create_index("ix_push_tokens_tenant_id", "push_tokens", ["tenant_id"])
     op.create_index(
         "ix_push_tokens_tenant_user_active",
@@ -266,8 +262,7 @@ def upgrade() -> None:
         op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;")
         op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY;")
         op.execute(f"DROP POLICY IF EXISTS p_{table}_tenant_isolation ON {table};")
-        op.execute(
-            f"""
+        op.execute(f"""
             CREATE POLICY p_{table}_tenant_isolation ON {table}
             USING (
                 current_setting('app.bypass_rls', true) = 'on'
@@ -277,15 +272,13 @@ def upgrade() -> None:
                 current_setting('app.bypass_rls', true) = 'on'
                 OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
             );
-            """
-        )
+            """)
 
     for table in AUTH_LOOKUP_RLS_TABLES:
         op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;")
         op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY;")
         op.execute(f"DROP POLICY IF EXISTS p_{table}_tenant_isolation ON {table};")
-        op.execute(
-            f"""
+        op.execute(f"""
             CREATE POLICY p_{table}_tenant_isolation ON {table}
             USING (
                 current_setting('app.bypass_rls', true) = 'on'
@@ -297,14 +290,12 @@ def upgrade() -> None:
                 OR current_setting('app.auth_lookup', true) = 'on'
                 OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
             );
-            """
-        )
+            """)
 
     # ------------------------------------------------------------------
     # 6. Grant table privileges to non-owner RLS role (kavach_app)
     # ------------------------------------------------------------------
-    op.execute(
-        """
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -315,8 +306,7 @@ def upgrade() -> None:
                 TO kavach_app;
             END IF;
         END $$;
-        """
-    )
+        """)
 
 
 def downgrade() -> None:

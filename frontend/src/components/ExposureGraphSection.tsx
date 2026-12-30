@@ -28,8 +28,8 @@ export function ExposureGraphSection() {
             <span>Exposure Graph &amp; Choke-Point Analysis</span>
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Evidence-backed reachability from internet-exposed services to crown-jewel assets,
-            with choke-point ranking and toxic-combination alerts.
+            Evidence-backed reachability from internet-exposed services to crown-jewel assets, with
+            choke-point ranking and toxic-combination alerts.
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs">
@@ -128,13 +128,7 @@ export function ExposureGraphSection() {
                             fill="#ffffff"
                             stroke="#334155"
                           />
-                          <text
-                            x={x}
-                            y={y + 4}
-                            textAnchor="middle"
-                            fontSize="10"
-                            fill="#0f172a"
-                          >
+                          <text x={x} y={y + 4} textAnchor="middle" fontSize="10" fill="#0f172a">
                             {label.slice(0, 14)}
                           </text>
                         </g>

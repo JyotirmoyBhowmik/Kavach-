@@ -11,12 +11,7 @@ export type KbSource =
   | 'msrc';
 
 export type KbSyncStatus =
-  | 'idle'
-  | 'running'
-  | 'completed'
-  | 'not_modified'
-  | 'skipped_inactive'
-  | 'failed';
+  'idle' | 'running' | 'completed' | 'not_modified' | 'skipped_inactive' | 'failed';
 
 export type KbAlertStatus = 'open' | 'acknowledged' | 'resolved';
 

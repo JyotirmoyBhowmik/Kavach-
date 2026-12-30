@@ -114,9 +114,7 @@ async def receive_remediation_webhook(
     ts = request.headers.get("X-Kavach-Timestamp", "")
     nonce = request.headers.get("X-Kavach-Nonce", "")
     secret = (
-        request.app.state.webhook_secret
-        if hasattr(request.app.state, "webhook_secret")
-        else ""
+        request.app.state.webhook_secret if hasattr(request.app.state, "webhook_secret") else ""
     )
     ok, err = verify_webhook_signature(
         secret=str(secret),

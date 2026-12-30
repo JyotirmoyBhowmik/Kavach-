@@ -17,12 +17,18 @@ from app.services.enterprise_mssp import (
 
 def test_partner_customer_isolation_and_consolidated_aggregates() -> None:
     links = {"partner-a": {"cust-1", "cust-2"}, "partner-b": {"cust-3"}}
-    assert can_partner_access_customer(
-        partner_tenant_id="partner-a", customer_tenant_id="cust-1", partner_links=links
-    ) is True
-    assert can_partner_access_customer(
-        partner_tenant_id="partner-a", customer_tenant_id="cust-3", partner_links=links
-    ) is False
+    assert (
+        can_partner_access_customer(
+            partner_tenant_id="partner-a", customer_tenant_id="cust-1", partner_links=links
+        )
+        is True
+    )
+    assert (
+        can_partner_access_customer(
+            partner_tenant_id="partner-a", customer_tenant_id="cust-3", partner_links=links
+        )
+        is False
+    )
 
     summary = build_consolidated_partner_summary(
         partner_tenant_id="partner-a",

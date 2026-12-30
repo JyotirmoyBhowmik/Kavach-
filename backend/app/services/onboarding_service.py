@@ -109,8 +109,8 @@ async def get_onboarding_status(
         (await session.execute(select(func.count()).select_from(KbAdvisory))).scalar() or 0
     )
     feed_rows = (
-        await session.execute(select(KbAdvisory.source).distinct().limit(25))
-    ).scalars().all()
+        (await session.execute(select(KbAdvisory.source).distinct().limit(25))).scalars().all()
+    )
     kb = evaluate_kb_readiness(advisory_count=adv_count, feeds_loaded=[str(f) for f in feed_rows])
 
     agent_count = int(
@@ -296,9 +296,7 @@ async def record_onboarding_milestone(
     ts = at or datetime.now(UTC)
     row = (
         await session.execute(
-            select(TenantOnboardingMetrics).where(
-                TenantOnboardingMetrics.tenant_id == tenant_id
-            )
+            select(TenantOnboardingMetrics).where(TenantOnboardingMetrics.tenant_id == tenant_id)
         )
     ).scalar_one_or_none()
     if row is None:
@@ -323,11 +321,7 @@ async def list_platform_onboarding_metrics(
     session: AsyncSession,
 ) -> PlatformOnboardingMetricsResponse:
     tenants = list(
-        (
-            await session.execute(
-                select(Tenant).order_by(Tenant.created_at.desc()).limit(200)
-            )
-        )
+        (await session.execute(select(Tenant).order_by(Tenant.created_at.desc()).limit(200)))
         .scalars()
         .all()
     )

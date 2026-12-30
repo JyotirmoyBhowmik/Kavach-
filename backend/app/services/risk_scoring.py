@@ -84,9 +84,7 @@ class RuntimeContextInput:
             return self.public_interface_bound
         if not self.listening_ports:
             return None
-        return any(
-            port.strip().startswith(PUBLIC_BIND_PREFIXES) for port in self.listening_ports
-        )
+        return any(port.strip().startswith(PUBLIC_BIND_PREFIXES) for port in self.listening_ports)
 
     @property
     def has_runtime_signal(self) -> bool:
@@ -442,9 +440,7 @@ def compute_finding_risk_score(
         rw_str = " · known ransomware use" if ransomware_known else ""
         kev_raw = f"Yes — Active KEV{due_str}{rw_str}"
         kev_avail = True
-        kev_expl = (
-            f"Listed in CISA KEV catalog{due_str}{rw_str}; full KEV risk weight applied."
-        )
+        kev_expl = f"Listed in CISA KEV catalog{due_str}{rw_str}; full KEV risk weight applied."
     else:
         kev_norm = 0.0
         kev_raw = "Not in CISA KEV"
@@ -590,25 +586,114 @@ def compute_finding_risk_score(
         ctrl_expl = "No EDR/firewall check data — excluded from scoring."
 
     raw_specs: list[tuple[str, str, str, float, float, bool, bool, str, str | None, str | None]] = [
-        ("cvss", "CVSS Base Score", cvss_raw, cvss_norm, active_weights.cvss, cvss_avail,
-         cvss_excluded, cvss_expl, "nvd/cvss", None),
-        ("epss", "EPSS Exploit Probability", epss_raw, epss_norm, active_weights.epss, epss_avail,
-         False, epss_expl, "first_epss", epss_ts),
-        ("kev", "CISA KEV Exploitation", kev_raw, kev_norm, active_weights.kev, kev_avail,
-         False, kev_expl, "cisa_kev", kev_ts),
-        ("vendor_score", "Vendor Threat Score", vendor_raw, vendor_norm,
-         active_weights.vendor_score, vendor_avail, False, vendor_expl, "vendor", None),
-        ("asset_criticality", "Asset Criticality", crit_raw, crit_norm,
-         active_weights.asset_criticality, True, False, crit_expl, "asset", None),
-        ("internet_exposure", "Internet Exposure", exp_raw, exp_norm,
-         active_weights.internet_exposure, True, False, exp_expl, "asset_tags", None),
-        ("public_exploit", "Public Exploit Indicators", pub_raw, pub_norm,
-         active_weights.public_exploit, pub_avail, pub_excl, pub_expl, pub_source, pub_ts),
-        ("runtime_context", "Agent Runtime Context", rt_raw, rt_norm,
-         active_weights.runtime_context, rt_avail, rt_excl, rt_expl, "agent_runtime", None),
-        ("compensating_controls", "Compensating Controls", ctrl_raw, ctrl_norm,
-         active_weights.compensating_controls, ctrl_avail, ctrl_excl, ctrl_expl,
-         "agent_checks", None),
+        (
+            "cvss",
+            "CVSS Base Score",
+            cvss_raw,
+            cvss_norm,
+            active_weights.cvss,
+            cvss_avail,
+            cvss_excluded,
+            cvss_expl,
+            "nvd/cvss",
+            None,
+        ),
+        (
+            "epss",
+            "EPSS Exploit Probability",
+            epss_raw,
+            epss_norm,
+            active_weights.epss,
+            epss_avail,
+            False,
+            epss_expl,
+            "first_epss",
+            epss_ts,
+        ),
+        (
+            "kev",
+            "CISA KEV Exploitation",
+            kev_raw,
+            kev_norm,
+            active_weights.kev,
+            kev_avail,
+            False,
+            kev_expl,
+            "cisa_kev",
+            kev_ts,
+        ),
+        (
+            "vendor_score",
+            "Vendor Threat Score",
+            vendor_raw,
+            vendor_norm,
+            active_weights.vendor_score,
+            vendor_avail,
+            False,
+            vendor_expl,
+            "vendor",
+            None,
+        ),
+        (
+            "asset_criticality",
+            "Asset Criticality",
+            crit_raw,
+            crit_norm,
+            active_weights.asset_criticality,
+            True,
+            False,
+            crit_expl,
+            "asset",
+            None,
+        ),
+        (
+            "internet_exposure",
+            "Internet Exposure",
+            exp_raw,
+            exp_norm,
+            active_weights.internet_exposure,
+            True,
+            False,
+            exp_expl,
+            "asset_tags",
+            None,
+        ),
+        (
+            "public_exploit",
+            "Public Exploit Indicators",
+            pub_raw,
+            pub_norm,
+            active_weights.public_exploit,
+            pub_avail,
+            pub_excl,
+            pub_expl,
+            pub_source,
+            pub_ts,
+        ),
+        (
+            "runtime_context",
+            "Agent Runtime Context",
+            rt_raw,
+            rt_norm,
+            active_weights.runtime_context,
+            rt_avail,
+            rt_excl,
+            rt_expl,
+            "agent_runtime",
+            None,
+        ),
+        (
+            "compensating_controls",
+            "Compensating Controls",
+            ctrl_raw,
+            ctrl_norm,
+            active_weights.compensating_controls,
+            ctrl_avail,
+            ctrl_excl,
+            ctrl_expl,
+            "agent_checks",
+            None,
+        ),
     ]
 
     active_weight_sum = sum(

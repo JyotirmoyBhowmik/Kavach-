@@ -61,6 +61,4 @@ def test_first_cvss_v4_official_vectors() -> None:
         actual = calculate_cvss_v40_score(vec)
         if actual != round(expected, 1):
             mismatches.append(f"{vec}: expected {expected:.1f}, got {actual}")
-    assert not mismatches, f"{len(mismatches)} CVSS v4.0 mismatches:\n" + "\n".join(
-        mismatches[:20]
-    )
+    assert not mismatches, f"{len(mismatches)} CVSS v4.0 mismatches:\n" + "\n".join(mismatches[:20])

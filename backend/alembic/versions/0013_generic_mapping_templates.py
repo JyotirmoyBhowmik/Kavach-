@@ -73,8 +73,7 @@ def upgrade() -> None:
     op.execute(f"ALTER TABLE {_TABLE} ENABLE ROW LEVEL SECURITY;")
     op.execute(f"ALTER TABLE {_TABLE} FORCE ROW LEVEL SECURITY;")
     op.execute(f"DROP POLICY IF EXISTS p_{_TABLE}_tenant_isolation ON {_TABLE};")
-    op.execute(
-        f"""
+    op.execute(f"""
         CREATE POLICY p_{_TABLE}_tenant_isolation ON {_TABLE}
         USING (
             current_setting('app.platform_admin', true) = 'true'
@@ -84,10 +83,8 @@ def upgrade() -> None:
             current_setting('app.platform_admin', true) = 'true'
             OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         );
-        """
-    )
-    op.execute(
-        f"""
+        """)
+    op.execute(f"""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -95,8 +92,7 @@ def upgrade() -> None:
             END IF;
         END
         $$;
-        """
-    )
+        """)
 
 
 def downgrade() -> None:

@@ -84,13 +84,17 @@ async def get_assets_coverage_report(
     session: AsyncSession = Depends(get_tenant_db_session),
 ) -> dict[str, Any]:
     assets = (
-        await session.execute(
-            select(Asset).where(
-                Asset.tenant_id == principal.tenant_id,
-                Asset.deleted_at.is_(None),
+        (
+            await session.execute(
+                select(Asset).where(
+                    Asset.tenant_id == principal.tenant_id,
+                    Asset.deleted_at.is_(None),
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     agent_asset_ids = set(
         (
             await session.execute(

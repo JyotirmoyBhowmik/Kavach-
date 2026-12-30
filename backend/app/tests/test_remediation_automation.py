@@ -84,7 +84,10 @@ def test_webhook_signature_tamper_and_replay_protection() -> None:
 def test_ownership_routing_sla_chatops_and_patch_gates() -> None:
     rules = [
         OwnershipRule(
-            name="db-prod", priority=1, owner_team="dba-team", match_tag_key="role",
+            name="db-prod",
+            priority=1,
+            owner_team="dba-team",
+            match_tag_key="role",
             match_tag_value="db",
         ),
         OwnershipRule(
@@ -99,12 +102,14 @@ def test_ownership_routing_sla_chatops_and_patch_gates() -> None:
     assert (
         evaluate_sla_alert(severity="critical", hours_open=10.0, sla_hours_by_severity=sla) == "ok"
     )
-    assert evaluate_sla_alert(
-        severity="critical", hours_open=20.0, sla_hours_by_severity=sla
-    ) == "escalate"
-    assert evaluate_sla_alert(
-        severity="critical", hours_open=30.0, sla_hours_by_severity=sla
-    ) == "breach"
+    assert (
+        evaluate_sla_alert(severity="critical", hours_open=20.0, sla_hours_by_severity=sla)
+        == "escalate"
+    )
+    assert (
+        evaluate_sla_alert(severity="critical", hours_open=30.0, sla_hours_by_severity=sla)
+        == "breach"
+    )
 
     slack = build_chatops_message(
         channel="slack", action_id="p1", title="Upgrade openssl", summary="2 CVEs", owner_team="sre"
@@ -136,12 +141,24 @@ def test_mttr_report_by_team_and_severity() -> None:
     t0 = datetime(2026, 12, 1, 0, 0, 0, tzinfo=UTC)
     report = compute_mttr_report(
         [
-            {"team": "sre", "severity": "critical", "opened_at": t0,
-             "closed_at": t0 + timedelta(hours=12)},
-            {"team": "sre", "severity": "critical", "opened_at": t0,
-             "closed_at": t0 + timedelta(hours=24)},
-            {"team": "app", "severity": "high", "opened_at": t0,
-             "closed_at": t0 + timedelta(hours=48)},
+            {
+                "team": "sre",
+                "severity": "critical",
+                "opened_at": t0,
+                "closed_at": t0 + timedelta(hours=12),
+            },
+            {
+                "team": "sre",
+                "severity": "critical",
+                "opened_at": t0,
+                "closed_at": t0 + timedelta(hours=24),
+            },
+            {
+                "team": "app",
+                "severity": "high",
+                "opened_at": t0,
+                "closed_at": t0 + timedelta(hours=48),
+            },
         ]
     )
     assert report["by_team_hours"] == {"app": 48.0, "sre": 18.0}

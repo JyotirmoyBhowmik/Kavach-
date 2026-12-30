@@ -39,9 +39,7 @@ async def import_sbom(
         require_role(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST)
     ),
 ) -> dict[str, Any]:
-    packages = (
-        import_cyclonedx_sbom(document) if fmt == "cyclonedx" else import_spdx_sbom(document)
-    )
+    packages = import_cyclonedx_sbom(document) if fmt == "cyclonedx" else import_spdx_sbom(document)
     return {"format": fmt, "count": len(packages), "packages": packages}
 
 
@@ -58,9 +56,7 @@ async def export_sbom(
         require_role(Role.PLATFORM_ADMIN, Role.TENANT_ADMIN, Role.ANALYST, Role.AUDITOR)
     ),
 ) -> dict[str, Any]:
-    return (
-        export_cyclonedx_sbom(packages) if fmt == "cyclonedx" else export_spdx_sbom(packages)
-    )
+    return export_cyclonedx_sbom(packages) if fmt == "cyclonedx" else export_spdx_sbom(packages)
 
 
 @sbom_vex_v1_router.get(
@@ -77,13 +73,17 @@ async def export_vex(
     session: AsyncSession = Depends(get_tenant_db_session),
 ) -> dict[str, Any]:
     rows = (
-        await session.execute(
-            select(VexSuppression).where(
-                VexSuppression.tenant_id == principal.tenant_id,
-                VexSuppression.active.is_(True),
+        (
+            await session.execute(
+                select(VexSuppression).where(
+                    VexSuppression.tenant_id == principal.tenant_id,
+                    VexSuppression.active.is_(True),
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     payload = [
         {
             "cve_or_advisory_id": r.cve_or_advisory_id,

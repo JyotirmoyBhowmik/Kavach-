@@ -50,8 +50,10 @@ class FairTenantScheduler:
                     break
                 q = queues[tid]
                 taken = 0
-                while q and taken < self.max_items_per_turn and (
-                    len(output) < self.max_total_per_cycle
+                while (
+                    q
+                    and taken < self.max_items_per_turn
+                    and (len(output) < self.max_total_per_cycle)
                 ):
                     output.append((tid, q.popleft()))
                     taken += 1

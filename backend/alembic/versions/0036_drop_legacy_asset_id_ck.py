@@ -30,8 +30,7 @@ def upgrade() -> None:
         "ALTER TABLE asset_identifiers "
         "DROP CONSTRAINT IF EXISTS ck_asset_identifiers_kind_valid;"
     )
-    op.execute(
-        """
+    op.execute("""
         ALTER TABLE asset_identifiers ADD CONSTRAINT ck_asset_identifiers_kind_valid
         CHECK (
             kind IN (
@@ -41,15 +40,13 @@ def upgrade() -> None:
                 'machine_id_hash', 'bios_uuid'
             )
         );
-        """
-    )
+        """)
 
 
 def downgrade() -> None:
     # Older downgrades (0023, 0011, 0010, 0009) drop the double-prefixed constraint by name, so it
     # must exist again. Recreate it with the full current kind list (a superset: nothing is rejected).
-    op.execute(
-        """
+    op.execute("""
         ALTER TABLE asset_identifiers
         ADD CONSTRAINT ck_asset_identifiers_ck_asset_identifiers_kind_valid
         CHECK (
@@ -60,5 +57,4 @@ def downgrade() -> None:
                 'machine_id_hash', 'bios_uuid'
             )
         )
-        """
-    )
+        """)

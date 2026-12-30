@@ -98,8 +98,8 @@ export function ComplianceSection() {
             <span>Configuration Assessment &amp; Compliance</span>
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Openly licensed Linux &amp; Windows hardening checks mapped to PCI DSS, ISO 27001,
-            NIST 800-53, and India DPDP controls (zero proprietary CIS text).
+            Openly licensed Linux &amp; Windows hardening checks mapped to PCI DSS, ISO 27001, NIST
+            800-53, and India DPDP controls (zero proprietary CIS text).
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -109,7 +109,10 @@ export function ComplianceSection() {
             disabled={loading}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
             <span>Refresh</span>
           </button>
           <button

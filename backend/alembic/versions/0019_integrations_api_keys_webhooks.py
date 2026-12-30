@@ -26,8 +26,7 @@ def _enable_tenant_rls(table_name: str, *, allow_auth_lookup: bool = False) -> N
         else ""
     )
     op.execute(f"DROP POLICY IF EXISTS p_{table_name}_tenant_isolation ON {table_name}")
-    op.execute(
-        f"""
+    op.execute(f"""
         CREATE POLICY p_{table_name}_tenant_isolation ON {table_name}
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -37,8 +36,7 @@ def _enable_tenant_rls(table_name: str, *, allow_auth_lookup: bool = False) -> N
             current_setting('app.bypass_rls', true) = 'on'
             {auth_clause}OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         )
-        """
-    )
+        """)
 
 
 def upgrade() -> None:
@@ -404,8 +402,7 @@ def upgrade() -> None:
     )
     _enable_tenant_rls("outbound_webhook_deliveries")
 
-    op.execute(
-        """
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -418,8 +415,7 @@ def upgrade() -> None:
                 TO kavach_app;
             END IF;
         END $$;
-        """
-    )
+        """)
 
 
 def downgrade() -> None:

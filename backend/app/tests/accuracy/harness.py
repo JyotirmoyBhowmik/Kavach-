@@ -267,9 +267,7 @@ def run_accuracy_lab(
             vex_suppressions=vex,
         )
         predicted = {
-            str(d.cve_id or d.advisory_id).upper()
-            for d in decisions
-            if not d.suppressed_by_vex
+            str(d.cve_id or d.advisory_id).upper() for d in decisions if not d.suppressed_by_vex
         }
         expected = {str(c).upper() for c in case.get("expected_cves", [])}
         candidates = {str(c).upper() for c in case.get("candidate_cves", [])}
@@ -351,9 +349,7 @@ def run_accuracy_lab(
             f"Overall recall {overall_metrics['recall']:.4f} < "
             f"{float(ov_th.get('min_recall', 0.95)):.4f}"
         )
-    if overall_metrics["false_positive_rate"] > float(
-        ov_th.get("max_false_positive_rate", 0.05)
-    ):
+    if overall_metrics["false_positive_rate"] > float(ov_th.get("max_false_positive_rate", 0.05)):
         gate_failures.append(
             f"Overall FPR {overall_metrics['false_positive_rate']:.4f} > "
             f"{float(ov_th.get('max_false_positive_rate', 0.05)):.4f}"
@@ -398,9 +394,7 @@ def run_accuracy_lab(
         scorecard_path.write_text(_render_scorecard_markdown(report), encoding="utf-8")
 
     if check_thresholds and gate_failures:
-        raise SystemExit(
-            "Accuracy gate failed:\n" + "\n".join(f"  - {f}" for f in gate_failures)
-        )
+        raise SystemExit("Accuracy gate failed:\n" + "\n".join(f"  - {f}" for f in gate_failures))
     return report
 
 

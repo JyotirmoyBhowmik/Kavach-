@@ -111,8 +111,7 @@ def upgrade() -> None:
         "DROP POLICY IF EXISTS p_tenant_retention_policies_tenant_isolation "
         "ON tenant_retention_policies;"
     )
-    op.execute(
-        """
+    op.execute("""
         CREATE POLICY p_tenant_retention_policies_tenant_isolation ON tenant_retention_policies
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -122,10 +121,8 @@ def upgrade() -> None:
             current_setting('app.bypass_rls', true) = 'on'
             OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         );
-        """
-    )
-    op.execute(
-        """
+        """)
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -133,8 +130,7 @@ def upgrade() -> None:
             END IF;
         END
         $$;
-        """
-    )
+        """)
 
 
 def downgrade() -> None:
@@ -142,8 +138,7 @@ def downgrade() -> None:
         "DROP POLICY IF EXISTS p_tenant_retention_policies_tenant_isolation "
         "ON tenant_retention_policies;"
     )
-    op.execute(
-        """
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -151,6 +146,5 @@ def downgrade() -> None:
             END IF;
         END
         $$;
-        """
-    )
+        """)
     op.drop_table("tenant_retention_policies")

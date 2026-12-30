@@ -125,8 +125,7 @@ def upgrade() -> None:
     op.execute("ALTER TABLE connector_alerts ENABLE ROW LEVEL SECURITY;")
     op.execute("ALTER TABLE connector_alerts FORCE ROW LEVEL SECURITY;")
     op.execute("DROP POLICY IF EXISTS p_connector_alerts_tenant_isolation ON connector_alerts;")
-    op.execute(
-        """
+    op.execute("""
         CREATE POLICY p_connector_alerts_tenant_isolation ON connector_alerts
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -138,8 +137,7 @@ def upgrade() -> None:
             OR current_setting('app.platform_admin', true) = 'true'
             OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         );
-        """
-    )
+        """)
 
     # 3. Replay-protection nonce ledger for /internal/jobs/run
     op.create_table(
@@ -152,8 +150,7 @@ def upgrade() -> None:
     op.create_index("ix_internal_job_nonces_expires_at", "internal_job_nonces", ["expires_at"])
 
     # 4. Ensure kavach_app has privileges on the new tables
-    op.execute(
-        """
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -161,8 +158,7 @@ def upgrade() -> None:
             END IF;
         END
         $$;
-        """
-    )
+        """)
 
 
 def downgrade() -> None:

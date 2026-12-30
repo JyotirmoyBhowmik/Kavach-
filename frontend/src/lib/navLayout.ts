@@ -13,7 +13,13 @@ export const NAV_GROUP_DEFINITIONS: readonly NavGroupDefinition[] = [
   {
     id: 'command',
     label: 'Command & Overview',
-    defaultRouteIds: ['platform-console', 'onboarding', 'executive', 'analyst-dashboard', 'overview'],
+    defaultRouteIds: [
+      'platform-console',
+      'onboarding',
+      'executive',
+      'analyst-dashboard',
+      'overview',
+    ],
   },
   {
     id: 'exposure',

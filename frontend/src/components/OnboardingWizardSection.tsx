@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  Copy,
-  RefreshCw,
-  Rocket,
-  Trash2,
-} from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, Copy, RefreshCw, Rocket, Trash2 } from 'lucide-react';
 import {
   createDemoTenantApi,
   deleteDemoTenantApi,
@@ -124,7 +116,10 @@ export function OnboardingWizardSection() {
           disabled={loading}
           className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
+            aria-hidden="true"
+          />
           <span>Refresh Status</span>
         </button>
       </div>
@@ -275,12 +270,8 @@ export function OnboardingWizardSection() {
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right">
-                      {row.minutes_to_first_agent ?? '—'}
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      {row.minutes_to_first_finding ?? '—'}
-                    </td>
+                    <td className="px-3 py-2 text-right">{row.minutes_to_first_agent ?? '—'}</td>
+                    <td className="px-3 py-2 text-right">{row.minutes_to_first_finding ?? '—'}</td>
                     <td className="px-3 py-2 text-right">
                       {row.minutes_to_first_closed_finding ?? '—'}
                     </td>

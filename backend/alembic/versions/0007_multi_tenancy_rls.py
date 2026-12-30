@@ -45,8 +45,7 @@ ALL_RLS_TABLES: tuple[str, ...] = STRICT_RLS_TABLES + AUTH_LOOKUP_RLS_TABLES
 
 def _drop_all_fks_on_table(table_name: str) -> None:
     """Drop all existing foreign key constraints on a table idempotently before replacing with composite FKs."""
-    op.execute(
-        f"""
+    op.execute(f"""
         DO $$
         DECLARE
             r RECORD;
@@ -60,30 +59,25 @@ def _drop_all_fks_on_table(table_name: str) -> None:
                 EXECUTE format('ALTER TABLE %I DROP CONSTRAINT IF EXISTS %I', '{table_name}', r.conname);
             END LOOP;
         END $$;
-        """
-    )
+        """)
 
 
 def upgrade() -> None:
     # ------------------------------------------------------------------
     # 1. Roles: add platform_admin and tenant_admin; migrate legacy 'admin' -> 'tenant_admin'
     # ------------------------------------------------------------------
-    op.execute(
-        """
+    op.execute("""
         INSERT INTO roles (id, name, description, is_read_only, created_at, updated_at)
         VALUES
             (gen_random_uuid(), 'platform_admin', 'Platform administrator above tenants (provisioning & invites)', false, now(), now()),
             (gen_random_uuid(), 'tenant_admin', 'Full tenant administrator within a single tenant', false, now(), now())
         ON CONFLICT (name) DO NOTHING;
-        """
-    )
-    op.execute(
-        """
+        """)
+    op.execute("""
         UPDATE users
         SET role_id = (SELECT id FROM roles WHERE name = 'tenant_admin')
         WHERE role_id IN (SELECT id FROM roles WHERE name = 'admin');
-        """
-    )
+        """)
     op.execute("DELETE FROM roles WHERE name = 'admin';")
 
     # ------------------------------------------------------------------
@@ -99,8 +93,7 @@ def upgrade() -> None:
             server_default=sa.text("'{}'::jsonb"),
         ),
     )
-    op.execute(
-        f"""
+    op.execute(f"""
         INSERT INTO tenants (id, name, slug, is_active, settings, created_at, updated_at)
         VALUES (
             '{DEFAULT_TENANT_ID}'::uuid,
@@ -112,8 +105,7 @@ def upgrade() -> None:
             now()
         )
         ON CONFLICT (slug) DO NOTHING;
-        """
-    )
+        """)
 
     # ------------------------------------------------------------------
     # 3. Create domains table and backfill a default domain for every tenant
@@ -145,8 +137,7 @@ def upgrade() -> None:
     )
     op.create_index("ix_domains_tenant_id", "domains", ["tenant_id"])
 
-    op.execute(
-        f"""
+    op.execute(f"""
         INSERT INTO domains (id, tenant_id, name, slug, description, created_at, updated_at)
         SELECT
             CASE WHEN t.slug = 'default' THEN '{DEFAULT_DOMAIN_ID}'::uuid ELSE gen_random_uuid() END,
@@ -160,8 +151,7 @@ def upgrade() -> None:
         WHERE NOT EXISTS (
             SELECT 1 FROM domains d WHERE d.tenant_id = t.id AND d.slug = 'default'
         );
-        """
-    )
+        """)
 
     # ------------------------------------------------------------------
     # 4. Rename teams -> groups, backfill domain_id, add composite tenant constraints
@@ -172,14 +162,12 @@ def upgrade() -> None:
     op.rename_table("teams", "groups")
     op.alter_column("groups", "organization_id", new_column_name="tenant_id")
     op.add_column("groups", sa.Column("domain_id", postgresql.UUID(as_uuid=True), nullable=True))
-    op.execute(
-        """
+    op.execute("""
         UPDATE groups g
         SET domain_id = d.id
         FROM domains d
         WHERE d.tenant_id = g.tenant_id AND d.slug = 'default' AND g.domain_id IS NULL;
-        """
-    )
+        """)
     op.alter_column("groups", "domain_id", nullable=False)
     op.create_unique_constraint("uq_groups_tenant_id", "groups", ["tenant_id", "id"])
     op.create_unique_constraint("uq_groups_tenant_slug", "groups", ["tenant_id", "slug"])
@@ -290,15 +278,13 @@ def upgrade() -> None:
             server_default=sa.text("'remediator'"),
         ),
     )
-    op.execute(
-        """
+    op.execute("""
         UPDATE group_memberships gm
         SET role = r.name
         FROM users u
         JOIN roles r ON r.id = u.role_id
         WHERE gm.user_id = u.id AND gm.tenant_id = u.tenant_id;
-        """
-    )
+        """)
     op.create_unique_constraint(
         "uq_group_memberships_tenant_group_user",
         "group_memberships",
@@ -340,21 +326,17 @@ def upgrade() -> None:
         "mfa_recovery_codes",
         sa.Column("tenant_id", postgresql.UUID(as_uuid=True), nullable=True),
     )
-    op.execute(
-        """
+    op.execute("""
         UPDATE mfa_recovery_codes m
         SET tenant_id = u.tenant_id
         FROM users u
         WHERE m.user_id = u.id AND m.tenant_id IS NULL;
-        """
-    )
-    op.execute(
-        f"""
+        """)
+    op.execute(f"""
         UPDATE mfa_recovery_codes
         SET tenant_id = (SELECT id FROM tenants WHERE slug = 'default' LIMIT 1)
         WHERE tenant_id IS NULL;
-        """
-    )
+        """)
     op.alter_column("mfa_recovery_codes", "tenant_id", nullable=False)
     op.create_foreign_key(
         "fk_mfa_recovery_codes_tenant",
@@ -420,21 +402,17 @@ def upgrade() -> None:
     op.execute("DROP INDEX IF EXISTS ix_audit_logs_org_created;")
     op.execute("DROP INDEX IF EXISTS ix_audit_logs_action;")
     op.alter_column("audit_logs", "organization_id", new_column_name="tenant_id")
-    op.execute(
-        """
+    op.execute("""
         UPDATE audit_logs a
         SET tenant_id = u.tenant_id
         FROM users u
         WHERE a.tenant_id IS NULL AND a.actor_user_id = u.id;
-        """
-    )
-    op.execute(
-        """
+        """)
+    op.execute("""
         UPDATE audit_logs
         SET tenant_id = (SELECT id FROM tenants WHERE slug = 'default' LIMIT 1)
         WHERE tenant_id IS NULL;
-        """
-    )
+        """)
     op.alter_column("audit_logs", "tenant_id", nullable=False)
     op.create_foreign_key(
         "fk_audit_logs_tenant",
@@ -445,28 +423,24 @@ def upgrade() -> None:
         ondelete="RESTRICT",
     )
     # PostgreSQL 15+ column-specific SET NULL preserves tenant_id if an actor user is deleted
-    op.execute(
-        """
+    op.execute("""
         ALTER TABLE audit_logs
         ADD CONSTRAINT fk_audit_logs_tenant_actor
         FOREIGN KEY (tenant_id, actor_user_id)
         REFERENCES users (tenant_id, id)
         ON DELETE SET NULL (actor_user_id);
-        """
-    )
+        """)
     op.create_index("ix_audit_logs_tenant_id", "audit_logs", ["tenant_id"])
     op.create_index("ix_audit_logs_tenant_created", "audit_logs", ["tenant_id", "created_at"])
     op.create_index("ix_audit_logs_action", "audit_logs", ["tenant_id", "action"])
-    op.execute(
-        """
+    op.execute("""
         CREATE OR REPLACE FUNCTION prevent_audit_logs_mutation()
         RETURNS trigger AS $$
         BEGIN
             RAISE EXCEPTION 'audit_logs is append-only; UPDATE and DELETE are prohibited for tenant %', OLD.tenant_id;
         END;
         $$ LANGUAGE plpgsql;
-        """
-    )
+        """)
     op.execute("ALTER TABLE audit_logs ENABLE TRIGGER trg_audit_logs_append_only;")
 
     # ------------------------------------------------------------------
@@ -497,13 +471,11 @@ def upgrade() -> None:
     op.create_index(
         "ix_assets_tenant_env_crit", "assets", ["tenant_id", "environment", "criticality"]
     )
-    op.execute(
-        """
+    op.execute("""
         CREATE UNIQUE INDEX ux_assets_tenant_active_name
         ON assets (tenant_id, name)
         WHERE deleted_at IS NULL;
-        """
-    )
+        """)
 
     # ------------------------------------------------------------------
     # 12. vulnerabilities: tenant_id + composite unique key
@@ -554,15 +526,13 @@ def upgrade() -> None:
         ["tenant_id", "id"],
         ondelete="RESTRICT",
     )
-    op.execute(
-        """
+    op.execute("""
         ALTER TABLE scans
         ADD CONSTRAINT fk_scans_tenant_uploader
         FOREIGN KEY (tenant_id, uploaded_by_user_id)
         REFERENCES users (tenant_id, id)
         ON DELETE SET NULL (uploaded_by_user_id);
-        """
-    )
+        """)
     op.create_index("ix_scans_tenant_id", "scans", ["tenant_id"])
     op.create_index("ix_scans_tenant_created", "scans", ["tenant_id", "created_at"])
     op.create_index("ix_scans_tenant_group", "scans", ["tenant_id", "owner_group_id"])
@@ -601,15 +571,13 @@ def upgrade() -> None:
         ["tenant_id", "id"],
         ondelete="RESTRICT",
     )
-    op.execute(
-        """
+    op.execute("""
         ALTER TABLE findings
         ADD CONSTRAINT fk_findings_tenant_last_scan
         FOREIGN KEY (tenant_id, last_scan_id)
         REFERENCES scans (tenant_id, id)
         ON DELETE SET NULL (last_scan_id);
-        """
-    )
+        """)
     op.create_index("ix_findings_tenant_id", "findings", ["tenant_id"])
     op.create_index(
         "ix_findings_tenant_status_sev", "findings", ["tenant_id", "status", "severity"]
@@ -655,15 +623,13 @@ def upgrade() -> None:
         ),
         sa.UniqueConstraint("tenant_id", "token_hash", name="uq_tenant_invites_tenant_hash"),
     )
-    op.execute(
-        """
+    op.execute("""
         ALTER TABLE tenant_invites
         ADD CONSTRAINT fk_tenant_invites_tenant_inviter
         FOREIGN KEY (tenant_id, invited_by_user_id)
         REFERENCES users (tenant_id, id)
         ON DELETE SET NULL (invited_by_user_id);
-        """
-    )
+        """)
     op.create_index("ix_tenant_invites_tenant_id", "tenant_invites", ["tenant_id"])
     op.create_index("ix_tenant_invites_token_hash", "tenant_invites", ["token_hash"])
     op.create_index("ix_tenant_invites_tenant_email", "tenant_invites", ["tenant_id", "email"])
@@ -675,8 +641,7 @@ def upgrade() -> None:
         op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;")
         op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY;")
         op.execute(f"DROP POLICY IF EXISTS p_{table}_tenant_isolation ON {table};")
-        op.execute(
-            f"""
+        op.execute(f"""
             CREATE POLICY p_{table}_tenant_isolation ON {table}
             USING (
                 current_setting('app.bypass_rls', true) = 'on'
@@ -686,15 +651,13 @@ def upgrade() -> None:
                 current_setting('app.bypass_rls', true) = 'on'
                 OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
             );
-            """
-        )
+            """)
 
     for table in AUTH_LOOKUP_RLS_TABLES:
         op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;")
         op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY;")
         op.execute(f"DROP POLICY IF EXISTS p_{table}_tenant_isolation ON {table};")
-        op.execute(
-            f"""
+        op.execute(f"""
             CREATE POLICY p_{table}_tenant_isolation ON {table}
             USING (
                 current_setting('app.bypass_rls', true) = 'on'
@@ -706,14 +669,12 @@ def upgrade() -> None:
                 OR current_setting('app.auth_lookup', true) = 'on'
                 OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
             );
-            """
-        )
+            """)
 
     # ------------------------------------------------------------------
     # 17. Provision non-owner NOBYPASSRLS application role (kavach_app)
     # ------------------------------------------------------------------
-    op.execute(
-        """
+    op.execute("""
         DO $$
         BEGIN
             IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -727,10 +688,8 @@ def upgrade() -> None:
                 -- create the non-owner role via Neon console and grant kavach_app privileges.
                 RAISE NOTICE 'Skipping CREATE ROLE kavach_app due to managed host privileges';
         END $$;
-        """
-    )
-    op.execute(
-        """
+        """)
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -754,8 +713,7 @@ def upgrade() -> None:
                 GRANT SELECT, INSERT ON audit_logs TO kavach_app;
             END IF;
         END $$;
-        """
-    )
+        """)
 
 
 def downgrade() -> None:
@@ -861,18 +819,14 @@ def downgrade() -> None:
     op.rename_table("tenants", "organizations")
 
     # Restore legacy admin role
-    op.execute(
-        """
+    op.execute("""
         INSERT INTO roles (id, name, description, is_read_only, created_at, updated_at)
         VALUES (gen_random_uuid(), 'admin', 'Full tenant administrator', false, now(), now())
         ON CONFLICT (name) DO NOTHING;
-        """
-    )
-    op.execute(
-        """
+        """)
+    op.execute("""
         UPDATE users
         SET role_id = (SELECT id FROM roles WHERE name = 'admin')
         WHERE role_id IN (SELECT id FROM roles WHERE name IN ('tenant_admin', 'platform_admin'));
-        """
-    )
+        """)
     op.execute("DELETE FROM roles WHERE name IN ('tenant_admin', 'platform_admin');")

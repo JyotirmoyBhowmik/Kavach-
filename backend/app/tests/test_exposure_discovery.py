@@ -111,8 +111,6 @@ def test_exposure_feeds_into_risk_scoring_engine() -> None:
     exposed = compute_finding_risk_score(
         RiskScoreInputs(cvss_score=6.0, internet_exposed=False, runtime_context=ctx)
     )
-    internal = compute_finding_risk_score(
-        RiskScoreInputs(cvss_score=6.0, internet_exposed=False)
-    )
+    internal = compute_finding_risk_score(RiskScoreInputs(cvss_score=6.0, internet_exposed=False))
     assert exposed.score > internal.score
     assert "internet-exposed" in exposed.reasons

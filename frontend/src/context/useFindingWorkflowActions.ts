@@ -431,17 +431,16 @@ export function useFindingWorkflowActions(args: FindingWorkflowHookArgs) {
       const nextVerifications: FindingVerification[] = createdVerRecord
         ? [createdVerRecord, ...(detail.verifications ?? [])]
         : status === 'verified' || isReopening
-          ? (detail.verifications ?? []).map(
-              (v): FindingVerification =>
-                v.status === 'scheduled' || v.status === 'verifying'
-                  ? {
-                      ...v,
-                      status: status === 'verified' ? 'verified' : 'regressed',
-                      completed_at: now,
-                      updated_at: now,
-                      evidence: nextVerificationEvidence ?? v.evidence,
-                    }
-                  : v,
+          ? (detail.verifications ?? []).map((v): FindingVerification =>
+              v.status === 'scheduled' || v.status === 'verifying'
+                ? {
+                    ...v,
+                    status: status === 'verified' ? 'verified' : 'regressed',
+                    completed_at: now,
+                    updated_at: now,
+                    evidence: nextVerificationEvidence ?? v.evidence,
+                  }
+                : v,
             )
           : (detail.verifications ?? []);
       return {

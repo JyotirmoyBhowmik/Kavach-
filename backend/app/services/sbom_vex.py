@@ -23,9 +23,7 @@ def export_cyclonedx_sbom(
         if pkg.get("purl"):
             comp["purl"] = str(pkg["purl"])
         if pkg.get("ecosystem"):
-            comp["properties"] = [
-                {"name": "kavach:ecosystem", "value": str(pkg["ecosystem"])}
-            ]
+            comp["properties"] = [{"name": "kavach:ecosystem", "value": str(pkg["ecosystem"])}]
         components.append(comp)
     return {
         "bomFormat": "CycloneDX",
@@ -155,10 +153,10 @@ def import_openvex(doc: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         vuln = st.get("vulnerability")
         cve = (
-            str(vuln.get("name") or "")
-            if isinstance(vuln, dict)
-            else str(vuln or "")
-        ).strip().upper()
+            (str(vuln.get("name") or "") if isinstance(vuln, dict) else str(vuln or ""))
+            .strip()
+            .upper()
+        )
         if not cve:
             continue
         products = st.get("products") or []
@@ -198,9 +196,7 @@ def export_csaf_vex(
             "product_status": {product_status_key: [prod_id]},
         }
         if st.get("justification"):
-            vuln_obj["flags"] = [
-                {"label": str(st["justification"]), "product_ids": [prod_id]}
-            ]
+            vuln_obj["flags"] = [{"label": str(st["justification"]), "product_ids": [prod_id]}]
         vulns.append(vuln_obj)
     return {
         "document": {

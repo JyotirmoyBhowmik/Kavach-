@@ -141,9 +141,7 @@ export function ExposureSection() {
 
       {canManage && (
         <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-5">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Verify External Domain Ownership
-          </h2>
+          <h2 className="text-sm font-semibold text-slate-900">Verify External Domain Ownership</h2>
           <form onSubmit={(e) => void handleRegister(e)} className="flex flex-wrap gap-2">
             <input
               type="text"

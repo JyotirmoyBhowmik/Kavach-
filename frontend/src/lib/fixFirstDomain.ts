@@ -24,11 +24,15 @@ export function estimateEffortScore(action: FleetPatchAction): number {
   return Number((1 + Math.log2(hostFactor) * 0.5 + rebootPenalty).toFixed(2));
 }
 
-export function buildFixFirstRows(actions: readonly FleetPatchAction[], limit: number): FixFirstRow[] {
+export function buildFixFirstRows(
+  actions: readonly FleetPatchAction[],
+  limit: number,
+): FixFirstRow[] {
   const scored = actions.map((action) => {
     const effortScore = estimateEffortScore(action);
     const riskReduction = Number(action.total_risk_reduction.toFixed(1));
-    const ratio = effortScore > 0 ? Number((riskReduction / effortScore).toFixed(2)) : riskReduction;
+    const ratio =
+      effortScore > 0 ? Number((riskReduction / effortScore).toFixed(2)) : riskReduction;
     const reasonParts: string[] = [];
     if (action.has_kev) reasonParts.push('KEV');
     if (action.highest_cvss !== null) reasonParts.push(`CVSS ${action.highest_cvss.toFixed(1)}`);
@@ -40,8 +44,15 @@ export function buildFixFirstRows(actions: readonly FleetPatchAction[], limit: n
     );
     if (action.reboot_required) reasonParts.push('reboot required');
 
-    const owner = action.asset_names.length === 1 ? (action.asset_names[0] ?? 'Platform') : 'Fleet Ops';
-    const sla = action.has_kev ? 'KEV / 7d' : riskReduction >= 80 ? '7d' : riskReduction >= 40 ? '14d' : '30d';
+    const owner =
+      action.asset_names.length === 1 ? (action.asset_names[0] ?? 'Platform') : 'Fleet Ops';
+    const sla = action.has_kev
+      ? 'KEV / 7d'
+      : riskReduction >= 80
+        ? '7d'
+        : riskReduction >= 40
+          ? '14d'
+          : '30d';
 
     return {
       rank: 0,

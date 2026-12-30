@@ -152,23 +152,19 @@ export function validateRatingConfig(cfg: RatingConfig): string | null {
   if (cfg.risk_score_weight <= 0 && cfg.kev_extra_weight <= 0 && cfg.exposure_extra_weight <= 0) {
     return 'At least one rating weight must be strictly positive.';
   }
-  if (
-    !(
-      cfg.low_diminishing_cap <= cfg.medium_diminishing_cap &&
-      cfg.medium_diminishing_cap <= cfg.high_diminishing_cap &&
-      cfg.high_diminishing_cap <= cfg.critical_diminishing_cap
-    )
-  ) {
+  if (!(
+    cfg.low_diminishing_cap <= cfg.medium_diminishing_cap &&
+    cfg.medium_diminishing_cap <= cfg.high_diminishing_cap &&
+    cfg.high_diminishing_cap <= cfg.critical_diminishing_cap
+  )) {
     return 'Diminishing caps must be non-decreasing: low <= medium <= high <= critical.';
   }
-  if (
-    !(
-      cfg.grade_a_min > cfg.grade_b_min &&
-      cfg.grade_b_min > cfg.grade_c_min &&
-      cfg.grade_c_min > cfg.grade_d_min &&
-      cfg.grade_d_min > 0
-    )
-  ) {
+  if (!(
+    cfg.grade_a_min > cfg.grade_b_min &&
+    cfg.grade_b_min > cfg.grade_c_min &&
+    cfg.grade_c_min > cfg.grade_d_min &&
+    cfg.grade_d_min > 0
+  )) {
     return 'Grade thresholds must strictly decrease: A > B > C > D > 0.';
   }
   return null;

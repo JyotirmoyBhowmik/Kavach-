@@ -33,10 +33,20 @@ _V3_ALLOWED: dict[str, dict[str, str]] = {
     "I": {"H": "High", "L": "Low", "N": "None"},
     "A": {"H": "High", "L": "Low", "N": "None"},
     # Temporal
-    "E": {"X": "Not Defined", "U": "Unproven", "P": "Proof-of-Concept", "F": "Functional",
-          "H": "High"},
-    "RL": {"X": "Not Defined", "O": "Official Fix", "T": "Temporary Fix",
-           "W": "Workaround", "U": "Unavailable"},
+    "E": {
+        "X": "Not Defined",
+        "U": "Unproven",
+        "P": "Proof-of-Concept",
+        "F": "Functional",
+        "H": "High",
+    },
+    "RL": {
+        "X": "Not Defined",
+        "O": "Official Fix",
+        "T": "Temporary Fix",
+        "W": "Workaround",
+        "U": "Unavailable",
+    },
     "RC": {"X": "Not Defined", "U": "Unknown", "R": "Reasonable", "C": "Confirmed"},
     # Environmental
     "CR": {"X": "Not Defined", "L": "Low", "M": "Medium", "H": "High"},
@@ -318,20 +328,12 @@ def calculate_cvss_v31_environmental_score(vector: str | None) -> float | None:
 
     pr = (_PR_C if ms == "C" else _PR_U)[_eff("MPR", "PR")]
     m_expl = (
-        8.22
-        * _AV_W[_eff("MAV", "AV")]
-        * _AC_W[_eff("MAC", "AC")]
-        * pr
-        * _UI_W[_eff("MUI", "UI")]
+        8.22 * _AV_W[_eff("MAV", "AV")] * _AC_W[_eff("MAC", "AC")] * pr * _UI_W[_eff("MUI", "UI")]
     )
     e_w = _V3_E_W.get(m.get("E", "X"), 1.0)
     rl_w = _V3_RL_W.get(m.get("RL", "X"), 1.0)
     rc_w = _V3_RC_W.get(m.get("RC", "X"), 1.0)
-    raw = (
-        min(m_impact + m_expl, 10.0)
-        if ms == "U"
-        else min(1.08 * (m_impact + m_expl), 10.0)
-    )
+    raw = min(m_impact + m_expl, 10.0) if ms == "U" else min(1.08 * (m_impact + m_expl), 10.0)
     return _roundup_v31(_roundup_v31(raw) * e_w * rl_w * rc_w)
 
 
@@ -372,9 +374,11 @@ def _v4_macro_vector(m: dict[str, str]) -> str:
 
     if av == "N" and pr == "N" and ui == "N":
         eq1 = "0"
-    elif (av == "N" or pr == "N" or ui == "N") and not (
-        av == "N" and pr == "N" and ui == "N"
-    ) and av != "P":
+    elif (
+        (av == "N" or pr == "N" or ui == "N")
+        and not (av == "N" and pr == "N" and ui == "N")
+        and av != "P"
+    ):
         eq1 = "1"
     else:
         eq1 = "2"
@@ -447,12 +451,14 @@ def calculate_cvss_v40_score(vector: str | None) -> float | None:
     next_eq = [
         f"{eq1 + 1}{eq2}{eq3}{eq4}{eq5}{eq6}",
         f"{eq1}{eq2 + 1}{eq3}{eq4}{eq5}{eq6}",
-        f"{eq1}{eq2}{eq3 + 1}{eq4}{eq5}{eq6 + 1}"
-        if (eq3 == 1 and eq6 == 0)
-        else (
-            f"{eq1}{eq2}{eq3 + 1}{eq4}{eq5}{eq6}"
-            if (eq3 == 0 and eq6 == 1)
-            else f"{eq1}{eq2}{eq3 + 1}{eq4}{eq5}{eq6}"
+        (
+            f"{eq1}{eq2}{eq3 + 1}{eq4}{eq5}{eq6 + 1}"
+            if (eq3 == 1 and eq6 == 0)
+            else (
+                f"{eq1}{eq2}{eq3 + 1}{eq4}{eq5}{eq6}"
+                if (eq3 == 0 and eq6 == 1)
+                else f"{eq1}{eq2}{eq3 + 1}{eq4}{eq5}{eq6}"
+            )
         ),
         f"{eq1}{eq2}{eq3}{eq4 + 1}{eq5}{eq6}",
         f"{eq1}{eq2}{eq3}{eq4}{eq5 + 1}{eq6}",
@@ -464,9 +470,11 @@ def calculate_cvss_v40_score(vector: str | None) -> float | None:
         lower_scores = [
             CVSS40_LOOKUP.get(next_eq[0]),
             CVSS40_LOOKUP.get(next_eq[1]),
-            max(cand_left, cand_right)
-            if (cand_left is not None and cand_right is not None)
-            else (cand_left or cand_right),
+            (
+                max(cand_left, cand_right)
+                if (cand_left is not None and cand_right is not None)
+                else (cand_left or cand_right)
+            ),
             CVSS40_LOOKUP.get(next_eq[3]),
             CVSS40_LOOKUP.get(next_eq[4]),
         ]

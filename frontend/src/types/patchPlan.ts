@@ -1,10 +1,7 @@
 export type FixStatus = 'fix_available' | 'no_fix_available' | 'wont_fix';
 
 export type FleetPatchSortKey =
-  | 'risk_reduction'
-  | 'cves_resolved'
-  | 'hosts_affected'
-  | 'highest_cvss';
+  'risk_reduction' | 'cves_resolved' | 'hosts_affected' | 'highest_cvss';
 
 export interface PatchPlanItem {
   package_name: string;

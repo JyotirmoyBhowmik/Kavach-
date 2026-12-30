@@ -668,6 +668,7 @@ _MAVEN_QUAL_ORDER: dict[str, int] = {
 
 def compare_maven(v1: str, v2: str) -> int:
     """Compare Maven artifact versions honoring alpha/beta/rc/snapshot < GA < sp ordering."""
+
     def _parts(raw: str) -> tuple[list[int], int, int]:
         s = (raw or "").strip().lower()
         nums_str, sep, qual = s.partition("-")

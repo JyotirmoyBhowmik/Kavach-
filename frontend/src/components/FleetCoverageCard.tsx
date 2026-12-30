@@ -41,9 +41,7 @@ export function FleetCoverageCard() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Eye className="h-4 w-4 text-slate-600" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-slate-900">
-            Fleet Coverage &amp; Freshness
-          </h2>
+          <h2 className="text-sm font-semibold text-slate-900">Fleet Coverage &amp; Freshness</h2>
         </div>
         <button
           type="button"

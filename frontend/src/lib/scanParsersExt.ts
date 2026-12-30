@@ -273,8 +273,7 @@ export function parseSarifScan(content: string): ParsedScanOutput {
       const locations = itemObj.locations;
       if (Array.isArray(locations) && locations[0] && typeof locations[0] === 'object') {
         const phys = (locations[0] as Record<string, unknown>).physicalLocation as
-          | Record<string, unknown>
-          | undefined;
+          Record<string, unknown> | undefined;
         const uri = (phys?.artifactLocation as { uri?: string } | undefined)?.uri;
         const line = (phys?.region as { startLine?: number } | undefined)?.startLine;
         if (uri) location = line ? `${uri}:${String(line)}` : uri;

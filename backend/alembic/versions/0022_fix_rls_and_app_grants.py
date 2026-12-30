@@ -48,8 +48,7 @@ _GRANT_TABLES: tuple[str, ...] = (
 
 def _apply_canonical_policy(table_name: str, policy_name: str) -> None:
     op.execute(f"DROP POLICY IF EXISTS {policy_name} ON {table_name};")
-    op.execute(
-        f"""
+    op.execute(f"""
         CREATE POLICY {policy_name} ON {table_name}
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -59,8 +58,7 @@ def _apply_canonical_policy(table_name: str, policy_name: str) -> None:
             current_setting('app.bypass_rls', true) = 'on'
             OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         );
-        """
-    )
+        """)
 
 
 def upgrade() -> None:
@@ -71,8 +69,7 @@ def upgrade() -> None:
         _apply_canonical_policy(table_name, f"tenant_isolation_{table_name}")
 
     for table_name in _GRANT_TABLES:
-        op.execute(
-            f"""
+        op.execute(f"""
             DO $$
             BEGIN
                 IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -80,11 +77,9 @@ def upgrade() -> None:
                 END IF;
             END
             $$;
-            """
-        )
+            """)
 
-    op.execute(
-        """
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -93,14 +88,12 @@ def upgrade() -> None:
             END IF;
         END
         $$;
-        """
-    )
+        """)
 
 
 def downgrade() -> None:
     for table_name in _GRANT_TABLES:
-        op.execute(
-            f"""
+        op.execute(f"""
             DO $$
             BEGIN
                 IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -108,14 +101,12 @@ def downgrade() -> None:
                 END IF;
             END
             $$;
-            """
-        )
+            """)
 
     for table_name in _P_STYLE_TABLES:
         policy_name = f"p_{table_name}_tenant_isolation"
         op.execute(f"DROP POLICY IF EXISTS {policy_name} ON {table_name};")
-        op.execute(
-            f"""
+        op.execute(f"""
             CREATE POLICY {policy_name} ON {table_name}
             USING (
                 current_setting('app.platform_admin', true) = 'true'
@@ -125,14 +116,12 @@ def downgrade() -> None:
                 current_setting('app.platform_admin', true) = 'true'
                 OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
             );
-            """
-        )
+            """)
 
     for table_name in _TENANT_ISOLATION_STYLE_TABLES:
         policy_name = f"tenant_isolation_{table_name}"
         op.execute(f"DROP POLICY IF EXISTS {policy_name} ON {table_name};")
-        op.execute(
-            f"""
+        op.execute(f"""
             CREATE POLICY {policy_name} ON {table_name}
             USING (
                 current_setting('app.bypass_rls', true) = 'true'
@@ -142,13 +131,11 @@ def downgrade() -> None:
                 current_setting('app.bypass_rls', true) = 'true'
                 OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
             );
-            """
-        )
+            """)
 
     # Default privileges granted in upgrade() survive table drops; without this a later re-upgrade
     # would give kavach_app UPDATE/DELETE on append-only tables such as audit_logs.
-    op.execute(
-        """
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -157,5 +144,4 @@ def downgrade() -> None:
             END IF;
         END
         $$;
-        """
-    )
+        """)

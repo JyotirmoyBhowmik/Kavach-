@@ -104,8 +104,7 @@ def upgrade() -> None:
 
     op.execute("ALTER TABLE platform_acting_sessions ENABLE ROW LEVEL SECURITY;")
     op.execute("ALTER TABLE platform_acting_sessions FORCE ROW LEVEL SECURITY;")
-    op.execute(
-        """
+    op.execute("""
         CREATE POLICY p_platform_acting_sessions_isolation ON platform_acting_sessions
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -114,10 +113,8 @@ def upgrade() -> None:
         WITH CHECK (
             current_setting('app.bypass_rls', true) = 'on'
         );
-        """
-    )
-    op.execute(
-        """
+        """)
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -126,8 +123,7 @@ def upgrade() -> None:
             END IF;
         END
         $$;
-        """
-    )
+        """)
 
     # ------------------------------------------------------------------
     # 3. platform_audit_logs (append-only, strictly platform_admin visibility)
@@ -183,34 +179,27 @@ def upgrade() -> None:
         ["action", sa.text("created_at DESC")],
     )
 
-    op.execute(
-        """
+    op.execute("""
         CREATE OR REPLACE FUNCTION prevent_platform_audit_logs_mutation()
         RETURNS TRIGGER AS $$
         BEGIN
             RAISE EXCEPTION 'platform_audit_logs is append-only; UPDATE and DELETE operations are forbidden';
         END;
         $$ LANGUAGE plpgsql;
-        """
-    )
-    op.execute(
-        """
+        """)
+    op.execute("""
         CREATE TRIGGER trg_platform_audit_logs_append_only
         BEFORE UPDATE OR DELETE ON platform_audit_logs
         FOR EACH ROW EXECUTE FUNCTION prevent_platform_audit_logs_mutation();
-        """
-    )
+        """)
     op.execute("ALTER TABLE platform_audit_logs ENABLE ROW LEVEL SECURITY;")
     op.execute("ALTER TABLE platform_audit_logs FORCE ROW LEVEL SECURITY;")
-    op.execute(
-        """
+    op.execute("""
         CREATE POLICY p_platform_audit_logs_platform_only ON platform_audit_logs
         USING (current_setting('app.bypass_rls', true) = 'on')
         WITH CHECK (current_setting('app.bypass_rls', true) = 'on');
-        """
-    )
-    op.execute(
-        """
+        """)
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -219,8 +208,7 @@ def upgrade() -> None:
             END IF;
         END
         $$;
-        """
-    )
+        """)
 
     # ------------------------------------------------------------------
     # 4. platform_alerts (alerts raised on acting sessions & suspensions)
@@ -257,15 +245,12 @@ def upgrade() -> None:
     )
     op.execute("ALTER TABLE platform_alerts ENABLE ROW LEVEL SECURITY;")
     op.execute("ALTER TABLE platform_alerts FORCE ROW LEVEL SECURITY;")
-    op.execute(
-        """
+    op.execute("""
         CREATE POLICY p_platform_alerts_platform_only ON platform_alerts
         USING (current_setting('app.bypass_rls', true) = 'on')
         WITH CHECK (current_setting('app.bypass_rls', true) = 'on');
-        """
-    )
-    op.execute(
-        """
+        """)
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -274,8 +259,7 @@ def upgrade() -> None:
             END IF;
         END
         $$;
-        """
-    )
+        """)
 
 
 def downgrade() -> None:

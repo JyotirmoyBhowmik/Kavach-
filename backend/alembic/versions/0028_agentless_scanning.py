@@ -52,8 +52,7 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint("control_key = 'global'", name="ck_platform_scan_controls_singleton"),
     )
-    op.execute(
-        """
+    op.execute("""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -61,8 +60,7 @@ def upgrade() -> None:
             END IF;
         END
         $$;
-        """
-    )
+        """)
 
     op.create_table(
         "tenant_scan_controls",
@@ -421,8 +419,7 @@ def upgrade() -> None:
         op.execute(f"ALTER TABLE {table_name} ENABLE ROW LEVEL SECURITY;")
         op.execute(f"ALTER TABLE {table_name} FORCE ROW LEVEL SECURITY;")
         op.execute(f"DROP POLICY IF EXISTS p_{table_name}_tenant_isolation ON {table_name};")
-        op.execute(
-            f"""
+        op.execute(f"""
             CREATE POLICY p_{table_name}_tenant_isolation ON {table_name}
             USING (
                 current_setting('app.bypass_rls', true) = 'on'
@@ -432,10 +429,8 @@ def upgrade() -> None:
                 current_setting('app.bypass_rls', true) = 'on'
                 OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
             );
-            """
-        )
-        op.execute(
-            f"""
+            """)
+        op.execute(f"""
             DO $$
             BEGIN
                 IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -443,15 +438,13 @@ def upgrade() -> None:
                 END IF;
             END
             $$;
-            """
-        )
+            """)
 
 
 def downgrade() -> None:
     for table_name in _TENANT_TABLES:
         op.execute(f"DROP POLICY IF EXISTS p_{table_name}_tenant_isolation ON {table_name};")
-        op.execute(
-            f"""
+        op.execute(f"""
             DO $$
             BEGIN
                 IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -459,8 +452,7 @@ def downgrade() -> None:
                 END IF;
             END
             $$;
-            """
-        )
+            """)
 
     op.drop_table("scan_jobs")
     op.drop_table("scan_schedules")

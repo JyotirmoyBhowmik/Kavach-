@@ -6,10 +6,7 @@ import {
   reviewAccuracyFeedbackApi,
 } from '../api/matchingApi';
 import { useAuth } from '../context/AuthContext';
-import {
-  formatAccuracyPercent,
-  formatFeedbackStatusLabel,
-} from '../lib/accuracyDomain';
+import { formatAccuracyPercent, formatFeedbackStatusLabel } from '../lib/accuracyDomain';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import type {
   AccuracyFeedbackItem,
@@ -25,7 +22,9 @@ export function AccuracyScorecardSection() {
   const [tab, setTab] = useState<'scorecard' | 'queue'>('scorecard');
   const [scorecard, setScorecard] = useState<AccuracyScorecard | null>(null);
   const [feedbackItems, setFeedbackItems] = useState<AccuracyFeedbackItem[]>([]);
-  const [statusFilter, setStatusFilter] = useState<AccuracyFeedbackStatus | 'all'>('pending_review');
+  const [statusFilter, setStatusFilter] = useState<AccuracyFeedbackStatus | 'all'>(
+    'pending_review',
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -106,7 +105,10 @@ export function AccuracyScorecardSection() {
           disabled={loading}
           className="inline-flex min-h-9 items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
+            aria-hidden="true"
+          />
           <span>Refresh</span>
         </button>
       </div>
@@ -346,8 +348,8 @@ export function AccuracyScorecardSection() {
                   </div>
                   <p className="text-sm text-slate-700">{item.reason}</p>
                   <p className="text-xs text-slate-500">
-                    Reported by {item.reported_by_email ?? 'unknown'} · Distro:{' '}
-                    {item.distro ?? '—'} · Fixed: {item.fixed_version ?? '—'}
+                    Reported by {item.reported_by_email ?? 'unknown'} · Distro: {item.distro ?? '—'}{' '}
+                    · Fixed: {item.fixed_version ?? '—'}
                   </p>
 
                   {canReview && item.status === 'pending_review' && (

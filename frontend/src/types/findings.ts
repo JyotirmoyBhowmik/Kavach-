@@ -8,12 +8,7 @@ export type ExceptionStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 
 export type SlaStatus = 'ok' | 'approaching' | 'overdue' | 'closed' | 'none';
 
 export type VerificationStatus =
-  | 'none'
-  | 'scheduled'
-  | 'verifying'
-  | 'verified'
-  | 'regressed'
-  | 'not_verified';
+  'none' | 'scheduled' | 'verifying' | 'verified' | 'regressed' | 'not_verified';
 
 export type VerificationMethod = 'agent_inventory' | 'agentless_rescan' | 'next_scan' | 'manual';
 
@@ -120,19 +115,10 @@ export type VexJustification =
   | 'wont_fix';
 
 export type MatchJobStatusValue =
-  | 'idle'
-  | 'pending'
-  | 'running'
-  | 'partial'
-  | 'completed'
-  | 'failed';
+  'idle' | 'pending' | 'running' | 'partial' | 'completed' | 'failed';
 
 export type MatchTriggerType =
-  | 'kb_update'
-  | 'inventory_change'
-  | 'vex_change'
-  | 'manual'
-  | 'scheduler';
+  'kb_update' | 'inventory_change' | 'vex_change' | 'manual' | 'scheduler';
 
 export interface MatchAffectedPackageEvidence {
   advisory_id: string;

@@ -148,10 +148,10 @@ export function FindingDetailContainer({
   const isFindingDetail = (value: unknown): value is FindingDetail =>
     Boolean(
       value &&
-        typeof value === 'object' &&
-        'id' in value &&
-        'status' in value &&
-        'activities' in value,
+      typeof value === 'object' &&
+      'id' in value &&
+      'status' in value &&
+      'activities' in value,
     );
 
   const runDetailMutation = async (action: () => Promise<unknown>, successMsg?: string) => {

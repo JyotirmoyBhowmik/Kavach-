@@ -76,9 +76,9 @@ def open_corpus_case_pr(
         existing = {str(c.get("id")) for c in corpus.get("cases", [])}
         if case_id not in existing:
             corpus.setdefault("cases", []).append(corpus_case)
-        updated = base64.b64encode(
-            (json.dumps(corpus, indent=2) + "\n").encode("utf-8")
-        ).decode("ascii")
+        updated = base64.b64encode((json.dumps(corpus, indent=2) + "\n").encode("utf-8")).decode(
+            "ascii"
+        )
         _gh_request(
             "PUT",
             f"{api}/contents/{corpus_repo_path}",

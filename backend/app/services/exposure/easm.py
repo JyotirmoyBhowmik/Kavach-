@@ -95,9 +95,7 @@ def fetch_ct_subdomains(
     if not allowed:
         return {"ok": False, "error": reason, "subdomains": []}
     url = f"https://crt.sh/?q=%25.{auth.domain}&output=json"
-    req = urllib.request.Request(  # noqa: S310
-        url, headers={"User-Agent": "Kavach-EASM/1.0"}
-    )
+    req = urllib.request.Request(url, headers={"User-Agent": "Kavach-EASM/1.0"})  # noqa: S310
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
             entries = json.loads(resp.read(4_000_000).decode("utf-8", errors="replace"))
