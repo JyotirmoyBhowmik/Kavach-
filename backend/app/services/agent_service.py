@@ -333,6 +333,11 @@ class AgentService:
             agent = await self._repo.get_agent_by_id_for_auth(parsed_id)
             if agent is not None:
                 await self._repo.bind_tenant_rls(agent.tenant_id)
+                if agent.status == AgentStatus.REVOKED.value:
+                    raise AuthenticationError(
+                        "Agent has been revoked.",
+                        code=ErrorCode.AGENT_REVOKED,
+                    )
                 claims = verify_agent_pop_jwt_claims(
                     authorization_header=authorization_header,
                     pop_public_key_jwk=agent.pop_public_key_jwk,

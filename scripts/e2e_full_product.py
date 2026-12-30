@@ -159,7 +159,17 @@ def main() -> int:
         run_cmd(["docker", "compose", "exec", "-T", "api", "mkdir", "-p", "/tmp/kavach-e2e"])
         run_cmd(["docker", "compose", "cp", "scripts/e2e/.", "api:/tmp/kavach-e2e/"])
         sync_proc = run_cmd(
-            ["docker", "compose", "exec", "-T", "api", "python", "/tmp/kavach-e2e/run_offline_kb_sync.py"],
+            [
+                "docker",
+                "compose",
+                "exec",
+                "-T",
+                "-e",
+                "PYTHONPATH=/app",
+                "api",
+                "python",
+                "/tmp/kavach-e2e/run_offline_kb_sync.py",
+            ],
             timeout=120,
         )
         sync_report = json.loads(sync_proc.stdout)
