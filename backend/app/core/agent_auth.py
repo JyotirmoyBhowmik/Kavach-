@@ -294,11 +294,11 @@ def verify_agent_pop_jwt_claims(
             leeway=clock_skew_seconds,
             options={"require": ["sub", "tid", "jti", "exp", "iat", "ath", "htm", "htu"]},
         )
-    except KavachError:
+    except KavachError as exc:
         raise AuthenticationError(
             "Agent PoP-JWT public key configuration is invalid.",
             code=ErrorCode.AGENT_CERT_INVALID,
-        )
+        ) from exc
     except Exception as exc:
         raise AuthenticationError(
             "Agent PoP-JWT verification failed.",

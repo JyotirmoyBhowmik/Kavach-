@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 RangeCheckVerdict = Literal["vulnerable", "not_vulnerable", "indeterminate"]
 
