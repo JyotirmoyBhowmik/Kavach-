@@ -113,10 +113,11 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
-    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=info", "--concurrency=2"]
+    command: ["python", "scripts/run_scheduler_loop.py", "--mode", "worker"]
     environment:
       APP_ENV: ${APP_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      KAVACH_API_BASE_URL: http://api:8000
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-kavach}:${POSTGRES_PASSWORD:-kavach_dev_password}@postgres:5432/${POSTGRES_DB:-kavach}
       REDIS_URL: redis://:${REDIS_PASSWORD:-kavach_redis_password}@redis:6379/0
       CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:-kavach_redis_password}@redis:6379/1

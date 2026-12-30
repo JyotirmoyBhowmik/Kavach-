@@ -322,7 +322,7 @@ async def seed_e2e_data() -> None:
                 full_name="Acme Fintech Admin",
                 plain_password=tenant_a_admin_pw,
                 totp_secret=tenant_a_admin_totp,
-                secret_key=settings.secret_key,
+                secret_key=settings.secret_key.get_secret_value(),
             )
             await _ensure_user(
                 session,
@@ -334,7 +334,7 @@ async def seed_e2e_data() -> None:
                 full_name="Acme Fintech Analyst",
                 plain_password=tenant_a_analyst_pw,
                 totp_secret=tenant_a_analyst_totp,
-                secret_key=settings.secret_key,
+                secret_key=settings.secret_key.get_secret_value(),
             )
             await _ensure_user(
                 session,
@@ -346,7 +346,7 @@ async def seed_e2e_data() -> None:
                 full_name="Meridian Health Admin",
                 plain_password=tenant_b_admin_pw,
                 totp_secret=tenant_b_admin_totp,
-                secret_key=settings.secret_key,
+                secret_key=settings.secret_key.get_secret_value(),
             )
 
             await _ensure_sample_finding(
