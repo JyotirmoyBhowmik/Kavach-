@@ -540,6 +540,11 @@ jobs:
       url: ${{ steps.vercel_frontend.outputs.preview_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
       - name: Create or reset ephemeral Neon branch for PR
         id: neon_branch
         uses: neondatabase/create-branch-action@v5
@@ -564,7 +569,7 @@ jobs:
           MIGRATION_DATABASE_URL: ${{ steps.neon_branch.outputs.db_url }}
           DATABASE_URL: ${{ steps.neon_branch.outputs.db_url_pooled }}
         run: |
-          python3 -m pip install --quiet -r requirements.txt
+          python -m pip install --quiet -r requirements.txt
           alembic upgrade head
       - name: Install Vercel CLI
         run: npm install --global vercel@39.3.0
@@ -612,6 +617,11 @@ jobs:
       url: ${{ vars.PRODUCTION_FRONTEND_URL }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
       - name: Check Neon API branch backup configuration
         id: neon_check
         env:
@@ -637,7 +647,7 @@ jobs:
           MIGRATION_DATABASE_URL: ${{ secrets.PROD_MIGRATION_DATABASE_URL }}
           DATABASE_URL: ${{ secrets.PROD_MIGRATION_DATABASE_URL }}
         run: |
-          python3 -m pip install --quiet -r requirements.txt
+          python -m pip install --quiet -r requirements.txt
           alembic upgrade head
       - name: Install Vercel CLI
         run: npm install --global vercel@39.3.0
