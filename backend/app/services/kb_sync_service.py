@@ -933,9 +933,11 @@ class KbFeedSyncService:
                 key=lambda r: r["current_release_date"] or datetime.min.replace(tzinfo=UTC)
             )
             combined = ParseBatchResult(malformed_count=idx_malformed)
-            # Fetch only the single most recent release per sync invocation to stay within
-            # serverless execution limits (monthly MSRC CVRF JSON docs can be 20–33 MB each).
-            for rel in releases[-1:]:
+            # Fetch up to the 2 most recent releases on initial sync (wm is None) so a tiny
+            # mid-month advisory doesn't mask the preceding monthly Patch Tuesday CVRF document,
+            # and only the newest release on subsequent incremental syncs.
+            msrc_batch = releases[-2:] if wm is None else releases[-1:]
+            for rel in msrc_batch:
                 cvrf_url = str(rel["cvrf_url"])
                 doc_resp = await self._http.fetch_bytes(
                     source=target.source,

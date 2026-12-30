@@ -41,6 +41,17 @@ def _normalize_windows_distro(product_name: str) -> str:
     return "windows"
 
 
+def _windows_distro_matches(distro: str, allowed: frozenset[str]) -> bool:
+    if "windows" in allowed or distro in allowed:
+        return True
+    # Allow family-level scope entries (e.g. "windows:11") to match release-specific MSRC slugs
+    # (e.g. "windows:11_24h2", "windows:11_25h2") while keeping explicit tags strict.
+    for family in ("windows:11", "windows:10", "windows:server"):
+        if family in allowed and distro.startswith(f"{family}_"):
+            return True
+    return False
+
+
 def _extract_kb_id(raw_text: str) -> str | None:
     m = _KB_PATTERN.search(raw_text or "")
     return f"KB{m.group(1)}" if m else None
@@ -219,9 +230,10 @@ def parse_msrc_cvrf_json(
                 pid_str = str(pid).strip()
                 prod_name = products_by_id.get(pid_str, pid_str)
                 distro = _normalize_windows_distro(prod_name)
-                if allowed_windows_distros is not None and "windows" not in allowed_windows_distros:
-                    if distro not in allowed_windows_distros:
-                        continue
+                if allowed_windows_distros is not None and not _windows_distro_matches(
+                    distro, allowed_windows_distros
+                ):
+                    continue
                 saw_product_match = True
                 ranges.append(
                     NormalizedAffectedRange(
