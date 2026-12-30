@@ -407,9 +407,7 @@ class MatchingService:
             or ("windows" if asset_os and "windows" in asset_os.lower() else None)
         )
         os_name = (agent.os_name if agent else None) or os_info.get("name") or asset_os
-        os_version = (
-            (agent.os_version if agent else None) or os_info.get("version") or asset_os_ver
-        )
+        os_version = (agent.os_version if agent else None) or os_info.get("version") or asset_os_ver
         os_arch = (agent.os_arch if agent else None) or os_info.get("arch")
         kernel_rel = (agent.kernel_release if agent else None) or kernel_info.get("release")
 
