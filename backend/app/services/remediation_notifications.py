@@ -333,7 +333,7 @@ class NotificationDispatcher:
                         finding_id=finding_id,
                         channel="in_app",
                         event_type=event_type.value,
-                        recipient=str(uid) if uid else "tenant_broadcast",
+                        recipient=str(notif_uid) if notif_uid else "tenant_broadcast",
                         status="sent",
                     )
                 )
