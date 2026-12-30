@@ -49,16 +49,34 @@ test.describe('Journey 02: Run Connector Sync Using a Fake Connector', () => {
     await page.locator('#connector-name').fill(connectorName);
     await page.locator('#generic-webhook-secret').fill(webhookSecret);
 
+    // Ensure Owner Group has a valid non-empty selection before submitting
+    const groupSelect = page.locator('#connector-group');
+    await expect(groupSelect).toBeVisible();
+    const firstNonEmptyGroup = groupSelect.locator('option:not([value=""])').first();
+    await expect(firstNonEmptyGroup).toBeAttached({ timeout: 10_000 });
+    const groupValue = await firstNonEmptyGroup.getAttribute('value');
+    if (groupValue) {
+      await groupSelect.selectOption(groupValue);
+    }
+
     const createResponsePromise = IS_LIVE_API
       ? page.waitForResponse(
           (res) =>
-            res.url().includes('/api/v1/connectors') &&
-            res.request().method() === 'POST' &&
-            res.status() === 201,
+            res.url().includes('/api/v1/connectors') && res.request().method() === 'POST',
         )
       : null;
 
     await page.getByRole('button', { name: /save connector|create connector/i }).click();
+
+    let createdConnector: { id: string; tenant_id: string } | null = null;
+    if (IS_LIVE_API && createResponsePromise) {
+      const createRes = await createResponsePromise;
+      if (createRes.status() !== 201) {
+        const errBody = await createRes.text();
+        throw new Error(`POST /api/v1/connectors returned ${createRes.status()}: ${errBody}`);
+      }
+      createdConnector = (await createRes.json()) as { id: string; tenant_id: string };
+    }
 
     // Confirm connector appears in Tenant Connectors table
     const connectorRow = page.locator('tr', { hasText: connectorName });
@@ -74,11 +92,7 @@ test.describe('Journey 02: Run Connector Sync Using a Fake Connector', () => {
     };
     const firstFakeFinding = feedJson.items[0] ?? DEFAULT_FAKE_CONNECTOR_FINDINGS[0];
 
-    if (IS_LIVE_API && createResponsePromise) {
-      const createdJson = (await (await createResponsePromise).json()) as {
-        id: string;
-        tenant_id: string;
-      };
+    if (IS_LIVE_API && createdConnector) {
       const webhookPayload = JSON.stringify({
         items: feedJson.items.map((item) => ({
           id: item.id,
@@ -101,7 +115,7 @@ test.describe('Journey 02: Run Connector Sync Using a Fake Connector', () => {
         .digest('hex')}`;
 
       const webhookRes = await page.request.post(
-        `${API_BASE_URL}/api/v1/webhooks/generic/${createdJson.tenant_id}/${createdJson.id}`,
+        `${API_BASE_URL}/api/v1/webhooks/generic/${createdConnector.tenant_id}/${createdConnector.id}`,
         {
           headers: {
             'Content-Type': 'application/json',

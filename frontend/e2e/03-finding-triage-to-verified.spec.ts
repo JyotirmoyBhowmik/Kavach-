@@ -25,7 +25,7 @@ test.describe('Journey 03: Triage a Finding Through to Verified', () => {
     // Step 1: Transition open -> assigned
     await page.getByLabel(/transition note/i).fill('E2E triage: assigning to remediation owner');
     await page.getByRole('button', { name: /^move to assigned$/i }).click();
-    await expect(page.getByText(/open.*assigned|status.*assigned/i).first()).toBeVisible();
+    await expect(page.getByRole('status')).toContainText(/transitioned to assigned/i);
 
     // Step 2: Post a remediation comment and verify it appears in timeline
     const commentBody = `E2E remediation plan posted at ${new Date().toISOString()}`;
@@ -37,19 +37,20 @@ test.describe('Journey 03: Triage a Finding Through to Verified', () => {
     // Step 3: Transition assigned -> in_progress
     await page.getByLabel(/transition note/i).fill('Patch branch opened and canary deployed');
     await page.getByRole('button', { name: /^move to in progress$/i }).click();
-    await expect(page.getByText(/in progress/i).first()).toBeVisible();
+    await expect(page.getByRole('status')).toContainText(/transitioned to in progress/i);
 
     // Step 4: Transition in_progress -> fixed
     await page.getByLabel(/transition note/i).fill('Patched in production across all replicas');
     await page.getByRole('button', { name: /^move to fixed$/i }).click();
-    await expect(page.getByText(/fixed/i).first()).toBeVisible();
+    await expect(page.getByRole('status')).toContainText(/transitioned to fixed/i);
 
     // Step 5: Transition fixed -> verified
     await page.getByLabel(/transition note/i).fill('Rescan clean; verified remediation');
     await page.getByRole('button', { name: /^move to verified$/i }).click();
+    await expect(page.getByRole('status')).toContainText(/transitioned to verified/i);
 
     // Step 6: Verify timeline contains the verified status transition
-    await expect(page.getByText(/Rescan clean; verified remediation/i)).toBeVisible();
+    await expect(page.getByText(/Rescan clean; verified remediation/i).first()).toBeVisible();
     await expect(page.getByText(/verified/i).first()).toBeVisible();
   });
 });

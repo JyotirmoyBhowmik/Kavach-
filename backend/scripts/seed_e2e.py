@@ -358,6 +358,13 @@ async def seed_e2e_data() -> None:
             )
             await _ensure_sample_finding(
                 session,
+                tenant=t_a,
+                group=g_a,
+                asset_name="acme-edge-gw-01",
+                cve_id="CVE-2024-4577",
+            )
+            await _ensure_sample_finding(
+                session,
                 tenant=t_b,
                 group=g_b,
                 asset_name="meridian-ehr-01",
