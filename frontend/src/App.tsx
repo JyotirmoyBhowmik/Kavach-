@@ -8,6 +8,7 @@ import {
   FileCheck2,
   FileClock,
   Flame,
+  Globe,
   HardDrive,
   KeyRound,
   Laptop,
@@ -42,6 +43,7 @@ import { CollectorsSection } from './components/CollectorsSection';
 import { ComplianceSection } from './components/ComplianceSection';
 import { ConnectorsSection } from './components/ConnectorsSection';
 import { ExecutiveDashboardSection } from './components/ExecutiveDashboardSection';
+import { ExposureSection } from './components/ExposureSection';
 import { FindingsSection } from './components/FindingsSection';
 import { FixFirstSection } from './components/FixFirstSection';
 import { IntegrationsSection } from './components/IntegrationsSection';
@@ -89,6 +91,7 @@ const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
   'fix-first': Flame,
   accuracy: Target,
   compliance: ShieldCheck,
+  exposure: Globe,
   connectors: Plug,
   collectors: HardDrive,
   agentless: Radar,
@@ -396,6 +399,7 @@ export default function App() {
                 {resolvedSection === 'fix-first' && <FixFirstSection />}
                 {resolvedSection === 'accuracy' && <AccuracyScorecardSection />}
                 {resolvedSection === 'compliance' && <ComplianceSection />}
+                {resolvedSection === 'exposure' && <ExposureSection />}
                 {resolvedSection === 'connectors' && <ConnectorsSection />}
                 {resolvedSection === 'collectors' && <CollectorsSection />}
                 {resolvedSection === 'agentless' && <AgentlessSection />}

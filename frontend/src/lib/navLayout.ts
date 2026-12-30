@@ -18,7 +18,16 @@ export const NAV_GROUP_DEFINITIONS: readonly NavGroupDefinition[] = [
   {
     id: 'exposure',
     label: 'Vulnerability & Exposure',
-    defaultRouteIds: ['assets', 'scans', 'findings', 'fix-first', 'vulnerabilities', 'assessments', 'accuracy'],
+    defaultRouteIds: [
+      'assets',
+      'exposure',
+      'scans',
+      'findings',
+      'fix-first',
+      'vulnerabilities',
+      'assessments',
+      'accuracy',
+    ],
   },
   {
     id: 'collection',

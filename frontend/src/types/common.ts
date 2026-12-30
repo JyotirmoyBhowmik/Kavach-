@@ -14,6 +14,7 @@ export type AppRouteId =
   | 'fix-first'
   | 'accuracy'
   | 'compliance'
+  | 'exposure'
   | 'connectors'
   | 'collectors'
   | 'agentless'
