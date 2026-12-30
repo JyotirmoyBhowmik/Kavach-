@@ -10,6 +10,7 @@ import {
   FileCheck2,
   FileClock,
   Flame,
+  GitFork,
   Globe,
   HardDrive,
   KeyRound,
@@ -48,6 +49,7 @@ import { ConnectorsSection } from './components/ConnectorsSection';
 import { DeveloperPortalSection } from './components/DeveloperPortalSection';
 import { ExecutiveDashboardSection } from './components/ExecutiveDashboardSection';
 import { ExposureSection } from './components/ExposureSection';
+import { ExposureGraphSection } from './components/ExposureGraphSection';
 import { FindingsSection } from './components/FindingsSection';
 import { FixFirstSection } from './components/FixFirstSection';
 import { IntegrationsSection } from './components/IntegrationsSection';
@@ -96,6 +98,7 @@ const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
   accuracy: Target,
   compliance: ShieldCheck,
   exposure: Globe,
+  'exposure-graph': GitFork,
   connectors: Plug,
   collectors: HardDrive,
   agentless: Radar,
@@ -406,6 +409,7 @@ export default function App() {
                 {resolvedSection === 'accuracy' && <AccuracyScorecardSection />}
                 {resolvedSection === 'compliance' && <ComplianceSection />}
                 {resolvedSection === 'exposure' && <ExposureSection />}
+                {resolvedSection === 'exposure-graph' && <ExposureGraphSection />}
                 {resolvedSection === 'connectors' && <ConnectorsSection />}
                 {resolvedSection === 'collectors' && <CollectorsSection />}
                 {resolvedSection === 'agentless' && <AgentlessSection />}

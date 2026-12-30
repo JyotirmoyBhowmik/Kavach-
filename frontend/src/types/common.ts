@@ -15,6 +15,7 @@ export type AppRouteId =
   | 'accuracy'
   | 'compliance'
   | 'exposure'
+  | 'exposure-graph'
   | 'connectors'
   | 'collectors'
   | 'agentless'

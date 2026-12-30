@@ -21,6 +21,7 @@ export const NAV_GROUP_DEFINITIONS: readonly NavGroupDefinition[] = [
     defaultRouteIds: [
       'assets',
       'exposure',
+      'exposure-graph',
       'scans',
       'findings',
       'fix-first',

@@ -80,6 +80,11 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     allowedRoles: ['admin', 'analyst', 'auditor'],
   },
   {
+    id: 'exposure-graph',
+    label: 'Exposure Graph',
+    allowedRoles: ['admin', 'analyst', 'auditor', 'executive'],
+  },
+  {
     id: 'connectors',
     label: 'Connectors',
     allowedRoles: ['admin', 'auditor'],

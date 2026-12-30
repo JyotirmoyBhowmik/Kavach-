@@ -60524,6 +60524,22 @@
         "tags": ["assistant"]
       }
     },
+    "/api/v1/exposure-graph/analyze": {
+      "post": {
+        "operationId": "analyzeExposureGraph",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "Compute explainable exposure paths, choke points, and toxic combinations",
+        "tags": ["exposure-graph"]
+      }
+    },
+    "/api/v1/exposure-graph/export": {
+      "post": {
+        "operationId": "exportExposureGraphCsv",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "Export explainable exposure paths as formula-safe CSV",
+        "tags": ["exposure-graph"]
+      }
+    },
     "/api/v1/vex-suppressions": {
       "get": {
         "operationId": "listVexSuppressions",

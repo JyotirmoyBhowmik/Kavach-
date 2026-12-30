@@ -13,6 +13,7 @@ from app.api.collectors import collectors_v1_router
 from app.api.compliance import compliance_v1_router
 from app.api.connectors import connectors_v1_router
 from app.api.exposure import exposure_v1_router
+from app.api.exposure_graph import exposure_graph_v1_router
 from app.api.findings import findings_v1_router
 from app.api.health import system_v1_router
 from app.api.iam import iam_v1_router
@@ -46,6 +47,7 @@ api_v1_router.include_router(iam_v1_router)
 api_v1_router.include_router(scans_v1_router)
 api_v1_router.include_router(connectors_v1_router)
 api_v1_router.include_router(exposure_v1_router)
+api_v1_router.include_router(exposure_graph_v1_router)
 api_v1_router.include_router(collectors_v1_router)
 api_v1_router.include_router(compliance_v1_router)
 api_v1_router.include_router(agentless_v1_router)
