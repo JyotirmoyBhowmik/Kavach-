@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic, high-throughput multi-tenant seed generator for Kavach VMS load & benchmark testing.
+"""Deterministic multi-tenant seed generator for Kavach VMS load & benchmark testing.
 
 Generates 100,000 realistic findings (configurable via --findings) spread across 4 tenants,
 domains, groups, ~2,400 assets, ~1,600 enriched vulnerabilities (CVE/CWE/EPSS/KEV),
@@ -69,28 +69,86 @@ STATUSES: tuple[tuple[str, float], ...] = (
     ("false_positive", 0.03),
 )
 
-CLOSED_STATUSES = frozenset({"fixed", "verified", "risk_accepted", "accepted_risk", "false_positive"})
+CLOSED_STATUSES = frozenset(
+    {"fixed", "verified", "risk_accepted", "accepted_risk", "false_positive"}
+)
 
 ASSET_TYPES: tuple[str, ...] = ("host", "container", "cloud_resource", "application")
 ENVIRONMENTS: tuple[tuple[str, float], ...] = (("prod", 0.55), ("staging", 0.25), ("dev", 0.20))
 
 VULN_FAMILIES: tuple[tuple[str, str, str], ...] = (
     ("OpenSSL TLS Memory Disclosure", "CWE-119", "Upgrade OpenSSL to latest patched LTS release."),
-    ("Container Runtime Privilege Escalation", "CWE-269", "Patch runc/containerd and rebuild worker AMI."),
-    ("Spring / Jackson Deserialization RCE", "CWE-502", "Update framework dependency and restrict polymorphic typing."),
-    ("Nginx HTTP/2 Rapid Reset DoS", "CWE-400", "Upgrade ingress controller and enforce HTTP/2 stream caps."),
-    ("Linux Kernel Netfilter Use-After-Free", "CWE-416", "Apply kernel security patch and schedule rolling reboot."),
-    ("PostgreSQL Extension Search Path Injection", "CWE-427", "Patch minor version and lock down search_path."),
-    ("AWS IAM Overprivileged Instance Profile", "CWE-250", "Scope IAM role policy to least-privilege actions."),
-    ("Kubernetes API Anonymous RBAC Misconfiguration", "CWE-284", "Revoke unauthenticated ClusterRoleBinding."),
-    ("Curl SOCKS5 Heap Buffer Overflow", "CWE-787", "Upgrade libcurl across base container images."),
-    ("OpenSSH Signal Handler Race Condition", "CWE-362", "Upgrade OpenSSH >= 9.8p1 and restrict bastion ingress."),
-    ("Python Cryptography Timing Side-Channel", "CWE-208", "Bump cryptography wheel and redeploy service."),
-    ("Node.js HTTP Request Smuggling", "CWE-444", "Upgrade Node.js runtime to current security release."),
-    ("Apache Log4j / Logging JNDI Lookup Injection", "CWE-917", "Upgrade logging library and block outbound LDAP/RMI."),
+    (
+        "Container Runtime Privilege Escalation",
+        "CWE-269",
+        "Patch runc/containerd and rebuild worker AMI.",
+    ),
+    (
+        "Spring / Jackson Deserialization RCE",
+        "CWE-502",
+        "Update framework dependency and restrict polymorphic typing.",
+    ),
+    (
+        "Nginx HTTP/2 Rapid Reset DoS",
+        "CWE-400",
+        "Upgrade ingress controller and enforce HTTP/2 stream caps.",
+    ),
+    (
+        "Linux Kernel Netfilter Use-After-Free",
+        "CWE-416",
+        "Apply kernel security patch and schedule rolling reboot.",
+    ),
+    (
+        "PostgreSQL Extension Search Path Injection",
+        "CWE-427",
+        "Patch minor version and lock down search_path.",
+    ),
+    (
+        "AWS IAM Overprivileged Instance Profile",
+        "CWE-250",
+        "Scope IAM role policy to least-privilege actions.",
+    ),
+    (
+        "Kubernetes API Anonymous RBAC Misconfiguration",
+        "CWE-284",
+        "Revoke unauthenticated ClusterRoleBinding.",
+    ),
+    (
+        "Curl SOCKS5 Heap Buffer Overflow",
+        "CWE-787",
+        "Upgrade libcurl across base container images.",
+    ),
+    (
+        "OpenSSH Signal Handler Race Condition",
+        "CWE-362",
+        "Upgrade OpenSSH >= 9.8p1 and restrict bastion ingress.",
+    ),
+    (
+        "Python Cryptography Timing Side-Channel",
+        "CWE-208",
+        "Bump cryptography wheel and redeploy service.",
+    ),
+    (
+        "Node.js HTTP Request Smuggling",
+        "CWE-444",
+        "Upgrade Node.js runtime to current security release.",
+    ),
+    (
+        "Apache Log4j / Logging JNDI Lookup Injection",
+        "CWE-917",
+        "Upgrade logging library and block outbound LDAP/RMI.",
+    ),
     ("Redis Lua Sandbox Escape", "CWE-94", "Upgrade Redis engine and restrict EVAL command ACLs."),
-    ("TLS 1.0 / Weak Cipher Suite Enabled", "CWE-327", "Enforce TLS 1.2+ with AEAD cipher suites on load balancer."),
-    ("SQL Injection in Legacy Reporting Endpoint", "CWE-89", "Convert query builder to strictly parameterized bindings."),
+    (
+        "TLS 1.0 / Weak Cipher Suite Enabled",
+        "CWE-327",
+        "Enforce TLS 1.2+ with AEAD cipher suites on load balancer.",
+    ),
+    (
+        "SQL Injection in Legacy Reporting Endpoint",
+        "CWE-89",
+        "Convert query builder to strictly parameterized bindings.",
+    ),
 )
 
 LOCATIONS: tuple[str, ...] = (
@@ -162,7 +220,11 @@ def _det_uuid(key: str) -> uuid.UUID:
     return uuid.uuid5(NAMESPACE_SEED, key)
 
 
-def _weighted_choice(rng: random.Random, items: tuple[tuple[Any, ...], ...], weight_idx: int = 1) -> tuple[Any, ...]:
+def _weighted_choice(
+    rng: random.Random,
+    items: tuple[tuple[Any, ...], ...],
+    weight_idx: int = 1,
+) -> tuple[Any, ...]:
     total = sum(row[weight_idx] for row in items)
     pick = rng.random() * total
     upto = 0.0
@@ -186,7 +248,8 @@ def compute_tenant_finding_quotas(total_findings: int) -> dict[str, int]:
         capacity = spec.assets_count * spec.vulns_count
         if count > capacity:
             raise ValueError(
-                f"Tenant {spec.slug} requested {count} findings, exceeding unique (asset, vuln) capacity {capacity}"
+                f"Tenant {spec.slug} requested {count} findings, "
+                f"exceeding unique (asset, vuln) capacity {capacity}"
             )
         quotas[spec.slug] = count
     return quotas
@@ -194,7 +257,7 @@ def compute_tenant_finding_quotas(total_findings: int) -> dict[str, int]:
 
 def build_seed_plan_summary(total_findings: int, seed: int = 42) -> dict[str, Any]:
     """Generate and validate exact distribution statistics without requiring a DB connection."""
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311
     quotas = compute_tenant_finding_quotas(total_findings)
     by_source: dict[str, int] = {s: 0 for s, _ in SOURCES}
     by_severity: dict[str, int] = {s: 0 for s, _, _, _ in SEVERITIES}
@@ -212,7 +275,9 @@ def build_seed_plan_summary(total_findings: int, seed: int = 42) -> dict[str, An
             src = _weighted_choice(rng, SOURCES)[0]
             sev, _, sla_days, _ = _weighted_choice(rng, SEVERITIES)
             status = _weighted_choice(rng, STATUSES)[0]
-            is_kev = sev in ("critical", "high") and rng.random() < (0.32 if sev == "critical" else 0.11)
+            is_kev = sev in ("critical", "high") and rng.random() < (
+                0.32 if sev == "critical" else 0.11
+            )
             age_days = rng.randint(1, 140)
             first_seen = now - timedelta(days=age_days)
             sla_due = first_seen + timedelta(days=sla_days)
@@ -269,15 +334,16 @@ async def seed_database(
     batch_size: int = 10_000,
     purge_existing_seed_tenants: bool = False,
 ) -> dict[str, Any]:
-    """Bulk-seed tenants, domains, groups, assets, vulnerabilities, findings, and finding_sources."""
+    """Bulk-seed tenants, domains, groups, assets, vulnerabilities, findings & sources."""
     try:
         import asyncpg  # type: ignore[import-not-found]
     except ImportError as exc:
         raise RuntimeError(
-            "asyncpg is required to execute live database seeding. Install backend dependencies or use --dry-run."
+            "asyncpg is required to execute live database seeding. "
+            "Install backend dependencies or use --dry-run."
         ) from exc
 
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311
     quotas = compute_tenant_finding_quotas(total_findings)
     now = datetime.now(UTC)
     started = time.perf_counter()
@@ -327,7 +393,9 @@ async def seed_database(
                     policy_id = _det_uuid(f"sla:{spec.slug}:{sev}")
                     await conn.execute(
                         """
-                        INSERT INTO tenant_sla_policies (id, tenant_id, severity, sla_days, created_at, updated_at)
+                        INSERT INTO tenant_sla_policies (
+                            id, tenant_id, severity, sla_days, created_at, updated_at
+                        )
                         VALUES ($1, $2, $3, $4, $5, $5)
                         ON CONFLICT (tenant_id, severity) DO UPDATE SET sla_days = EXCLUDED.sla_days
                         """,
@@ -369,7 +437,9 @@ async def seed_database(
                         group_id = _det_uuid(f"group:{group_slug}")
                         await conn.execute(
                             """
-                            INSERT INTO groups (id, tenant_id, domain_id, name, slug, created_at, updated_at)
+                            INSERT INTO groups (
+                                id, tenant_id, domain_id, name, slug, created_at, updated_at
+                            )
                             VALUES ($1, $2, $3, $4, $5, $6, $6)
                             ON CONFLICT (tenant_id, slug) DO NOTHING
                             """,
@@ -404,7 +474,9 @@ async def seed_database(
                     owner_group_id = group_ids[a_idx % len(group_ids)]
                     asset_type = ASSET_TYPES[a_idx % len(ASSET_TYPES)]
                     env = _weighted_choice(rng, ENVIRONMENTS)[0]
-                    criticality = rng.choices([1, 2, 3, 4, 5], weights=[0.10, 0.20, 0.35, 0.25, 0.10], k=1)[0]
+                    criticality = rng.choices(
+                        [1, 2, 3, 4, 5], weights=[0.10, 0.20, 0.35, 0.25, 0.10], k=1
+                    )[0]
                     internet_exposed = env == "prod" and rng.random() < 0.28
                     name = f"{spec.slug}-{asset_type[:4]}-{env}-{a_idx:04d}"
                     hostname = f"{name}.{spec.slug}.internal"
@@ -476,15 +548,21 @@ async def seed_database(
                     cve_id = f"CVE-{cve_year}-{abs(cve_num):05d}" if sev != "info" else None
                     external_id = cve_id or f"KAVACH-INFO-{v_idx:05d}"
                     cvss_score = round(rng.uniform(cvss_lo, cvss_hi), 1)
-                    is_kev = sev in ("critical", "high") and rng.random() < (0.30 if sev == "critical" else 0.10)
+                    is_kev = sev in ("critical", "high") and rng.random() < (
+                        0.30 if sev == "critical" else 0.10
+                    )
                     epss_score = round(
                         rng.uniform(0.55, 0.97) if is_kev else rng.uniform(0.001, 0.45),
                         4,
                     )
                     epss_pct = round(min(0.999, epss_score + rng.uniform(0.02, 0.25)), 4)
-                    kev_due = (date.today() + timedelta(days=rng.randint(-15, 21))) if is_kev else None
+                    kev_due = (
+                        date.today() + timedelta(days=rng.randint(-15, 21))
+                    ) if is_kev else None
                     title = f"{family_title} ({external_id})"
-                    refs = json.dumps([f"https://nvd.nist.gov/vuln/detail/{cve_id}"] if cve_id else [])
+                    refs = json.dumps(
+                        [f"https://nvd.nist.gov/vuln/detail/{cve_id}"] if cve_id else []
+                    )
                     vuln_records.append(
                         (
                             vuln_id,
@@ -495,7 +573,11 @@ async def seed_database(
                             f"Automated load-test benchmark vulnerability description for {title}.",
                             sev,
                             cvss_score,
-                            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" if cvss_score >= 9.0 else None,
+                            (
+                                "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+                                if cvss_score >= 9.0
+                                else None
+                            ),
                             cwe_id,
                             cwe_id,
                             epss_score,
@@ -548,7 +630,7 @@ async def seed_database(
                     batch_size=batch_size,
                 )
 
-                # Build Findings & FindingSources using a collision-free coprime stride over (asset_idx, vuln_idx)
+                # Build Findings & FindingSources using a collision-free coprime stride
                 quota = quotas[spec.slug]
                 total_pairs = spec.assets_count * spec.vulns_count
                 stride = 7919
@@ -587,7 +669,9 @@ async def seed_database(
                         mttr_hours = rng.uniform(4.0, max(12.0, sla_days * 24.0 * 1.15))
                         fixed_at = min(now, first_seen + timedelta(hours=mttr_hours))
                         if status == "verified":
-                            verified_at = min(now, fixed_at + timedelta(hours=rng.uniform(1.0, 48.0)))
+                            verified_at = min(
+                                now, fixed_at + timedelta(hours=rng.uniform(1.0, 48.0))
+                            )
 
                     # Deterministic composite risk score (0..100) matching Kavach scoring formula
                     raw_score = (
@@ -598,7 +682,9 @@ async def seed_database(
                         + (7.0 if internet_exposed else 0.0)
                     )
                     risk_score = round(min(100.0, max(0.0, raw_score)), 2)
-                    assigned_group_id = group_ids[a_idx % len(group_ids)] if status != "open" else None
+                    assigned_group_id = (
+                        group_ids[a_idx % len(group_ids)] if status != "open" else None
+                    )
                     location = LOCATIONS[i % len(LOCATIONS)]
 
                     finding_records.append(
@@ -664,7 +750,11 @@ async def seed_database(
                     # Flush periodically to keep memory footprint low on free-tier hosts
                     if len(finding_records) >= batch_size:
                         summary_counts["findings"] += await _copy_in_batches(
-                            conn, "findings", FINDING_COLUMNS, finding_records, batch_size=batch_size
+                            conn,
+                            "findings",
+                            FINDING_COLUMNS,
+                            finding_records,
+                            batch_size=batch_size,
                         )
                         summary_counts["finding_sources"] += await _copy_in_batches(
                             conn,
@@ -758,7 +848,9 @@ FINDING_SOURCE_COLUMNS: list[str] = [
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="seed_load_data.py",
-        description="Seed 100,000 realistic multi-tenant Kavach findings across tenants and sources.",
+        description=(
+            "Seed 100,000 realistic multi-tenant Kavach findings across tenants and sources."
+        ),
     )
     parser.add_argument(
         "--findings",
@@ -781,7 +873,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--database-url",
         type=str,
-        default=os.environ.get("MIGRATION_DATABASE_URL") or os.environ.get("DATABASE_URL") or "",
+        default=(
+            os.environ.get("MIGRATION_DATABASE_URL") or os.environ.get("DATABASE_URL") or ""
+        ),
         help="PostgreSQL connection URL (defaults to MIGRATION_DATABASE_URL or DATABASE_URL).",
     )
     parser.add_argument(
@@ -792,7 +886,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Compute and print the exact 100k distribution plan without connecting to PostgreSQL.",
+        help="Compute and print the exact 100k distribution plan without connecting to DB.",
     )
     parser.add_argument(
         "--confirm",
@@ -821,7 +915,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.database_url:
         sys.stderr.write(
-            "Error: --database-url (or MIGRATION_DATABASE_URL / DATABASE_URL) is required unless --dry-run is set.\n"
+            "Error: --database-url (or MIGRATION_DATABASE_URL / DATABASE_URL) "
+            "is required unless --dry-run is set.\n"
         )
         return 2
 
