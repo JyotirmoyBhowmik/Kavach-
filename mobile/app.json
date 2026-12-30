@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Kavach Security",
+    "slug": "kavach-security",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "kavach",
+    "ios": {
+      "bundleIdentifier": "com.kavach.security",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Unlock Kavach using Face ID to protect your security workspace."
+      }
+    },
+    "android": {
+      "package": "com.kavach.security",
+      "permissions": ["USE_BIOMETRIC", "POST_NOTIFICATIONS"]
+    }
+  }
+}
