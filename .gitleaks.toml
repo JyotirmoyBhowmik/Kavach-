@@ -1,0 +1,19 @@
+title = "Kavach Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic test fixtures and demo data only (never production credentials)."
+paths = [
+  '''^backend/app/tests/''',
+  '''^frontend/tests/''',
+  '''^frontend/src/lib/demo/''',
+  '''^agent/.*_test\.go$''',
+]
+
+[[allowlists]]
+description = "Non-secret OIDC flow identifier label ('auth_flow': 'oidc_pkce')."
+regexes = [
+  '''"auth_flow"\s*:\s*"oidc_pkce"''',
+]

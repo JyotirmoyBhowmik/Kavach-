@@ -51,17 +51,17 @@ def init_opentelemetry(settings: Settings, app: Any = None) -> bool:
         return False
 
     try:
-        from opentelemetry import trace  # type: ignore[import-not-found]
-        from opentelemetry.exporter.otlp.proto.http.trace_exporter import (  # type: ignore[import-not-found]
+        from opentelemetry import trace
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
             OTLPSpanExporter,
         )
-        from opentelemetry.sdk.resources import Resource  # type: ignore[import-not-found]
-        from opentelemetry.sdk.trace import TracerProvider  # type: ignore[import-not-found]
+        from opentelemetry.sdk.resources import Resource
+        from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import (
-            BatchSpanProcessor,  # type: ignore[import-not-found]
+            BatchSpanProcessor,
         )
         from opentelemetry.sdk.trace.sampling import (
-            TraceIdRatioBased,  # type: ignore[import-not-found]
+            TraceIdRatioBased,
         )
     except ImportError:
         logger.warning(

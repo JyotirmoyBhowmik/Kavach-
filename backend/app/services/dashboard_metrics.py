@@ -354,23 +354,23 @@ def compute_dashboard_metrics(
 
     risky_assets: list[RiskyAssetItem] = []
     for asset_id, asset_findings in open_by_asset.items():
-        asset = assets_by_id.get(asset_id)
-        if asset is None:
+        r_asset = assets_by_id.get(asset_id)
+        if r_asset is None:
             continue
-        group = groups_by_id.get(asset.owner_group_id)
+        group = groups_by_id.get(r_asset.owner_group_id)
         group_name = group.name if group else "Unassigned Group"
         scores = [float(f.risk_score) for f in asset_findings]
         crit_high = sum(1 for f in asset_findings if f.severity.lower() in ("critical", "high"))
         kev_cnt = sum(1 for f in asset_findings if f.is_kev)
-        a_rating = asset_ratings_by_id.get(asset.id)
+        asset_rating = asset_ratings_by_id.get(r_asset.id)
         risky_assets.append(
             RiskyAssetItem(
-                asset_id=asset.id,
-                asset_name=asset.name,
-                environment=asset.environment,
-                criticality=asset.criticality,
-                internet_exposed=asset.internet_exposed,
-                owner_group_id=asset.owner_group_id,
+                asset_id=r_asset.id,
+                asset_name=r_asset.name,
+                environment=r_asset.environment,
+                criticality=r_asset.criticality,
+                internet_exposed=r_asset.internet_exposed,
+                owner_group_id=r_asset.owner_group_id,
                 owner_group_name=group_name,
                 open_count=len(asset_findings),
                 critical_high_count=crit_high,
@@ -378,8 +378,8 @@ def compute_dashboard_metrics(
                 max_risk_score=round(max(scores), 2),
                 avg_risk_score=round(sum(scores) / len(scores), 2),
                 aggregate_risk_score=round(sum(scores), 2),
-                rating_score=a_rating.score if a_rating is not None else None,
-                rating_grade=a_rating.grade if a_rating is not None else None,
+                rating_score=asset_rating.score if asset_rating is not None else None,
+                rating_grade=asset_rating.grade if asset_rating is not None else None,
             )
         )
 
@@ -436,7 +436,7 @@ def compute_dashboard_metrics(
     for finding in open_findings:
         if not finding.is_kev:
             continue
-        asset = assets_by_id.get(finding.asset_id)
+        k_asset = assets_by_id.get(finding.asset_id)
         is_overdue = bool(
             finding.sla_due is not None and _ensure_utc(finding.sla_due) < current_time
         )
@@ -446,7 +446,7 @@ def compute_dashboard_metrics(
             OpenKevItem(
                 finding_id=finding.id,
                 asset_id=finding.asset_id,
-                asset_name=asset.name if asset else str(finding.asset_id),
+                asset_name=k_asset.name if k_asset else str(finding.asset_id),
                 cve_id=finding.cve_id,
                 title=finding.title,
                 severity=finding.severity,
@@ -470,8 +470,8 @@ def compute_dashboard_metrics(
     # 7. Findings by group
     group_findings_map: dict[UUID, list[MetricFindingRecord]] = defaultdict(list)
     for finding in open_findings:
-        asset = assets_by_id.get(finding.asset_id)
-        group_id = asset.owner_group_id if asset else finding.assigned_to_group_id
+        g_asset = assets_by_id.get(finding.asset_id)
+        group_id = g_asset.owner_group_id if g_asset else finding.assigned_to_group_id
         if group_id is not None:
             group_findings_map[group_id].append(finding)
 
@@ -514,15 +514,15 @@ def compute_dashboard_metrics(
 
     linked_finding_ids: set[UUID] = set()
     for link in snapshot.source_links:
-        finding = findings_by_id.get(link.finding_id)
-        if finding is None:
+        l_finding = findings_by_id.get(link.finding_id)
+        if l_finding is None:
             continue
         linked_finding_ids.add(link.finding_id)
         src = link.source.strip().lower() or "unknown"
         source_findings[src].add(link.finding_id)
         source_assets[src].add(link.asset_id)
         covered_asset_ids.add(link.asset_id)
-        if finding.status in OPEN_METRIC_STATUSES:
+        if l_finding.status in OPEN_METRIC_STATUSES:
             source_open_findings[src].add(link.finding_id)
 
     for finding in snapshot.findings:

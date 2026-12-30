@@ -78,6 +78,10 @@ strict = true
 plugins = ["pydantic.mypy"]
 exclude = ["alembic/"]
 
+[[tool.mypy.overrides]]
+module = ["asyncpg", "asyncpg.*", "opentelemetry", "opentelemetry.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["app/tests"]

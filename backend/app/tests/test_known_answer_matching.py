@@ -43,10 +43,12 @@ def _parse_date(raw: str | None) -> date | None:
 
 
 class KnownAnswerMatchingTests(unittest.TestCase):
+    fixtures: list[dict[str, Any]]
+
     @classmethod
     def setUpClass(cls) -> None:
         raw_doc = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
-        cls.fixtures: list[dict[str, Any]] = raw_doc["fixtures"]
+        cls.fixtures = raw_doc["fixtures"]
 
     def test_minimum_fixture_count(self) -> None:
         self.assertGreaterEqual(len(self.fixtures), 50)

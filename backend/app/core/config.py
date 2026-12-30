@@ -661,4 +661,4 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Validate runtime environment (fail-fast in production) and return cached Settings."""
     validate_production_env()
-    return Settings()  # type: ignore[call-arg]
+    return Settings()

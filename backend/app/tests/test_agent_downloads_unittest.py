@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import ast
 import json
 import subprocess
@@ -60,9 +62,12 @@ class AgentDownloadsServiceTests(unittest.TestCase):
             [{"tag_name": "v1.0.0", "draft": False, "assets": []}],
             [{"tag_name": "agent-v1.0.0", "draft": True, "assets": []}],
         ):
-            service = AgentDownloadsService(
-                fetcher=lambda _u, _h, data=payload: _json_response(data),
-            )
+            def _fetch(
+                _u: str, _h: dict[str, str], data: list[dict[str, Any]] = payload
+            ) -> GitHubFetchResponse:
+                return _json_response(data)
+
+            service = AgentDownloadsService(fetcher=_fetch)
             with self.assertRaises(AgentDownloadNotFoundError) as ctx:
                 service.resolve_download_url(asset=AgentDownloadAsset.WINDOWS_MSI)
             self.assertIn("agent-v*", str(ctx.exception))

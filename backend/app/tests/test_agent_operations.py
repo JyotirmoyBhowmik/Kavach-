@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import sys
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -101,7 +103,9 @@ class ScanNowDirectiveTests(unittest.TestCase):
         self.now = datetime(2026, 12, 1, 12, 0, 0, tzinfo=UTC)
         self.sign_fn, self.verify_fn = make_hmac_test_signer("unit-test-secret", key_id="kid-test")
 
-    def _build(self, ttl_seconds: int = 600, nonce: str = "nonce_0123456789abcdef"):
+    def _build(
+        self, ttl_seconds: int = 600, nonce: str = "nonce_0123456789abcdef"
+    ) -> dict[str, Any]:
         return build_signed_scan_now_directive(
             agent_id="agent-1",
             tenant_id="tenant-1",

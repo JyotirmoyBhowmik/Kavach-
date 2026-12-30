@@ -110,7 +110,7 @@ class FindingRepository(TenantScopedRepository):
             User.tenant_id == self._require_tenant_id(tenant_id),
             User.id.in_(ids),
         )
-        return dict((await self._session.execute(stmt)).all())
+        return {uid: email for uid, email in (await self._session.execute(stmt)).all()}
 
     async def _resolve_group_names(
         self, *, tenant_id: UUID, group_ids: Sequence[UUID]
@@ -122,7 +122,7 @@ class FindingRepository(TenantScopedRepository):
             Group.tenant_id == self._require_tenant_id(tenant_id),
             Group.id.in_(ids),
         )
-        return dict((await self._session.execute(stmt)).all())
+        return {gid: gname for gid, gname in (await self._session.execute(stmt)).all()}
 
     async def list_user_notification_preferences(
         self,
@@ -283,8 +283,9 @@ class FindingRepository(TenantScopedRepository):
         user_emails = await self._resolve_user_emails(tenant_id=tid, user_ids=uids)
         group_names = await self._resolve_group_names(tenant_id=tid, group_ids=gids)
 
-        comment_counts = dict(
-            (
+        comment_counts: dict[UUID, int] = {
+            fid: int(cnt)
+            for fid, cnt in (
                 await self._session.execute(
                     select(FindingComment.finding_id, func.count(FindingComment.id))
                     .where(
@@ -294,9 +295,10 @@ class FindingRepository(TenantScopedRepository):
                     .group_by(FindingComment.finding_id)
                 )
             ).all()
-        )
-        attachment_counts = dict(
-            (
+        }
+        attachment_counts: dict[UUID, int] = {
+            fid: int(cnt)
+            for fid, cnt in (
                 await self._session.execute(
                     select(FindingAttachment.finding_id, func.count(FindingAttachment.id))
                     .where(
@@ -306,9 +308,10 @@ class FindingRepository(TenantScopedRepository):
                     .group_by(FindingAttachment.finding_id)
                 )
             ).all()
-        )
-        pending_exc_counts = dict(
-            (
+        }
+        pending_exc_counts: dict[UUID, int] = {
+            fid: int(cnt)
+            for fid, cnt in (
                 await self._session.execute(
                     select(FindingException.finding_id, func.count(FindingException.id))
                     .where(
@@ -319,7 +322,7 @@ class FindingRepository(TenantScopedRepository):
                     .group_by(FindingException.finding_id)
                 )
             ).all()
-        )
+        }
 
         items: list[dict[str, Any]] = []
         for finding, asset, vuln in sliced:
@@ -862,7 +865,7 @@ class FindingRepository(TenantScopedRepository):
                 Asset.deleted_at.is_(None),
             )
         )
-        return list((await self._session.execute(stmt)).all())
+        return [(exc, f, a, v) for exc, f, a, v in (await self._session.execute(stmt)).all()]
 
     async def list_active_findings_with_sla(
         self, *, tenant_id: UUID
@@ -886,7 +889,7 @@ class FindingRepository(TenantScopedRepository):
                 Asset.deleted_at.is_(None),
             )
         )
-        return list((await self._session.execute(stmt)).all())
+        return [(f, a, v) for f, a, v in (await self._session.execute(stmt)).all()]
 
     async def list_all_findings_for_sla_recompute(
         self, *, tenant_id: UUID
@@ -901,7 +904,7 @@ class FindingRepository(TenantScopedRepository):
             )
             .where(Finding.tenant_id == tid)
         )
-        return list((await self._session.execute(stmt)).all())
+        return [(f, v) for f, v in (await self._session.execute(stmt)).all()]
 
     async def get_sla_policy(self, *, tenant_id: UUID) -> TenantSlaPolicy | None:
         stmt = self._scoped_select(TenantSlaPolicy, tenant_id)

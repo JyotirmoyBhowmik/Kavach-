@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import importlib.util
 import json
 import sys
@@ -21,7 +23,7 @@ BUNDLE_PATH = LAB_DIR / "fixtures" / "lab_seed_bundle.json"
 RUN_LAB_PATH = LAB_DIR / "run_lab.py"
 
 
-def _load_run_lab_module():
+def _load_run_lab_module() -> Any:
     spec = importlib.util.spec_from_file_location("kavach_run_lab", RUN_LAB_PATH)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)

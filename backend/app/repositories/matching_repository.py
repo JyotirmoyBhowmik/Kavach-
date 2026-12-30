@@ -263,7 +263,7 @@ class MatchingRepository(TenantScopedRepository):
     ) -> list[tuple[KbAdvisory, KbAffectedPackage]]:
         """Fetch KB advisories + ranges matching any installed package name/source or Windows OS updates."""
         cleaned_names = sorted({n.strip().lower() for n in package_names if n and n.strip()})
-        clauses = []
+        clauses: list[Any] = []
         if cleaned_names:
             clauses.append(func.lower(KbAffectedPackage.package_name).in_(cleaned_names))
         if include_windows_updates:
@@ -278,7 +278,7 @@ class MatchingRepository(TenantScopedRepository):
             .where(or_(*clauses))
         )
         rows = (await self._session.execute(stmt)).all()
-        return list(rows)
+        return [(adv, pkg) for adv, pkg in rows]
 
     async def list_active_vex_suppressions(
         self,
@@ -344,8 +344,8 @@ class MatchingRepository(TenantScopedRepository):
             await self._session.execute(self._scoped_select(TenantSourcePriority, tid))
         ).scalar_one_or_none()
         priority = (
-            tuple(prio_row.priority_order)
-            if prio_row and prio_row.priority_order
+            tuple(prio_row.source_order)
+            if prio_row and prio_row.source_order
             else DEFAULT_SOURCE_PRIORITY
         )
         return risk_cfg, sla_cfg, priority
@@ -530,7 +530,7 @@ class MatchingRepository(TenantScopedRepository):
                 ),
             )
         )
-        return list((await self._session.execute(stmt)).all())
+        return [(f, fs) for f, fs in (await self._session.execute(stmt)).all()]
 
     async def list_matcher_reconcile_candidates_for_asset(
         self,
@@ -565,7 +565,7 @@ class MatchingRepository(TenantScopedRepository):
                 ),
             )
         )
-        return list((await self._session.execute(stmt)).all())
+        return [(f, fs) for f, fs in (await self._session.execute(stmt)).all()]
 
     async def get_vulnerability_by_id(
         self,

@@ -168,16 +168,16 @@ def iter_dashboard_csv_chunks(
             ["severity", "open_findings", item.severity, item.severity, item.count, "", "", ""]
         )
 
-    for item in metrics.mttr_by_severity.items:
+    for mttr_item in metrics.mttr_by_severity.items:
         yield _encode_csv_row(
             [
                 "mttr",
                 "remediation_velocity",
-                item.severity,
-                item.severity,
-                item.avg_mttr_hours if item.avg_mttr_hours is not None else "",
-                f"resolved={item.resolved_count}",
-                f"days={item.avg_mttr_days}" if item.avg_mttr_days is not None else "",
+                mttr_item.severity,
+                mttr_item.severity,
+                mttr_item.avg_mttr_hours if mttr_item.avg_mttr_hours is not None else "",
+                f"resolved={mttr_item.resolved_count}",
+                f"days={mttr_item.avg_mttr_days}" if mttr_item.avg_mttr_days is not None else "",
                 "",
             ]
         )
