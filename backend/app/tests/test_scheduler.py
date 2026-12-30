@@ -75,11 +75,14 @@ def _signed_headers(
 
 
 def _bearer_for(user: Any, settings: Settings) -> dict[str, str]:
+    user_role = getattr(user, "role", None)
+    if user_role is None and getattr(user, "role_record", None) is not None:
+        user_role = Role(user.role_record.name)
     token, _ = create_access_token(
         user_id=user.id,
         tenant_id=user.tenant_id,
         email=user.email,
-        role=user.role,
+        role=user_role,
         domain_ids=list(user.domain_ids),
         group_ids=list(user.group_ids),
         settings=settings,
@@ -125,12 +128,17 @@ class _StubResumableConnector:
         if config.get("fail_mode") == "always_fail":
             raise ConnectorError("Upstream vendor API 503 Service Unavailable")
 
+        now = datetime.now(UTC)
         page = int((cursor or {}).get("page", 0))
         if page == 0:
             finding = NormalizedFinding(
                 source_finding_id="stub-f-1",
                 title="Page 1 finding",
                 severity="high",
+                source_severity="HIGH",
+                first_seen=now,
+                last_seen=now,
+                payload_sha256="sha-finding-1",
                 state="open",
                 asset=NormalizedAsset(
                     name="srv-sched-01",
@@ -150,6 +158,10 @@ class _StubResumableConnector:
             source_finding_id="stub-f-2",
             title="Page 2 finding",
             severity="medium",
+            source_severity="MEDIUM",
+            first_seen=now,
+            last_seen=now,
+            payload_sha256="sha-finding-2",
             state="open",
             asset=NormalizedAsset(
                 name="srv-sched-02",

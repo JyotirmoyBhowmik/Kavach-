@@ -686,11 +686,11 @@ async def test_platform_admin_tenant_onboarding_invite_link_and_redemption(
     patch_settings = await client.patch(
         "/api/v1/tenants/current/settings",
         headers=globex_headers,
-        json={"sla_critical_days": 2, "sla_high_days": 14, "mfa_required_all": True},
+        json={"mfa_required_for_admins": True, "session_timeout_minutes": 30},
     )
     assert patch_settings.status_code == 200
-    assert patch_settings.json()["settings"]["sla_critical_days"] == 2
-    assert store.tenants[org_id].settings.get("sla_critical_days") != 2
+    assert patch_settings.json()["settings"]["session_timeout_minutes"] == 30
+    assert store.tenants[org_id].settings.get("session_timeout_minutes") != 30
 
 
 # ---------------------------------------------------------------------------

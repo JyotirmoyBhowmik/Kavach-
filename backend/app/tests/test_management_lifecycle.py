@@ -439,6 +439,15 @@ async def test_user_agent_asset_apikey_and_connector_lifecycle_and_cross_tenant_
             "allowed_hosts": ["api.example.com"],
             "base_url": "https://api.example.com",
             "endpoint_path": "/vulns",
+            "mapping": {
+                "records_path": "$",
+                "field_mapping": {
+                    "source_finding_id": "$.finding_id",
+                    "title": "$.title",
+                    "severity": "$.severity",
+                    "asset_name": "$.host",
+                },
+            },
         },
         credentials_encrypted="enc",
         credentials_key_id="k1",

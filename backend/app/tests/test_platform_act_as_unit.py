@@ -619,4 +619,5 @@ async def test_suspension_blocks_user_login_refresh_and_agent_checkins_while_ret
         )
     ).status_code == 200
     login_ok = await auth_svc.login(email="analyst@susp.com", password="StrongPass!2026")
-    assert login_ok.user.email == "analyst@susp.com"
+    assert login_ok.response.user is not None
+    assert login_ok.response.user.email == "analyst@susp.com"
