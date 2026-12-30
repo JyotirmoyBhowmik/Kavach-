@@ -60378,6 +60378,72 @@
         "tags": ["compliance"]
       }
     },
+    "/api/v1/exposure/cloud-policies": {
+      "get": {
+        "operationId": "getCloudReadonlyPolicies",
+        "responses": {
+          "200": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "Return least-privilege read-only IAM policy docs for AWS, Azure, and GCP",
+        "tags": ["exposure"]
+      }
+    },
+    "/api/v1/exposure/domains": {
+      "post": {
+        "operationId": "registerExposureDomain",
+        "responses": {
+          "201": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "Register a domain and generate a DNS TXT ownership verification token",
+        "tags": ["exposure"]
+      }
+    },
+    "/api/v1/exposure/domains/{domain_id}/kill-switch": {
+      "post": {
+        "operationId": "toggleExposureKillSwitch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "domain_id",
+            "required": true,
+            "schema": { "format": "uuid", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" }
+        },
+        "summary": "Immediately disable or re-enable external scanning for a verified domain",
+        "tags": ["exposure"]
+      }
+    },
+    "/api/v1/exposure/domains/{domain_id}/verify": {
+      "post": {
+        "operationId": "verifyExposureDomain",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "domain_id",
+            "required": true,
+            "schema": { "format": "uuid", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Successful Response" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden" },
+          "404": { "description": "Not Found" },
+          "422": { "description": "Validation Error" }
+        },
+        "summary": "Verify DNS TXT ownership and optionally record explicit scan approval",
+        "tags": ["exposure"]
+      }
+    },
     "/api/v1/vex-suppressions": {
       "get": {
         "operationId": "listVexSuppressions",
