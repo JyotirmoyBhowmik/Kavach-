@@ -62,7 +62,9 @@ class AgentDownloadsServiceTests(unittest.TestCase):
             [{"tag_name": "agent-v1.0.0", "draft": True, "assets": []}],
         ):
             def _fetch(
-                _u: str, _h: dict[str, str], data: list[dict[str, Any]] = payload
+                _u: str,
+                _h: dict[str, str],
+                data: list[dict[str, Any]] = payload,
             ) -> GitHubFetchResponse:
                 return _json_response(data)
 
