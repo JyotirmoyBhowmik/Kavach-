@@ -226,7 +226,7 @@ class RatingRepository(TenantScopedRepository):
         cfg = rating_config_from_row(await self.get_config(tenant_id=tid))
 
         group_stmt = select(Group.id, Group.domain_id).where(Group.tenant_id == tid)
-        group_domain_map: dict[UUID, UUID | None] = {
+        group_domain_map: dict[UUID, UUID | None] = {  # noqa: C416
             gid: did for gid, did in (await self._session.execute(group_stmt)).all()
         }
 

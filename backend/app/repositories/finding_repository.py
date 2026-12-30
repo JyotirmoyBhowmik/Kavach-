@@ -110,7 +110,7 @@ class FindingRepository(TenantScopedRepository):
             User.tenant_id == self._require_tenant_id(tenant_id),
             User.id.in_(ids),
         )
-        return {uid: email for uid, email in (await self._session.execute(stmt)).all()}
+        return {uid: email for uid, email in (await self._session.execute(stmt)).all()}  # noqa: C416
 
     async def _resolve_group_names(
         self, *, tenant_id: UUID, group_ids: Sequence[UUID]
@@ -122,7 +122,7 @@ class FindingRepository(TenantScopedRepository):
             Group.tenant_id == self._require_tenant_id(tenant_id),
             Group.id.in_(ids),
         )
-        return {gid: gname for gid, gname in (await self._session.execute(stmt)).all()}
+        return {gid: gname for gid, gname in (await self._session.execute(stmt)).all()}  # noqa: C416
 
     async def list_user_notification_preferences(
         self,
@@ -865,7 +865,7 @@ class FindingRepository(TenantScopedRepository):
                 Asset.deleted_at.is_(None),
             )
         )
-        return [(exc, f, a, v) for exc, f, a, v in (await self._session.execute(stmt)).all()]
+        return [(exc, f, a, v) for exc, f, a, v in (await self._session.execute(stmt)).all()]  # noqa: C416
 
     async def list_active_findings_with_sla(
         self, *, tenant_id: UUID
@@ -889,7 +889,7 @@ class FindingRepository(TenantScopedRepository):
                 Asset.deleted_at.is_(None),
             )
         )
-        return [(f, a, v) for f, a, v in (await self._session.execute(stmt)).all()]
+        return [(f, a, v) for f, a, v in (await self._session.execute(stmt)).all()]  # noqa: C416
 
     async def list_all_findings_for_sla_recompute(
         self, *, tenant_id: UUID
@@ -904,7 +904,7 @@ class FindingRepository(TenantScopedRepository):
             )
             .where(Finding.tenant_id == tid)
         )
-        return [(f, v) for f, v in (await self._session.execute(stmt)).all()]
+        return [(f, v) for f, v in (await self._session.execute(stmt)).all()]  # noqa: C416
 
     async def get_sla_policy(self, *, tenant_id: UUID) -> TenantSlaPolicy | None:
         stmt = self._scoped_select(TenantSlaPolicy, tenant_id)

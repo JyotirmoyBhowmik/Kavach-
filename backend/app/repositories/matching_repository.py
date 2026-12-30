@@ -278,7 +278,7 @@ class MatchingRepository(TenantScopedRepository):
             .where(or_(*clauses))
         )
         rows = (await self._session.execute(stmt)).all()
-        return [(adv, pkg) for adv, pkg in rows]
+        return [(adv, pkg) for adv, pkg in rows]  # noqa: C416
 
     async def list_active_vex_suppressions(
         self,
@@ -530,7 +530,7 @@ class MatchingRepository(TenantScopedRepository):
                 ),
             )
         )
-        return [(f, fs) for f, fs in (await self._session.execute(stmt)).all()]
+        return [(f, fs) for f, fs in (await self._session.execute(stmt)).all()]  # noqa: C416
 
     async def list_matcher_reconcile_candidates_for_asset(
         self,
@@ -565,7 +565,7 @@ class MatchingRepository(TenantScopedRepository):
                 ),
             )
         )
-        return [(f, fs) for f, fs in (await self._session.execute(stmt)).all()]
+        return [(f, fs) for f, fs in (await self._session.execute(stmt)).all()]  # noqa: C416
 
     async def get_vulnerability_by_id(
         self,

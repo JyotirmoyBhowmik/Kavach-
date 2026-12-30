@@ -210,7 +210,7 @@ class IntegrationRepository(TenantScopedRepository):
             .order_by(OutboundWebhookDelivery.next_attempt_at.asc())
             .limit(limit)
         )
-        return [(d, w) for d, w in (await self._session.execute(stmt)).all()]
+        return [(d, w) for d, w in (await self._session.execute(stmt)).all()]  # noqa: C416
 
     async def list_tenants_with_due_webhook_deliveries(self, *, now: datetime) -> list[UUID]:
         """Cross-tenant discovery used by internal scheduler Phase 6."""
