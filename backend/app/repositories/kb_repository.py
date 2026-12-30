@@ -593,6 +593,11 @@ class KbRepository:
         seen: set[str] = set()
         for row in rows:
             score_pair = scores_by_cve.get(row.advisory_id)
+            if score_pair is None and row.cve_ids:
+                for raw_cve in row.cve_ids:
+                    score_pair = scores_by_cve.get(str(raw_cve).strip().upper())
+                    if score_pair is not None:
+                        break
             if score_pair is None:
                 continue
             seen.add(row.advisory_id)

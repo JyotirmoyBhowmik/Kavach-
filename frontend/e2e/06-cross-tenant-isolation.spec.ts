@@ -41,10 +41,10 @@ test.describe('Journey 06: Cross-Tenant Isolation (Tenant A vs Tenant B)', () =>
           tenantAFindingId = listJson.items?.[0]?.id ?? null;
 
           // Create a Tenant A PDF report export
-          const exportRes = await pageA.request.post(
-            `${API_BASE_URL}/api/v1/reports/exports?format=pdf`,
-            { headers: { Authorization: `Bearer ${tenantAAccessToken}` } },
-          );
+          const exportRes = await pageA.request.post(`${API_BASE_URL}/api/v1/reports`, {
+            headers: { Authorization: `Bearer ${tenantAAccessToken}` },
+            data: { report_type: 'executive', format: 'pdf' },
+          });
           if (exportRes.ok()) {
             const exportJson = (await exportRes.json()) as { id?: string };
             tenantAReportExportId = exportJson.id ?? null;
@@ -56,7 +56,7 @@ test.describe('Journey 06: Cross-Tenant Isolation (Tenant A vs Tenant B)', () =>
       const firstRowA = pageA.locator('tbody tr button').first();
       await expect(firstRowA).toBeVisible();
       await firstRowA.click();
-      const commentBoxA = pageA.getByPlaceholder(/comment|remediation/i).first();
+      const commentBoxA = pageA.getByLabel(/add remediation comment/i);
       await commentBoxA.fill(tenantAMarker);
       await pageA.getByRole('button', { name: /post comment/i }).click();
       await expect(pageA.getByText(tenantAMarker)).toBeVisible();
@@ -95,7 +95,7 @@ test.describe('Journey 06: Cross-Tenant Isolation (Tenant A vs Tenant B)', () =>
 
         if (tenantAReportExportId) {
           const crossTenantDownload = await pageB.request.get(
-            `${API_BASE_URL}/api/v1/reports/exports/${tenantAReportExportId}/download`,
+            `${API_BASE_URL}/api/v1/reports/${tenantAReportExportId}/download`,
             { headers: { Authorization: `Bearer ${tenantBAccessToken}` } },
           );
           expect([403, 404]).toContain(crossTenantDownload.status());

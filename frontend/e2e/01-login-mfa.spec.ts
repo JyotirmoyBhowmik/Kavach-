@@ -33,7 +33,7 @@ test.describe('Journey 01: Login with MFA (TOTP)', () => {
 
     // Step 5: Confirm workspace loads for authenticated tenant user
     await expect(page.getByRole('button', { name: /sign out/i })).toBeVisible();
-    await expect(page.getByText(account.email)).toBeVisible();
+    await expect(page.getByText(account.email, { exact: true })).toBeVisible();
 
     // Step 6: Reload and confirm session remains authenticated (refresh/session continuity)
     await page.reload();
@@ -45,6 +45,6 @@ test.describe('Journey 01: Login with MFA (TOTP)', () => {
 
   test('can complete MFA flow via reusable helper', async ({ page }) => {
     await loginWithMfa(page, E2E_ACCOUNTS.tenantAAnalyst);
-    await expect(page.getByText(E2E_ACCOUNTS.tenantAAnalyst.email)).toBeVisible();
+    await expect(page.getByText(E2E_ACCOUNTS.tenantAAnalyst.email, { exact: true })).toBeVisible();
   });
 });

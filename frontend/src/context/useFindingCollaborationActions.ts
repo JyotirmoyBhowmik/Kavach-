@@ -249,7 +249,13 @@ export function useFindingCollaborationActions(args: FindingCollaborationHookArg
       if (!isDemoMode && apiBase) {
         const decided = await apiClient.requestJson<FindingException>(
           `/api/v1/findings/${encodeURIComponent(findingId)}/exceptions/${encodeURIComponent(exceptionId)}/decide`,
-          { method: 'POST', json: payload },
+          {
+            method: 'POST',
+            json: {
+              decision: payload.approve ? 'approve' : 'reject',
+              note: payload.decision_note?.trim() || null,
+            },
+          },
         );
         await refreshFindings().catch(() => undefined);
         return decided;

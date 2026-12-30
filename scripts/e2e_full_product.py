@@ -180,7 +180,9 @@ def main() -> int:
                 raise AssertionError(f"Offline KB sync missing expected source '{req_src}'. Got: {sorted(by_src)}")
             if by_src[req_src]["status"] != "completed":
                 raise AssertionError(f"KB source '{req_src}' did not complete: {by_src[req_src]}")
-        return f"Synced 5 offline feeds via fixture HTTP server ({len(sync_report['fixture_server_requests'])} HTTP requests)"
+        counts = ", ".join(f"{s['source']}={s.get('items_upserted')}" for s in steps)
+        req_count = len(sync_report["fixture_server_requests"])
+        return f"Synced 5 offline feeds ({counts}; {req_count} HTTP requests)"
 
     # Stage 5: Trigger/wait for matching & assert asset, inventory, CVE, CVSS+source, EPSS, KEV, risk breakdown
     def stage5() -> str:

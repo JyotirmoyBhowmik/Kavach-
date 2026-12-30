@@ -276,6 +276,7 @@ def parse_osv_record(
             severity=severity_from_cvss(cvss_score, raw_sev),
             cvss_score=cvss_score,
             cvss_vector=cvss_vector,
+            cvss_source="osv" if cvss_score is not None else None,
             cwe=cwe,
             aliases=tuple(aliases),
             cve_ids=cve_ids,

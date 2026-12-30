@@ -223,14 +223,22 @@ class AssessmentRepository(TenantScopedRepository):
                         first_seen_at=f.first_seen_at,
                         last_seen_at=f.last_seen_at,
                         sla_due=f.sla_due,
-                        cvss_score=float(row.cvss_score) if row.cvss_score is not None else None,
-                        epss_score=float(row.epss_score) if row.epss_score is not None else None,
-                        is_kev=bool(row.is_kev),
+                        cvss_score=(
+                            float(finding_row.cvss_score)
+                            if finding_row.cvss_score is not None
+                            else None
+                        ),
+                        epss_score=(
+                            float(finding_row.epss_score)
+                            if finding_row.epss_score is not None
+                            else None
+                        ),
+                        is_kev=bool(finding_row.is_kev),
                         match_confidence=f.match_confidence,
                         match_explanation=f.match_explanation,
                         match_evidence=dict(f.match_evidence) if f.match_evidence else None,
                         evidence=f.evidence,
-                        remediation_text=row.remediation,
+                        remediation_text=finding_row.remediation,
                         location=f.location,
                         port=f.port,
                         protocol=f.protocol,
