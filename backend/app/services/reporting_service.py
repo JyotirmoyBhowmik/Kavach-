@@ -155,7 +155,7 @@ class ReportingService:
                     parsed = DashboardMetricsResponse.model_validate_json(cached_raw)
                     if parsed.tenant_id == principal.tenant_id and parsed.scope_key == scope_key:
                         return parsed.model_copy(update={"cache_hit": True})
-                except Exception:
+                except Exception:  # noqa: S110
                     pass
 
         snapshot = await self._repo.load_metric_snapshot(

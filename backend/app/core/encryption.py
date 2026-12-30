@@ -53,7 +53,7 @@ def _derive_aes256_key(raw_secret: str) -> bytes:
         decoded = base64.urlsafe_b64decode(padded.encode("ascii"))
         if len(decoded) == 32:
             return decoded
-    except Exception:
+    except Exception:  # noqa: S110
         pass
 
     if len(cleaned) < MIN_SECRET_LENGTH:

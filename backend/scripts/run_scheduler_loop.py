@@ -54,14 +54,14 @@ def _invoke_tick(base_url: str, secret: str, max_connectors: int, timeout_second
     payload = {"max_connectors": max_connectors}
     raw_body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     url = f"{base_url}/internal/jobs/run"
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310
         url=url,
         data=raw_body,
         method="POST",
         headers=_signed_headers(secret, raw_body),
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:  # noqa: S310
             summary = resp.read().decode("utf-8", errors="replace")[:500]
             print(f"[kavach-loop] Tick HTTP {resp.status}: {summary}", flush=True)
             return 200 <= resp.status < 300

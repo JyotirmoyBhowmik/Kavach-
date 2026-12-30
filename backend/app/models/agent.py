@@ -71,7 +71,7 @@ class ListeningProtocol(StrEnum):
 class ConfigCheckStatus(StrEnum):
     """Normalized posture result for read-only configuration checks."""
 
-    PASS = "pass"
+    PASS = "pass"  # noqa: S105
     FAIL = "fail"
     WARN = "warn"
     NOT_APPLICABLE = "not_applicable"

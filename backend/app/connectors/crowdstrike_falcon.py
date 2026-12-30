@@ -45,7 +45,7 @@ ALLOWED_FALCON_BASE_URL_BY_HOST: dict[str, str] = {
 }
 
 # Official CrowdStrike Falcon Spotlight API endpoints
-FALCON_OAUTH2_TOKEN_PATH = "/oauth2/token"
+FALCON_OAUTH2_TOKEN_PATH = "/oauth2/token"  # noqa: S105
 FALCON_SPOTLIGHT_COMBINED_VULNS_PATH = "/spotlight/combined/vulnerabilities/v1"
 
 # Official Spotlight combined query facets (`host_info`, `cve`, `remediation`).
@@ -146,7 +146,7 @@ class FalconTokenProvider:
                         ).strip()
                         if err_msg:
                             err_detail = f"HTTP {response.status_code}: {err_msg}"
-            except Exception:
+            except Exception:  # noqa: S110
                 pass
             raise ConnectorError(
                 f"CrowdStrike Falcon OAuth2 token acquisition failed ({err_detail}). "
@@ -835,7 +835,7 @@ class CrowdStrikeFalconConnector(BaseConnector):
                         msg = str(err.get("message") or "").lower()
                         if code in ("1001", "1002") or "expired" in msg or "invalid bearer" in msg:
                             return True
-            except Exception:
+            except Exception:  # noqa: S110
                 pass
         return False
 

@@ -18,7 +18,7 @@ from app.schemas.integration import (
     ApiKeyUpdateRequest,
 )
 
-API_KEY_TOKEN_PREFIX = "kvc_live_"
+API_KEY_TOKEN_PREFIX = "kvc_live_"  # noqa: S105
 
 
 def _to_api_key_response(record: TenantApiKey, *, now: datetime | None = None) -> ApiKeyResponse:

@@ -686,7 +686,7 @@ class AwsInspectorConnector(BaseConnector):
                 secret_key = settings.aws_secret_access_key.get_secret_value().strip()
             if settings.aws_session_token is not None:
                 session_token = settings.aws_session_token.get_secret_value().strip() or None
-        except Exception:
+        except Exception:  # noqa: S110
             pass
 
         access_key = access_key or os.environ.get("AWS_ACCESS_KEY_ID", "").strip()

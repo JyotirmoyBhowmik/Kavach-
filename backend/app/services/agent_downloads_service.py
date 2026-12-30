@@ -106,9 +106,9 @@ def _default_github_fetcher(url: str, headers: dict[str, str]) -> GitHubFetchRes
     parsed = urlsplit(url)
     if parsed.scheme != "https" or (parsed.hostname or "").lower() != "api.github.com":
         raise AgentReleaseUpstreamError("Unexpected GitHub API URL scheme or host.")
-    req = urllib.request.Request(url, headers=headers, method="GET")
+    req = urllib.request.Request(url, headers=headers, method="GET")  # noqa: S310
     try:
-        with urllib.request.urlopen(req, timeout=6.0) as resp:  # nosec B310
+        with urllib.request.urlopen(req, timeout=6.0) as resp:  # noqa: S310  # nosec B310
             resp_headers = {str(k).lower(): str(v) for k, v in resp.headers.items()}
             return GitHubFetchResponse(
                 status_code=int(resp.status), body=resp.read(), headers=resp_headers

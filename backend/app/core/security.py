@@ -23,7 +23,7 @@ logger = logging.getLogger("kavach.security")
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 API_KEY_PREFIX = "kvc_"
-ACTING_TOKEN_HEADER = "X-Kavach-Acting-Token"
+ACTING_TOKEN_HEADER = "X-Kavach-Acting-Token"  # noqa: S105
 ACTING_TENANT_HEADER = "X-Kavach-Acting-Tenant"
 
 

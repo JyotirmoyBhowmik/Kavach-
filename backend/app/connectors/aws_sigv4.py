@@ -275,7 +275,7 @@ async def assume_cross_account_role(
             err_root = DefusedET.fromstring(response.content)
             err_code = _xml_text(err_root, "Code") or err_code
             err_msg = _xml_text(err_root, "Message") or err_msg
-        except Exception:
+        except Exception:  # noqa: S110
             pass
         raise ConnectorError(
             f"AWS STS AssumeRole failed for role '{validated_arn}' in {validated_region}: {err_code} ({err_msg[:220]}).",

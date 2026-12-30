@@ -125,7 +125,7 @@ def _decode_ed25519_seed(raw_secret: str) -> bytes:
         raw = base64.urlsafe_b64decode(padded.encode("ascii"))
         if len(raw) == 32:
             return raw
-    except Exception:
+    except Exception:  # noqa: S110
         pass
     return hashlib.sha256(f"kavach-agent-release-ed25519-v1:{cleaned}".encode()).digest()
 
@@ -176,7 +176,7 @@ def parse_configured_release_public_keys(settings: Settings) -> dict[str, ed2551
         try:
             pub_bytes = base64.urlsafe_b64decode(padded.encode("ascii"))
             keys[kid] = ed25519.Ed25519PublicKey.from_public_bytes(pub_bytes)
-        except Exception:
+        except Exception:  # noqa: S112
             continue
     return keys
 

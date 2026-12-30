@@ -37,7 +37,7 @@ def if_none_match_matches(if_none_match: str | None, current_etag: str) -> bool:
         token = candidate.strip()
         if not token:
             continue
-        if token == "*":
+        if token == "*":  # noqa: S105
             return True
         if _strip_weak_prefix(token) == normalized_current:
             return True

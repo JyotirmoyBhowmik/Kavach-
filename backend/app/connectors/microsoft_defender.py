@@ -166,7 +166,7 @@ class EntraTokenProvider:
                 err_body = response.json()
                 if isinstance(err_body, Mapping) and err_body.get("error"):
                     err_code = str(err_body["error"])
-            except Exception:
+            except Exception:  # noqa: S110
                 pass
             raise ConnectorError(
                 f"Microsoft Entra ID token acquisition failed for scope '{scope}' "

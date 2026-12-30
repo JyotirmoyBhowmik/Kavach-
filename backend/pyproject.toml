@@ -61,10 +61,12 @@ ignore = [
   "B008",
   # Black enforces code line length; long SQL/docstrings are allowed.
   "E501",
+  # Nested if statements are kept where clearer for readability.
+  "SIM102",
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"app/tests/**" = ["S101", "S104", "S105", "S106", "S107", "S505", "B017", "ASYNC109"]
+"app/tests/**" = ["S101", "S104", "S105", "S106", "S107", "S505", "S603", "S607", "S608", "B017", "ASYNC109"]
 
 [tool.black]
 line-length = 100

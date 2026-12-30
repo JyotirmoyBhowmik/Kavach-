@@ -52,7 +52,7 @@ def build_signed_config(
             parse_semver(floor)
             if not policy.min_agent_version or compare_semver(policy.min_agent_version, floor) < 0:
                 policy.min_agent_version = floor
-        except Exception:
+        except Exception:  # noqa: S110
             pass
     cfg_dict = policy.model_dump(mode="json")
     issued = now.replace(microsecond=0)

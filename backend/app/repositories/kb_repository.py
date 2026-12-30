@@ -705,7 +705,7 @@ class KbRepository:
                 )
                 for row in feed_res.all():
                     per_feed[str(row[0])] = (int(row[1] or 0), max(0, int(row[2] or 0)))
-        except Exception:
+        except Exception:  # noqa: S110
             pass
         return adv_count, rng_count, total_bytes, per_feed
 

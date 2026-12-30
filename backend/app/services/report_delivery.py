@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from typing import Literal
 
-TOKEN_DOMAIN = "kavach-report-download-v1"
+TOKEN_DOMAIN = "kavach-report-download-v1"  # noqa: S105
 MAX_RECIPIENTS_PER_DELIVERY = 25
 DEFAULT_DOWNLOAD_LINK_TTL_HOURS = 24
 MAX_DOWNLOAD_LINK_TTL_HOURS = 168  # 7 days
