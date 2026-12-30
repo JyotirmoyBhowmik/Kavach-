@@ -806,15 +806,16 @@ async def test_cross_source_dedup_and_tenant_source_priority_re_reconciliation(
     )
 
     # 3. Trivy upload matches the SAME asset via FQDN and links a 3rd finding_source (STALE/historical)
-    asset_3 = await scan_repo.resolve_or_create_upload_asset(
+    asset_3, _created = await scan_repo.resolve_or_create_upload_asset(
         tenant_id=org_id,
         owner_group_id=group.id,
-        scanner="trivy",
+        source="trivy",
         name="api-gateway.prod.internal",
         hostname="api-gateway.prod.internal",
         ip="10.88.1.5",
-        asset_type=AssetType.HOST,
-        environment=Environment.PROD,
+        asset_type=AssetType.HOST.value,
+        environment=Environment.PROD.value,
+        tags={},
     )
     assert asset_3.id == asset_1.id
     vuln = next(v for v in store.vulnerabilities.values() if v.external_id == "CVE-2024-9999")

@@ -283,26 +283,26 @@ async def test_user_agent_asset_apikey_and_connector_lifecycle_and_cross_tenant_
         store,
         tenant_id=tid_a,
         role=Role.TENANT_ADMIN,
-        email="ta@a.test",
+        email="ta@a.example.com",
         mfa_enabled=True,
-        group_ids=[grp_a1.id],
+        group_ids=(grp_a1.id,),
     )
     target_u = seed_user(
         store,
         tenant_id=tid_a,
         role=Role.ANALYST,
-        email="u@a.test",
+        email="u@a.example.com",
         password_hash=hash_password("StrongPass!123"),
         mfa_enabled=True,
-        group_ids=[grp_a1.id],
+        group_ids=(grp_a1.id,),
     )
     ta_b = seed_user(
         store,
         tenant_id=tid_b,
         role=Role.TENANT_ADMIN,
-        email="ta@b.test",
+        email="ta@b.example.com",
         mfa_enabled=True,
-        group_ids=[grp_b.id],
+        group_ids=(grp_b.id,),
     )
     hdr_a = auth_headers_for(ta_a, test_settings, mfa_verified=True)
     hdr_u = auth_headers_for(target_u, test_settings, mfa_verified=True)

@@ -168,6 +168,7 @@ class FakePlatformRepository:
         return rows[offset : offset + limit], len(rows)
 
     async def create_platform_alert(self, **kwargs: Any) -> FakePlatformAlertRecord:
+        kwargs.setdefault("acting_session_id", None)
         rec = FakePlatformAlertRecord(id=uuid4(), **kwargs)
         self.platform_alerts[rec.id] = rec
         return rec

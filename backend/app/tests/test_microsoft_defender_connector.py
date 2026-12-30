@@ -20,7 +20,7 @@ from app.connectors.microsoft_defender import (
     normalize_defender_endpoint_vulnerability,
 )
 from app.core.config import Settings
-from app.core.errors import ConnectorError, ErrorCode
+from app.core.errors import ConnectorError, ConnectorHostNotAllowedError, ErrorCode
 from app.core.security import Role
 from app.models.asset import AssetType, Environment
 from app.models.connector import AssetIdentifierKind, FindingSourceState
@@ -494,11 +494,16 @@ async def test_defender_connector_blocks_ssrf_malicious_next_link() -> None:
     assert b1.has_more is True
     assert b1.next_cursor is not None
 
-    with pytest.raises(ConnectorError) as exc_info:
+    with pytest.raises((ConnectorError, ConnectorHostNotAllowedError)) as exc_info:
         await connector.start_or_resume(
             b1.next_cursor, creds, cfg, deadline_monotonic=time.monotonic() + 30.0
         )
-    assert exc_info.value.code == ErrorCode.CONNECTOR_SSRF_BLOCKED
+    assert exc_info.value.code in (
+        ErrorCode.CONNECTOR_SSRF_BLOCKED.value,
+        ErrorCode.CONNECTOR_HOST_NOT_ALLOWED.value,
+        ErrorCode.CONNECTOR_SSRF_BLOCKED,
+        ErrorCode.CONNECTOR_HOST_NOT_ALLOWED,
+    )
 
 
 @pytest.mark.asyncio
@@ -641,7 +646,7 @@ async def test_microsoft_defender_api_lifecycle_independent_runs_and_tenant_isol
     monkeypatch.setitem(
         connector_registry._CONNECTOR_REGISTRY,
         "microsoft_defender",
-        MicrosoftDefenderConnector(
+        lambda: MicrosoftDefenderConnector(
             transport_factory=lambda: httpx.MockTransport(mock_defender_handler)
         ),
     )

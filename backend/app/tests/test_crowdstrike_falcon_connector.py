@@ -509,7 +509,7 @@ async def test_crowdstrike_falcon_api_e2e_resumable_sync_and_tenant_isolation(
     monkeypatch.setitem(
         connector_registry._CONNECTOR_REGISTRY,
         "crowdstrike_falcon",
-        CrowdStrikeFalconConnector(
+        lambda: CrowdStrikeFalconConnector(
             transport_factory=lambda: httpx.MockTransport(mock_falcon_handler),
             dns_resolver=None,
         ),
