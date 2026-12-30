@@ -57,8 +57,8 @@ test('CI/CD workflow runs lint, test, Postgres migrations, Vitest, Playwright co
   assert.ok(ci.includes('neondatabase/create-branch-action'));
   assert.ok(ci.includes('preview/pr-'));
   assert.ok(ci.includes('PROD_NEON_ENDPOINT_HOST'));
-  assert.ok(ci.includes('vercel deploy --prebuilt'));
-  assert.ok(ci.includes('vercel deploy --prebuilt --prod'));
+  assert.ok(ci.includes('vercel deploy --yes'));
+  assert.ok(ci.includes('vercel deploy --prod --yes'));
 
   const prTemplate = await readFile(
     resolve(REPO_ROOT, '.github/pull_request_template.md'),
