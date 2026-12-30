@@ -25,11 +25,14 @@ from app.core.encryption import CredentialEncryptionService
 from app.core.errors import ConnectorError
 from app.core.security import Role
 from app.models.connector import (
+    AssetIdentifierKind,
     ConnectorAlertStatus,
     ConnectorAlertType,
     ConnectorStatus,
+    FindingSourceState,
     SyncRunStatus,
 )
+from app.models.scan import Severity
 from app.repositories.scheduler_repository import connector_advisory_lock_key
 from app.schemas.scheduler import InternalJobRunRequest
 from app.services.scheduler_service import (
@@ -78,13 +81,15 @@ def _bearer_for(user: Any, settings: Settings) -> dict[str, str]:
     user_role = getattr(user, "role", None)
     if user_role is None and getattr(user, "role_record", None) is not None:
         user_role = Role(user.role_record.name)
+    role_val = user_role.value if hasattr(user_role, "value") else str(user_role)
     token, _ = create_access_token(
         user_id=user.id,
         tenant_id=user.tenant_id,
         email=user.email,
-        role=user_role,
-        domain_ids=list(user.domain_ids),
-        group_ids=list(user.group_ids),
+        role=role_val,
+        domain_ids=tuple(user.domain_ids),
+        group_ids=tuple(user.group_ids),
+        mfa_verified=bool(getattr(user, "mfa_enabled", False)),
         settings=settings,
     )
     return {"Authorization": f"Bearer {token}"}
@@ -134,17 +139,22 @@ class _StubResumableConnector:
             finding = NormalizedFinding(
                 source_finding_id="stub-f-1",
                 title="Page 1 finding",
-                severity="high",
+                severity=Severity.HIGH,
                 source_severity="HIGH",
                 first_seen=now,
                 last_seen=now,
                 payload_sha256="sha-finding-1",
-                state="open",
+                state=FindingSourceState.OPEN,
                 asset=NormalizedAsset(
                     name="srv-sched-01",
                     hostname="srv-sched-01.prod.internal",
                     ip_address="10.42.0.10",
-                    identifiers=(NormalizedAssetIdentifier(kind="hostname", value="srv-sched-01"),),
+                    identifiers=(
+                        NormalizedAssetIdentifier(
+                            kind=AssetIdentifierKind.HOSTNAME,
+                            value="srv-sched-01",
+                        ),
+                    ),
                 ),
             )
             return ConnectorBatch(
@@ -157,17 +167,22 @@ class _StubResumableConnector:
         finding2 = NormalizedFinding(
             source_finding_id="stub-f-2",
             title="Page 2 finding",
-            severity="medium",
+            severity=Severity.MEDIUM,
             source_severity="MEDIUM",
             first_seen=now,
             last_seen=now,
             payload_sha256="sha-finding-2",
-            state="open",
+            state=FindingSourceState.OPEN,
             asset=NormalizedAsset(
                 name="srv-sched-02",
                 hostname="srv-sched-02.prod.internal",
                 ip_address="10.42.0.11",
-                identifiers=(NormalizedAssetIdentifier(kind="hostname", value="srv-sched-02"),),
+                identifiers=(
+                    NormalizedAssetIdentifier(
+                        kind=AssetIdentifierKind.HOSTNAME,
+                        value="srv-sched-02",
+                    ),
+                ),
             ),
         )
         return ConnectorBatch(
