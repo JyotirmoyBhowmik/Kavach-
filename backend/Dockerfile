@@ -21,7 +21,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH"
 
-RUN groupadd --gid 10001 kavach \
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 kavach \
     && useradd --uid 10001 --gid kavach --shell /sbin/nologin --create-home kavach
 
 WORKDIR /app
