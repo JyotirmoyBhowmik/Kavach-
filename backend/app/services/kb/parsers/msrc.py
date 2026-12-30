@@ -100,7 +100,12 @@ def parse_msrc_updates_index(
                 "cvrf_url": str(row.get("CvrfUrl") or f"https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/{rid}"),
             }
         )
-    releases.sort(key=lambda r: (r["current_release_date"] or datetime.min.replace(tzinfo=UTC), r["id"]))
+    releases.sort(
+        key=lambda r: (
+            r["initial_release_date"] or r["current_release_date"] or datetime.min.replace(tzinfo=UTC),
+            r["id"],
+        )
+    )
     return releases, malformed
 
 

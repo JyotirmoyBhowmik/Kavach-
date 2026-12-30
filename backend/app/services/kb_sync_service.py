@@ -929,9 +929,6 @@ class KbFeedSyncService:
                 json.loads(raw_idx),
                 since_modified=wm,
             )
-            releases.sort(
-                key=lambda r: r["current_release_date"] or datetime.min.replace(tzinfo=UTC)
-            )
             combined = ParseBatchResult(malformed_count=idx_malformed)
             # Fetch up to the 2 most recent releases on initial sync (wm is None) so a tiny
             # mid-month advisory doesn't mask the preceding monthly Patch Tuesday CVRF document,
@@ -960,8 +957,14 @@ class KbFeedSyncService:
                 combined.duplicate_count += sub.duplicate_count
             state.etag = idx_resp.etag
             state.last_modified = idx_resp.last_modified
-            if releases and releases[-1]["current_release_date"]:
-                state.cursor = {"last_release_date": releases[-1]["current_release_date"].isoformat()}
+            if releases:
+                newest = releases[-1]
+                wm_dt = newest.get("current_release_date") or newest.get("initial_release_date")
+                if wm_dt is not None:
+                    state.cursor = {
+                        "last_release_date": wm_dt.isoformat(),
+                        "last_release_id": str(newest.get("id") or ""),
+                    }
             return await self._persist_batch(target=target, batch=combined, now=now)
 
         return KbSyncStepResult(

@@ -420,8 +420,30 @@ def resolve_effective_kb_scope(
 
         if "windows" in name or fam == "windows":
             windows_enabled = True
-            active_distros.add(f"windows:{ver}" if ver else "windows")
             norm_ecosystems.add("windows_update")
+            # Derive MSRC-compatible family/release slugs from agent os_name/os_version
+            # (e.g. os_name="windows_11", os_version="10.0.26200.10253" -> "windows:11", "windows:11_25h2").
+            if "server" in name:
+                active_distros.add("windows:server")
+                yr = re.search(r"(20\d{2})", f"{name} {ver}")
+                if yr:
+                    active_distros.add(f"windows:server_{yr.group(1)}")
+            elif "11" in name or re.search(r"\.2[2-9]\d{3}\b", ver):
+                active_distros.add("windows:11")
+                if ".26200" in ver:
+                    active_distros.add("windows:11_25h2")
+                elif ".26100" in ver:
+                    active_distros.add("windows:11_24h2")
+                elif ".22631" in ver:
+                    active_distros.add("windows:11_23h2")
+                elif ".22621" in ver:
+                    active_distros.add("windows:11_22h2")
+                elif ".22000" in ver:
+                    active_distros.add("windows:11_21h2")
+            elif "10" in name:
+                active_distros.add("windows:10")
+            else:
+                active_distros.add(f"windows:{ver}" if ver else "windows")
             return
 
         if "debian" in name:
