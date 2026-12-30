@@ -265,7 +265,7 @@ def test_pure_risk_scoring_all_six_factors_and_sum_invariant() -> None:
     )
     result = compute_finding_risk_score(inputs)
 
-    assert len(result.factors) == 6
+    assert len(result.factors) == 9
     assert 90.0 <= result.score <= 100.0
     assert result.tier == "critical"
 
@@ -636,7 +636,7 @@ async def test_scheduler_enrichment_feeds_enrich_cves_recompute_risk_and_enforce
     # Finding risk score, breakdown, and KEV-capped SLA were automatically recomputed
     assert finding.risk_score >= 95.0
     assert finding.risk_breakdown is not None
-    assert len(finding.risk_breakdown["factors"]) == 6
+    assert len(finding.risk_breakdown["factors"]) == 9
     assert finding.sla_due == datetime(2024, 4, 22, 23, 59, 59, tzinfo=UTC)
 
     # Last-sync cursor & state persisted
@@ -789,7 +789,7 @@ async def test_vulnerability_detail_rbac_asset_change_recomputation_and_admin_we
         f for f in detail_json["affected_findings"] if f["asset_id"] == str(asset_a.id)
     )
     assert recomputed_a["risk_score"] == finding_a.risk_score
-    assert len(recomputed_a["risk_breakdown"]["factors"]) == 6
+    assert len(recomputed_a["risk_breakdown"]["factors"]) == 9
 
     # 4. Non-admin (analyst) cannot update scoring config or trigger enrichment sync (403)
     forbidden_cfg = await client.put(

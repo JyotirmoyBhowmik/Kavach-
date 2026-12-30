@@ -772,14 +772,16 @@ class FindingService:
             FindingStatus.RISK_ACCEPTED.value,
             FindingStatus.ACCEPTED_RISK.value,
         ):
-            from app.services.onboarding_service import record_onboarding_milestone
+            repo_session = getattr(self._repo, "_session", None)
+            if repo_session is not None:
+                from app.services.onboarding_service import record_onboarding_milestone
 
-            await record_onboarding_milestone(
-                session=self._repo._session,
-                tenant_id=finding.tenant_id,
-                milestone="first_closed_finding_at",
-                at=now,
-            )
+                await record_onboarding_milestone(
+                    session=repo_session,
+                    tenant_id=finding.tenant_id,
+                    milestone="first_closed_finding_at",
+                    at=now,
+                )
 
         note_text = (payload.note or "").strip()
         summary = f"Status changed from {from_status} to {to_status} by {principal.email}"

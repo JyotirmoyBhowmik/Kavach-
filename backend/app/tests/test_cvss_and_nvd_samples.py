@@ -142,7 +142,7 @@ class CvssCalculatorAndAuthorityTests(unittest.TestCase):
         self.assertEqual(meta.source, "nvd")
         self.assertEqual(meta.base_score, 9.3)
         self.assertFalse(meta.mismatch)
-        self.assertIsNone(meta.calculated_score)
+        self.assertEqual(meta.calculated_score, 9.3)
 
     def test_awaiting_analysis_cna_fallback_and_pending(self) -> None:
         awaiting_no_score = {

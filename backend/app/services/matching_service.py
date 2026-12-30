@@ -319,14 +319,16 @@ class MatchingService:
             }
             await self._repo.save_match_job(job)
             if created_total > 0:
-                from app.services.onboarding_service import record_onboarding_milestone
+                repo_session = getattr(self._repo, "_session", None)
+                if repo_session is not None:
+                    from app.services.onboarding_service import record_onboarding_milestone
 
-                await record_onboarding_milestone(
-                    session=self._repo._session,
-                    tenant_id=tenant_id,
-                    milestone="first_finding_at",
-                    at=ts,
-                )
+                    await record_onboarding_milestone(
+                        session=repo_session,
+                        tenant_id=tenant_id,
+                        milestone="first_finding_at",
+                        at=ts,
+                    )
 
             await self._audit.create_event(
                 tenant_id=tenant_id,
