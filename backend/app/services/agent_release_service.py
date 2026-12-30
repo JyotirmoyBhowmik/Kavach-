@@ -348,6 +348,7 @@ class AgentReleaseService:
         )
 
         candidates: list[AgentRelease] = []
+        matched_versions: list[str] = []
         for rel in active_releases:
             if not any(
                 str(a.get("os", "")).lower() == target_os
@@ -371,6 +372,7 @@ class AgentReleaseService:
                 if not update_required:
                     continue
 
+            matched_versions.append(rel.version)
             cohort = compute_rollout_cohort_bucket(agent_id=agent.id, version=rel.version)
             if cohort >= rel.rollout_percent and not update_required:
                 continue
@@ -381,9 +383,16 @@ class AgentReleaseService:
         selected = candidates[0] if candidates else None
 
         if selected is None or (not policy.update_policy.auto_update and not update_required):
+            fallback_version = (
+                selected.version
+                if selected
+                else (
+                    max(matched_versions, key=parse_semver) if matched_versions else agent.version
+                )
+            )
             fallback_bucket = compute_rollout_cohort_bucket(
                 agent_id=agent.id,
-                version=selected.version if selected else agent.version,
+                version=fallback_version,
             )
             return AgentUpdateManifestPollResponse(
                 agent_id=agent.id,

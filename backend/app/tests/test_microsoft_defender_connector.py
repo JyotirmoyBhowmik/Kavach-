@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -18,6 +19,7 @@ from app.connectors.microsoft_defender import (
     normalize_defender_cloud_subassessment,
     normalize_defender_endpoint_vulnerability,
 )
+from app.core.config import Settings
 from app.core.errors import ConnectorError, ErrorCode
 from app.core.security import Role
 from app.models.asset import AssetType, Environment
@@ -420,7 +422,7 @@ async def test_defender_connector_handles_token_refresh_429_throttling_and_resum
 
     # Page 1: Defender for Cloud (after 429 retry) -> returns $skipToken cursor
     b1 = await connector.start_or_resume(
-        config=config, credentials=creds, cursor=None, time_budget_seconds=30
+        None, creds, config, deadline_monotonic=time.monotonic() + 30.0
     )
     assert len(b1.findings) == 1
     assert b1.findings[0].cve_id == "CVE-2024-3094"
@@ -430,7 +432,7 @@ async def test_defender_connector_handles_token_refresh_429_throttling_and_resum
 
     # Page 2: Defender for Cloud final page -> advances cursor to defender_endpoint
     b2 = await connector.start_or_resume(
-        config=config, credentials=creds, cursor=b1.next_cursor, time_budget_seconds=30
+        b1.next_cursor, creds, config, deadline_monotonic=time.monotonic() + 30.0
     )
     assert len(b2.findings) == 1
     assert b2.findings[0].cve_id == "CVE-2024-21626"
@@ -440,7 +442,7 @@ async def test_defender_connector_handles_token_refresh_429_throttling_and_resum
 
     # Page 3: Defender Endpoint page 1 (401 -> token refresh -> 429 retry -> 200 + @odata.nextLink)
     b3 = await connector.start_or_resume(
-        config=config, credentials=creds, cursor=b2.next_cursor, time_budget_seconds=30
+        b2.next_cursor, creds, config, deadline_monotonic=time.monotonic() + 30.0
     )
     assert len(b3.findings) == 1
     assert b3.findings[0].cve_id == "CVE-2024-2887"
@@ -450,7 +452,7 @@ async def test_defender_connector_handles_token_refresh_429_throttling_and_resum
 
     # Page 4: Defender Endpoint final page -> completes sync
     b4 = await connector.start_or_resume(
-        config=config, credentials=creds, cursor=b3.next_cursor, time_budget_seconds=30
+        b3.next_cursor, creds, config, deadline_monotonic=time.monotonic() + 30.0
     )
     assert len(b4.findings) == 1
     assert b4.findings[0].cve_id == "CVE-2024-0727"
@@ -486,12 +488,16 @@ async def test_defender_connector_blocks_ssrf_malicious_next_link() -> None:
     }
     cfg = {"sources": [DEFENDER_SOURCE_ENDPOINT]}
 
-    b1 = await connector.start_or_resume(config=cfg, credentials=creds, cursor=None)
+    b1 = await connector.start_or_resume(
+        None, creds, cfg, deadline_monotonic=time.monotonic() + 30.0
+    )
     assert b1.has_more is True
     assert b1.next_cursor is not None
 
     with pytest.raises(ConnectorError) as exc_info:
-        await connector.start_or_resume(config=cfg, credentials=creds, cursor=b1.next_cursor)
+        await connector.start_or_resume(
+            b1.next_cursor, creds, cfg, deadline_monotonic=time.monotonic() + 30.0
+        )
     assert exc_info.value.code == ErrorCode.CONNECTOR_SSRF_BLOCKED
 
 
@@ -521,9 +527,10 @@ async def test_defender_sources_sync_completely_independently() -> None:
     # Cloud-only sync must never contact api.security.microsoft.com
     hosts_hit.clear()
     cloud_batch = await connector.start_or_resume(
-        config={"sources": [DEFENDER_SOURCE_CLOUD]},
-        credentials=creds,
-        cursor=None,
+        None,
+        creds,
+        {"sources": [DEFENDER_SOURCE_CLOUD]},
+        deadline_monotonic=time.monotonic() + 30.0,
     )
     assert len(cloud_batch.findings) == 1
     assert cloud_batch.has_more is False
@@ -533,9 +540,10 @@ async def test_defender_sources_sync_completely_independently() -> None:
     # Endpoint-only sync must never contact management.azure.com
     hosts_hit.clear()
     ep_batch = await connector.start_or_resume(
-        config={"sources": [DEFENDER_SOURCE_ENDPOINT]},
-        credentials=creds,
-        cursor=None,
+        None,
+        creds,
+        {"sources": [DEFENDER_SOURCE_ENDPOINT]},
+        deadline_monotonic=time.monotonic() + 30.0,
     )
     assert len(ep_batch.findings) == 1
     assert ep_batch.has_more is False
@@ -582,28 +590,33 @@ async def test_entra_token_provider_caches_by_scope_and_forces_refresh() -> None
 async def test_microsoft_defender_api_lifecycle_independent_runs_and_tenant_isolation(
     client: AsyncClient,
     store: InMemoryStore,
+    test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tenant_a = seed_tenant(store, name="Acme Azure", slug="acme-azure")
-    dom_a = seed_domain(store, tenant_a, name="Cloud Sec", slug="cloud-sec")
-    grp_a = seed_group(store, tenant_a, dom_a, name="Azure Ops", slug="azure-ops")
+    dom_a = seed_domain(store, tenant_id=tenant_a.id, name="Cloud Sec", slug="cloud-sec")
+    grp_a = seed_group(
+        store, tenant_id=tenant_a.id, domain_id=dom_a.id, name="Azure Ops", slug="azure-ops"
+    )
     admin_a = seed_user(
         store,
-        tenant_a,
+        tenant_id=tenant_a.id,
         email="admin-a@acme-azure.test",
         role=Role.ADMIN,
-        group_ids=[grp_a.id],
+        group_ids=(grp_a.id,),
     )
 
     tenant_b = seed_tenant(store, name="Beta Corp", slug="beta-corp")
-    dom_b = seed_domain(store, tenant_b, name="Beta BU", slug="beta-bu")
-    grp_b = seed_group(store, tenant_b, dom_b, name="Beta Ops", slug="beta-ops")
+    dom_b = seed_domain(store, tenant_id=tenant_b.id, name="Beta BU", slug="beta-bu")
+    grp_b = seed_group(
+        store, tenant_id=tenant_b.id, domain_id=dom_b.id, name="Beta Ops", slug="beta-ops"
+    )
     admin_b = seed_user(
         store,
-        tenant_b,
+        tenant_id=tenant_b.id,
         email="admin-b@beta-corp.test",
         role=Role.ADMIN,
-        group_ids=[grp_b.id],
+        group_ids=(grp_b.id,),
     )
 
     def mock_defender_handler(request: httpx.Request) -> httpx.Response:
@@ -633,8 +646,8 @@ async def test_microsoft_defender_api_lifecycle_independent_runs_and_tenant_isol
         ),
     )
 
-    headers_a = auth_headers_for(admin_a, tenant_a.id)
-    headers_b = auth_headers_for(admin_b, tenant_b.id)
+    headers_a = auth_headers_for(admin_a, test_settings, store=store)
+    headers_b = auth_headers_for(admin_b, test_settings, store=store)
 
     # 1. Create connector with write-only Entra credentials
     create_resp = await client.post(

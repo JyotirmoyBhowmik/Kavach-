@@ -17,6 +17,7 @@ from app.connectors.crowdstrike_falcon import (
     resolve_falcon_base_url,
 )
 from app.connectors.http_client import SafeVendorHttpClient
+from app.core.config import Settings
 from app.core.errors import ConnectorError, ErrorCode
 from app.core.security import Role
 from app.models.asset import AssetType, Environment
@@ -347,7 +348,7 @@ async def test_falcon_connector_handles_expired_token_429_and_paginated_cursor()
             )
 
         if request.url.path == "/spotlight/combined/vulnerabilities/v1":
-            qs = parse_qs(str(request.url.query))
+            qs = parse_qs(request.url.query.decode("utf-8"))
             seen_queries.append(qs)
             after_val = qs.get("after", [None])[0]
 
@@ -440,28 +441,33 @@ async def test_falcon_connector_handles_expired_token_429_and_paginated_cursor()
 async def test_crowdstrike_falcon_api_e2e_resumable_sync_and_tenant_isolation(
     client: AsyncClient,
     store: InMemoryStore,
+    test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tenant_a = seed_tenant(store, name="Acme Falcon", slug="acme-falcon")
-    dom_a = seed_domain(store, tenant_a, name="Endpoint Sec", slug="endpoint-sec")
-    grp_a = seed_group(store, tenant_a, dom_a, name="SecOps", slug="secops")
+    dom_a = seed_domain(store, tenant_id=tenant_a.id, name="Endpoint Sec", slug="endpoint-sec")
+    grp_a = seed_group(
+        store, tenant_id=tenant_a.id, domain_id=dom_a.id, name="SecOps", slug="secops"
+    )
     admin_a = seed_user(
         store,
-        tenant_a,
+        tenant_id=tenant_a.id,
         email="admin-a@acme-falcon.test",
         role=Role.ADMIN,
-        group_ids=[grp_a.id],
+        group_ids=(grp_a.id,),
     )
 
     tenant_b = seed_tenant(store, name="Other Org", slug="other-org")
-    dom_b = seed_domain(store, tenant_b, name="Other BU", slug="other-bu")
-    grp_b = seed_group(store, tenant_b, dom_b, name="Other Ops", slug="other-ops")
+    dom_b = seed_domain(store, tenant_id=tenant_b.id, name="Other BU", slug="other-bu")
+    grp_b = seed_group(
+        store, tenant_id=tenant_b.id, domain_id=dom_b.id, name="Other Ops", slug="other-ops"
+    )
     admin_b = seed_user(
         store,
-        tenant_b,
+        tenant_id=tenant_b.id,
         email="admin-b@other-org.test",
         role=Role.ADMIN,
-        group_ids=[grp_b.id],
+        group_ids=(grp_b.id,),
     )
 
     observed_filters: list[str] = []
@@ -471,7 +477,7 @@ async def test_crowdstrike_falcon_api_e2e_resumable_sync_and_tenant_isolation(
         if request.url.path == "/oauth2/token":
             return httpx.Response(201, json={"access_token": "eu1-bearer-tok", "expires_in": 1799})
         if request.url.path == "/spotlight/combined/vulnerabilities/v1":
-            qs = parse_qs(str(request.url.query))
+            qs = parse_qs(request.url.query.decode("utf-8"))
             fql = qs.get("filter", [""])[0]
             observed_filters.append(fql)
             # Probe call from /test uses limit=1
@@ -509,8 +515,8 @@ async def test_crowdstrike_falcon_api_e2e_resumable_sync_and_tenant_isolation(
         ),
     )
 
-    headers_a = auth_headers_for(admin_a, tenant_a.id)
-    headers_b = auth_headers_for(admin_b, tenant_b.id)
+    headers_a = auth_headers_for(admin_a, test_settings, store=store)
+    headers_b = auth_headers_for(admin_b, test_settings, store=store)
 
     # 1. Create connector with write-only OAuth2 credentials on EU-1 cloud
     create_resp = await client.post(

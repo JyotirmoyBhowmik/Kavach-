@@ -67,6 +67,7 @@ def _norm_finding(
     *,
     source_finding_id: str,
     cve_id: str,
+    asset: NormalizedAsset | None = None,
     title: str = "OpenSSL Remote Code Execution",
     severity: Severity = Severity.CRITICAL,
     state: FindingSourceState = FindingSourceState.OPEN,
@@ -75,8 +76,10 @@ def _norm_finding(
     plugin_id: str | None = None,
     cvss_score: float = 9.8,
 ) -> NormalizedFinding:
+    resolved_asset = asset or _norm_asset(name="default-asset")
     return NormalizedFinding(
         source_finding_id=source_finding_id,
+        asset=resolved_asset,
         title=title,
         severity=severity,
         source_severity=severity.value,

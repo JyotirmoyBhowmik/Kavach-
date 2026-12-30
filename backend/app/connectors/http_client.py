@@ -246,6 +246,12 @@ class SafeVendorHttpClient:
         self._transport = transport
         self._sleep = sleep_fn
 
+    async def __aenter__(self) -> SafeVendorHttpClient:
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
     async def request(
         self,
         method: str,

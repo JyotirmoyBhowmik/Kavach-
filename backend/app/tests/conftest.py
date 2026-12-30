@@ -2888,6 +2888,10 @@ class FakeIamRepository:
         user.is_active = is_active
         return user
 
+    async def save_user(self, user: FakeUser) -> FakeUser:
+        self._store.users[user.id] = user
+        return user
+
     async def get_default_domain_for_tenant(self, *, tenant_id: UUID) -> FakeDomain:
         return self._store.ensure_default_domain(tenant_id)
 

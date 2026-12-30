@@ -142,6 +142,8 @@ class FakePlatformRepository:
         return record
 
     async def create_platform_audit_log(self, **kwargs: Any) -> FakePlatformAuditRecord:
+        kwargs.setdefault("read_only", None)
+        kwargs.setdefault("outcome", "success")
         rec = FakePlatformAuditRecord(
             id=uuid4(), details=dict(kwargs.pop("details", None) or {}), **kwargs
         )

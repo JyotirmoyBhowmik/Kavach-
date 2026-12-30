@@ -933,20 +933,27 @@ class MicrosoftDefenderConnector(BaseConnector):
         *,
         http_client: SafeVendorHttpClient | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        transport_factory: Callable[[], httpx.AsyncBaseTransport] | None = None,
         dns_resolver: Callable[[str], list[str]] | None = None,
     ) -> None:
         self._injected_http_client = http_client
         self._transport = transport
+        self._transport_factory = transport_factory
         self._dns_resolver = dns_resolver
 
     def _get_http_client(self, *, timeout_seconds: float = 15.0) -> SafeVendorHttpClient:
         if self._injected_http_client is not None:
             return self._injected_http_client
+        transport = (
+            self._transport
+            if self._transport is not None
+            else (self._transport_factory() if self._transport_factory is not None else None)
+        )
         kwargs: dict[str, Any] = {
             "allowed_hosts": self.allowed_hosts,
             "timeout_seconds": timeout_seconds,
             "max_retries": 3,
-            "transport": self._transport,
+            "transport": transport,
         }
         if self._dns_resolver is not None:
             kwargs["dns_resolver"] = self._dns_resolver
