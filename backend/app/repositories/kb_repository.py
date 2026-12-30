@@ -346,6 +346,22 @@ class KbRepository:
         # Single batched flush for all advisories before FK-dependent ranges/provenance.
         await self._session.flush()
 
+        # Prefetch existing affected package ranges in chunked IN clauses to avoid N+1 selects/flushes.
+        range_row_ids = list({row.id for row, item in rows_for_items if item.affected_ranges})
+        existing_ranges: set[tuple[UUID, str]] = set()
+        for i in range(0, len(range_row_ids), chunk_size):
+            chunk_ids = range_row_ids[i : i + chunk_size]
+            found_ranges = (
+                await self._session.execute(
+                    select(
+                        KbAffectedPackage.advisory_row_id,
+                        KbAffectedPackage.dedup_hash,
+                    ).where(KbAffectedPackage.advisory_row_id.in_(chunk_ids))
+                )
+            ).all()
+            for adv_id, d_hash in found_ranges:
+                existing_ranges.add((adv_id, d_hash))
+
         # Prefetch existing provenance rows in chunked IN clauses.
         prov_row_ids = list({row.id for row, item in rows_for_items if item.provenance is not None})
         existing_prov: dict[tuple[UUID, str, str, str], KbAdvisoryProvenance] = {}
@@ -362,8 +378,31 @@ class KbRepository:
                 existing_prov[(ep.advisory_row_id, ep.source, ep.source_record_id, ep.feed_key)] = ep
 
         for row, item in rows_for_items:
-            if item.affected_ranges:
-                await self._upsert_ranges(advisory_row_id=row.id, ranges=item.affected_ranges, now=ts)
+            for rng in item.affected_ranges:
+                rkey = (row.id, rng.dedup_hash)
+                if rkey in existing_ranges:
+                    continue
+                self._session.add(
+                    KbAffectedPackage(
+                        advisory_row_id=row.id,
+                        ecosystem=rng.ecosystem,
+                        distro=rng.distro,
+                        package_name=rng.package_name,
+                        package_arch=rng.package_arch,
+                        range_type=rng.range_type,
+                        introduced_version=rng.introduced_version,
+                        fixed_version=rng.fixed_version,
+                        last_affected_version=rng.last_affected_version,
+                        status=rng.status,
+                        kb_article_ids=list(rng.kb_article_ids),
+                        target_products=list(rng.target_products),
+                        raw_events=list(rng.raw_events),
+                        dedup_hash=rng.dedup_hash,
+                        created_at=ts,
+                        updated_at=ts,
+                    )
+                )
+                existing_ranges.add(rkey)
             prov = item.provenance
             if prov is not None:
                 pkey = (row.id, prov.source, prov.source_record_id, prov.feed_key)
