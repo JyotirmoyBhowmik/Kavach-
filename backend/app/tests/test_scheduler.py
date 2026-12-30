@@ -191,7 +191,9 @@ def _seed_connector(
     next_retry_at: datetime | None = None,
 ) -> FakeConnectorRecord:
     enc = CredentialEncryptionService.from_settings(settings)
-    encrypted, key_id = enc.encrypt_dict({"api_token": "stub-secret-token"}, tenant_id=str(tenant_id))
+    encrypted, key_id = enc.encrypt_dict(
+        {"api_token": "stub-secret-token"}, tenant_id=str(tenant_id)
+    )
     connector = FakeConnectorRecord(
         id=uuid4(),
         tenant_id=tenant_id,
