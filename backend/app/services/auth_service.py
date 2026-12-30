@@ -82,7 +82,7 @@ def user_to_summary(user: User) -> UserSummary:
     )
     tenant_id = getattr(user, "tenant_id", None) or user.organization_id
     domain_ids = list(getattr(user, "domain_ids", None) or ())
-    group_ids = list(getattr(user, "group_ids", None) or getattr(user, "team_ids", ()))
+    group_ids = list(getattr(user, "group_ids", None) or getattr(user, "team_ids", None) or ())
     domain_roles_raw = getattr(user, "domain_roles", {}) or {}
     group_roles_raw = getattr(user, "group_roles", {}) or {}
     return UserSummary(

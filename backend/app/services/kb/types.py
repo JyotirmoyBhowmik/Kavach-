@@ -18,11 +18,11 @@ from urllib.parse import urlsplit
 _DefusedET: Any
 _StdET: Any
 try:
-    from defusedxml import ElementTree as _DefusedET
+    from defusedxml import ElementTree as _DefusedET  # type: ignore[no-redef]
 except (
     ModuleNotFoundError
 ):  # pragma: no cover - fallback when defusedxml isn't installed in offline test env
-    import xml.etree.ElementTree as _StdET
+    import xml.etree.ElementTree as _StdET  # type: ignore[no-redef]
 
     _DefusedET = None
 else:
