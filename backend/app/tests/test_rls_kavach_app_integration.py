@@ -285,7 +285,8 @@ async def test_kavach_app_role_and_all_tenant_tables_have_forced_rls() -> None:
             role[k] for k in ("rolsuper", "rolbypassrls", "rolcreatedb", "rolcreaterole")
         )
 
-        rows = await conn.fetch("""
+        rows = await conn.fetch(
+            """
             SELECT c.relname AS table_name,
                    c.relrowsecurity AS rls_enabled,
                    c.relforcerowsecurity AS rls_forced,
@@ -306,7 +307,8 @@ async def test_kavach_app_role_and_all_tenant_tables_have_forced_rls() -> None:
                     AND col.column_name = 'tenant_id'
               )
             ORDER BY c.relname
-            """)
+            """
+        )
         assert len(rows) >= len(MIGRATION_0022_TABLES)
         for row in rows:
             tname = row["table_name"]

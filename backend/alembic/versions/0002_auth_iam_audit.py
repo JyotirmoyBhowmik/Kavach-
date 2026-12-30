@@ -288,19 +288,23 @@ def upgrade() -> None:
     op.create_index("ix_audit_logs_action", "audit_logs", ["action"])
 
     # Enforce append-only immutability on audit_logs at the PostgreSQL trigger level
-    op.execute("""
+    op.execute(
+        """
         CREATE OR REPLACE FUNCTION prevent_audit_logs_mutation()
         RETURNS trigger AS $$
         BEGIN
             RAISE EXCEPTION 'audit_logs is append-only; UPDATE and DELETE operations are forbidden';
         END;
         $$ LANGUAGE plpgsql;
-        """)
-    op.execute("""
+        """
+    )
+    op.execute(
+        """
         CREATE TRIGGER trg_audit_logs_append_only
         BEFORE UPDATE OR DELETE ON audit_logs
         FOR EACH ROW EXECUTE FUNCTION prevent_audit_logs_mutation();
-        """)
+        """
+    )
 
 
 def downgrade() -> None:

@@ -5465,7 +5465,12 @@ export interface components {
      * @enum {string}
      */
     MatchConfidenceTier:
-      'cloud_id' | 'agent_id' | 'fqdn' | 'hostname_ip' | 'hostname_only' | 'ip_only';
+      | 'cloud_id'
+      | 'agent_id'
+      | 'fqdn'
+      | 'hostname_ip'
+      | 'hostname_only'
+      | 'ip_only';
     /**
      * MatchJobStatus
      * @enum {string}

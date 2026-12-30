@@ -21,7 +21,8 @@ def _enable_tenant_rls(table_name: str) -> None:
     op.execute(f"ALTER TABLE {table_name} ENABLE ROW LEVEL SECURITY")
     op.execute(f"ALTER TABLE {table_name} FORCE ROW LEVEL SECURITY")
     op.execute(f"DROP POLICY IF EXISTS p_{table_name}_tenant_isolation ON {table_name}")
-    op.execute(f"""
+    op.execute(
+        f"""
         CREATE POLICY p_{table_name}_tenant_isolation ON {table_name}
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -31,7 +32,8 @@ def _enable_tenant_rls(table_name: str) -> None:
             current_setting('app.bypass_rls', true) = 'on'
             OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         )
-        """)
+        """
+    )
 
 
 def upgrade() -> None:
@@ -103,14 +105,16 @@ def upgrade() -> None:
     op.create_index("ix_report_exports_expires_at", "report_exports", ["expires_at"])
     _enable_tenant_rls("report_exports")
 
-    op.execute("""
+    op.execute(
+        """
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
                 GRANT SELECT, INSERT, UPDATE, DELETE ON report_exports TO kavach_app;
             END IF;
         END $$;
-        """)
+        """
+    )
 
 
 def downgrade() -> None:

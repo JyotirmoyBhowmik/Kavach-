@@ -40,7 +40,8 @@ def upgrade() -> None:
 
     # Preserve strict append-only immutability on audit_logs while allowing PostgreSQL's
     # ON DELETE SET NULL foreign-key action on actor_user_id when demo accounts are purged.
-    op.execute("""
+    op.execute(
+        """
         CREATE OR REPLACE FUNCTION prevent_audit_logs_mutation()
         RETURNS trigger AS $$
         BEGIN
@@ -64,17 +65,20 @@ def upgrade() -> None:
             RAISE EXCEPTION 'audit_logs is append-only; UPDATE and DELETE operations are forbidden';
         END;
         $$ LANGUAGE plpgsql;
-        """)
+        """
+    )
 
 
 def downgrade() -> None:
-    op.execute("""
+    op.execute(
+        """
         CREATE OR REPLACE FUNCTION prevent_audit_logs_mutation()
         RETURNS trigger AS $$
         BEGIN
             RAISE EXCEPTION 'audit_logs is append-only; UPDATE and DELETE operations are forbidden';
         END;
         $$ LANGUAGE plpgsql;
-        """)
+        """
+    )
     op.drop_column("users", "mfa_enrollment_required")
     op.drop_column("users", "must_change_password")

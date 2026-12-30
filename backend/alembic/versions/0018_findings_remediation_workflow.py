@@ -29,7 +29,8 @@ _NEW_FINDING_STATUSES = (
 def _enable_tenant_rls(table_name: str) -> None:
     op.execute(f"ALTER TABLE {table_name} ENABLE ROW LEVEL SECURITY")
     op.execute(f"ALTER TABLE {table_name} FORCE ROW LEVEL SECURITY")
-    op.execute(f"""
+    op.execute(
+        f"""
         CREATE POLICY tenant_isolation_{table_name} ON {table_name}
         USING (
             current_setting('app.bypass_rls', true) = 'true'
@@ -39,7 +40,8 @@ def _enable_tenant_rls(table_name: str) -> None:
             current_setting('app.bypass_rls', true) = 'true'
             OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
         )
-        """)
+        """
+    )
 
 
 def upgrade() -> None:
@@ -81,20 +83,24 @@ def upgrade() -> None:
         sa.Column("sla_breached_notified_at", sa.DateTime(timezone=True), nullable=True),
     )
 
-    op.execute("""
+    op.execute(
+        """
         ALTER TABLE findings
         ADD CONSTRAINT fk_findings_tenant_assignee_user
         FOREIGN KEY (tenant_id, assigned_to_user_id)
         REFERENCES users (tenant_id, id)
         ON DELETE SET NULL (assigned_to_user_id);
-        """)
-    op.execute("""
+        """
+    )
+    op.execute(
+        """
         ALTER TABLE findings
         ADD CONSTRAINT fk_findings_tenant_assignee_group
         FOREIGN KEY (tenant_id, assigned_to_group_id)
         REFERENCES groups (tenant_id, id)
         ON DELETE SET NULL (assigned_to_group_id);
-        """)
+        """
+    )
     op.create_index(
         "ix_findings_tenant_assignee_user",
         "findings",
@@ -145,13 +151,15 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
     )
-    op.execute("""
+    op.execute(
+        """
         ALTER TABLE finding_comments
         ADD CONSTRAINT fk_finding_comments_tenant_author
         FOREIGN KEY (tenant_id, author_user_id)
         REFERENCES users (tenant_id, id)
         ON DELETE SET NULL (author_user_id);
-        """)
+        """
+    )
     op.create_index(
         "ix_finding_comments_tenant_finding",
         "finding_comments",
@@ -202,13 +210,15 @@ def upgrade() -> None:
             name="ck_finding_attachments_size_bounds",
         ),
     )
-    op.execute("""
+    op.execute(
+        """
         ALTER TABLE finding_attachments
         ADD CONSTRAINT fk_finding_attachments_tenant_uploader
         FOREIGN KEY (tenant_id, uploaded_by_user_id)
         REFERENCES users (tenant_id, id)
         ON DELETE SET NULL (uploaded_by_user_id);
-        """)
+        """
+    )
     op.create_index(
         "ix_finding_attachments_tenant_finding",
         "finding_attachments",
@@ -322,13 +332,15 @@ def upgrade() -> None:
             name="ck_finding_exceptions_four_eyes",
         ),
     )
-    op.execute("""
+    op.execute(
+        """
         ALTER TABLE finding_exceptions
         ADD CONSTRAINT fk_finding_exceptions_tenant_approver
         FOREIGN KEY (tenant_id, approved_by_user_id)
         REFERENCES users (tenant_id, id)
         ON DELETE SET NULL (approved_by_user_id);
-        """)
+        """
+    )
     op.create_index(
         "ix_finding_exceptions_tenant_finding",
         "finding_exceptions",

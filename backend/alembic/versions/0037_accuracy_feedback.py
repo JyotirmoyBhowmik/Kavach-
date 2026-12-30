@@ -100,7 +100,8 @@ def upgrade() -> None:
 
     op.execute("ALTER TABLE finding_accuracy_feedback ENABLE ROW LEVEL SECURITY;")
     op.execute("ALTER TABLE finding_accuracy_feedback FORCE ROW LEVEL SECURITY;")
-    op.execute("""
+    op.execute(
+        """
         CREATE POLICY tenant_isolation ON finding_accuracy_feedback
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -110,8 +111,10 @@ def upgrade() -> None:
             current_setting('app.bypass_rls', true) = 'on'
             OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         );
-        """)
-    op.execute("""
+        """
+    )
+    op.execute(
+        """
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -119,7 +122,8 @@ def upgrade() -> None:
                 ON TABLE finding_accuracy_feedback TO kavach_app;
             END IF;
         END $$;
-        """)
+        """
+    )
 
 
 def downgrade() -> None:

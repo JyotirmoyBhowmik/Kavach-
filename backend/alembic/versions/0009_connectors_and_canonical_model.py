@@ -30,7 +30,8 @@ def _enable_tenant_rls(table: str) -> None:
     op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;")
     op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY;")
     op.execute(f"DROP POLICY IF EXISTS p_{table}_tenant_isolation ON {table};")
-    op.execute(f"""
+    op.execute(
+        f"""
         CREATE POLICY p_{table}_tenant_isolation ON {table}
         USING (
             current_setting('app.platform_admin', true) = 'true'
@@ -40,8 +41,10 @@ def _enable_tenant_rls(table: str) -> None:
             current_setting('app.platform_admin', true) = 'true'
             OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         );
-        """)
-    op.execute(f"""
+        """
+    )
+    op.execute(
+        f"""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -49,12 +52,14 @@ def _enable_tenant_rls(table: str) -> None:
             END IF;
         END
         $$;
-        """)
+        """
+    )
 
 
 def upgrade() -> None:
     # Ensure findings exposes composite (tenant_id, id) unique target for tenant-safe FKs
-    op.execute("""
+    op.execute(
+        """
         DO $$
         BEGIN
             IF NOT EXISTS (
@@ -66,7 +71,8 @@ def upgrade() -> None:
             END IF;
         END
         $$;
-        """)
+        """
+    )
 
     op.create_table(
         "connectors",

@@ -26,7 +26,8 @@ def _enable_rls_and_grants(table: str) -> None:
     op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;")
     op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY;")
     op.execute(f"DROP POLICY IF EXISTS {policy} ON {table};")
-    op.execute(f"""
+    op.execute(
+        f"""
         CREATE POLICY {policy} ON {table}
         USING (
             current_setting('app.bypass_rls', true) = 'on'
@@ -36,8 +37,10 @@ def _enable_rls_and_grants(table: str) -> None:
             current_setting('app.bypass_rls', true) = 'on'
             OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
         );
-        """)
-    op.execute(f"""
+        """
+    )
+    op.execute(
+        f"""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -45,13 +48,15 @@ def _enable_rls_and_grants(table: str) -> None:
             END IF;
         END
         $$;
-        """)
+        """
+    )
 
 
 def _drop_rls_and_grants(table: str) -> None:
     policy = f"p_{table}_tenant_isolation"
     op.execute(f"DROP POLICY IF EXISTS {policy} ON {table};")
-    op.execute(f"""
+    op.execute(
+        f"""
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_app') THEN
@@ -59,7 +64,8 @@ def _drop_rls_and_grants(table: str) -> None:
             END IF;
         END
         $$;
-        """)
+        """
+    )
 
 
 def upgrade() -> None:

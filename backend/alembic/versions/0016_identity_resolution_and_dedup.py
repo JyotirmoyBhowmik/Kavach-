@@ -20,7 +20,8 @@ depends_on = None
 def _enable_tenant_rls(table_name: str) -> None:
     op.execute(f"ALTER TABLE {table_name} ENABLE ROW LEVEL SECURITY")
     op.execute(f"ALTER TABLE {table_name} FORCE ROW LEVEL SECURITY")
-    op.execute(f"""
+    op.execute(
+        f"""
         CREATE POLICY tenant_isolation_{table_name} ON {table_name}
         USING (
             current_setting('app.bypass_rls', true) = 'true'
@@ -30,7 +31,8 @@ def _enable_tenant_rls(table_name: str) -> None:
             current_setting('app.bypass_rls', true) = 'true'
             OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
         )
-        """)
+        """
+    )
 
 
 def upgrade() -> None:
@@ -91,7 +93,8 @@ def upgrade() -> None:
     )
 
     # Backfill seen_sources / winning_source and consolidate any existing multi-scanner duplicates
-    op.execute("""
+    op.execute(
+        """
         WITH ranked AS (
             SELECT
                 id,
@@ -110,8 +113,10 @@ def upgrade() -> None:
         WHERE fs.finding_id = r.id
           AND fs.tenant_id = r.tenant_id
           AND r.id <> r.canonical_id
-        """)
-    op.execute("""
+        """
+    )
+    op.execute(
+        """
         WITH ranked AS (
             SELECT
                 id,
@@ -124,15 +129,18 @@ def upgrade() -> None:
         DELETE FROM findings f
         USING ranked r
         WHERE f.id = r.id AND r.rn > 1
-        """)
-    op.execute("""
+        """
+    )
+    op.execute(
+        """
         UPDATE findings
         SET winning_source = COALESCE(winning_source, scanner),
             seen_sources = CASE
                 WHEN jsonb_array_length(seen_sources) = 0 THEN jsonb_build_array(scanner)
                 ELSE seen_sources
             END
-        """)
+        """
+    )
 
     op.drop_constraint("uq_findings_tenant_dedup", "findings", type_="unique")
     op.create_unique_constraint(

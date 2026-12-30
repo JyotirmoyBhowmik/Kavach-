@@ -112,7 +112,12 @@ export interface IngestedFindingSummary {
 }
 
 export type MatchConfidenceTier =
-  'cloud_id' | 'agent_id' | 'fqdn' | 'hostname_ip' | 'hostname_only' | 'ip_only';
+  | 'cloud_id'
+  | 'agent_id'
+  | 'fqdn'
+  | 'hostname_ip'
+  | 'hostname_only'
+  | 'ip_only';
 
 export type AssetMatchCandidateStatus = 'pending' | 'merged' | 'dismissed';
 

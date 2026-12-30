@@ -53,13 +53,19 @@ def _ensure_wide_alembic_version_column(connection: Connection) -> None:
     """Ensure alembic_version.version_num accepts descriptive revision IDs (>32 chars)."""
     if connection.dialect.name != "postgresql":
         return
-    connection.execute(text("""
+    connection.execute(
+        text(
+            """
             CREATE TABLE IF NOT EXISTS alembic_version (
                 version_num VARCHAR(128) NOT NULL,
                 CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
             );
-            """))
-    connection.execute(text("""
+            """
+        )
+    )
+    connection.execute(
+        text(
+            """
             DO $$
             BEGIN
                 IF EXISTS (
@@ -74,7 +80,9 @@ def _ensure_wide_alembic_version_column(connection: Connection) -> None:
                     ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(128);
                 END IF;
             END $$;
-            """))
+            """
+        )
+    )
 
 
 def do_run_migrations(connection: Connection) -> None:
