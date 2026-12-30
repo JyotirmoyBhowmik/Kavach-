@@ -354,6 +354,7 @@ async def test_agent_mtls_header_spoofing_and_weak_crypto_rejected() -> None:
     )
     repo = MagicMock()
     repo.get_agent_by_cert_fingerprint_for_auth = AsyncMock(return_value=fake_agent)
+    repo.get_tenant_by_id_for_auth = AsyncMock(return_value=None)
     repo.bind_tenant_rls = AsyncMock()
 
     svc_with_proxy = AgentService(
@@ -526,6 +527,7 @@ async def test_agent_pop_jwt_replay_and_inventory_tamper_rejected() -> None:
     )
     repo = MagicMock()
     repo.get_agent_by_id_for_auth = AsyncMock(return_value=fake_agent)
+    repo.get_tenant_by_id_for_auth = AsyncMock(return_value=None)
     repo.bind_tenant_rls = AsyncMock()
     svc = AgentService(
         agent_repo=repo,
@@ -620,7 +622,7 @@ async def test_agent_ingest_preauth_dos_tenant_and_memory_bounds() -> None:
     tenant_a = uuid4()
     tenant_b = uuid4()
     limiter = AuthRateLimiter(redis_client=None)
-    settings = _settings(tenant_api_rate_limit_requests=2)
+    settings = _settings(tenant_api_rate_limit_requests=10)
     repo = MagicMock()
     repo.bind_tenant_rls = AsyncMock()
     svc = AgentService(
@@ -630,7 +632,7 @@ async def test_agent_ingest_preauth_dos_tenant_and_memory_bounds() -> None:
         rate_limiter=limiter,
         settings=settings,
     )
-    for _ in range(2):
+    for _ in range(10):
         ag = SimpleNamespace(id=uuid4(), tenant_id=tenant_a)
         await svc._enforce_agent_rate_limits(
             agent=ag, rate_limit_scope="heartbeat", max_requests=10, window_seconds=60  # type: ignore[arg-type]

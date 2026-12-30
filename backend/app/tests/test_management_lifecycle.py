@@ -434,7 +434,12 @@ async def test_user_agent_asset_apikey_and_connector_lifecycle_and_cross_tenant_
         owner_group_id=grp_a1.id,
         type="generic",
         name="Gen",
-        config={"mode": "pull", "url": "https://api.example.com/vulns"},
+        config={
+            "mode": "rest_pull",
+            "allowed_hosts": ["api.example.com"],
+            "base_url": "https://api.example.com",
+            "endpoint_path": "/vulns",
+        },
         credentials_encrypted="enc",
         credentials_key_id="k1",
         status=ConnectorStatus.ERROR.value,

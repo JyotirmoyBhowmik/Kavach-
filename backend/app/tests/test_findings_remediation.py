@@ -805,7 +805,9 @@ async def test_exception_four_eyes_approval_rejection_and_expiry_auto_reopen(
     r_cron = await client.post(
         "/internal/jobs/run",
         content=body,
-        headers=_signed_internal_headers(body, secret=test_settings.internal_job_secret),
+        headers=_signed_internal_headers(
+            body, secret=test_settings.internal_job_secret.get_secret_value()
+        ),
     )
     assert r_cron.status_code == 200
     cron_data = r_cron.json()

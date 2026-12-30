@@ -78,6 +78,18 @@ def _load_http_client_helpers() -> types.ModuleType:
 
 def _load_agent_identity_for_clone_test() -> types.ModuleType:
     """Load real backend/app/services/agent_identity.py with minimal model/repo stubs for stdlib testing."""
+    saved_modules = dict(sys.modules)
+    try:
+        return _load_agent_identity_for_clone_test_inner()
+    finally:
+        for mod_name in list(sys.modules):
+            if mod_name not in saved_modules:
+                sys.modules.pop(mod_name, None)
+        sys.modules.update(saved_modules)
+
+
+def _load_agent_identity_for_clone_test_inner() -> types.ModuleType:
+    """Inner helper isolated from global sys.modules via snapshot/restore."""
     for pkg in (
         "app",
         "app.core",

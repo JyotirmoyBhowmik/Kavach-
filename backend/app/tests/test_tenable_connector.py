@@ -204,11 +204,13 @@ async def test_tenable_validate_credentials_and_ssrf_allowlist() -> None:
     missing_res = await connector.validate_credentials({"access_key": "only_ak"}, {})
     assert missing_res.ok is False
 
-    ssrf_res = await connector.validate_credentials(
-        {"access_key": "good_ak", "secret_key": "good_sk"},
-        {"base_url": "https://169.254.169.254"},
-    )
-    assert ssrf_res.ok is False
+    from app.core.errors import ConnectorHostNotAllowedError
+
+    with pytest.raises(ConnectorHostNotAllowedError):
+        await connector.validate_credentials(
+            {"access_key": "good_ak", "secret_key": "good_sk"},
+            {"base_url": "https://169.254.169.254"},
+        )
 
     http_res = await connector.validate_credentials(
         {"access_key": "good_ak", "secret_key": "good_sk"},

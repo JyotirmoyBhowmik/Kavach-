@@ -503,14 +503,15 @@ async def test_internal_job_secret_str_verification_and_replay_rejection() -> No
 # ---------------------------------------------------------------------------
 def test_collector_mtls_requires_trusted_proxy_secret_when_configured() -> None:
     settings = _test_settings(trusted_mtls_proxy_secret=SecretStr("edge-proxy-shared-secret"))
+    from app.core.rate_limit import AuthRateLimiter
+
     svc = CollectorService(
         collector_repo=MagicMock(),
+        connector_repo=MagicMock(),
         iam_repo=MagicMock(),
         audit_repo=MagicMock(),
-        asset_repo=MagicMock(),
-        scan_repo=MagicMock(),
-        connector_repo=MagicMock(),
         encryption_service=CredentialEncryptionService.from_settings(settings),
+        rate_limiter=AuthRateLimiter(redis_client=None),
         settings=settings,
     )
     collector = Collector(

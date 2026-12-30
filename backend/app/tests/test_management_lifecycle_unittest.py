@@ -356,11 +356,18 @@ class ManagementLifecycleUnittest(unittest.TestCase):
     def test_tenant_delete_requires_export_and_grants_30_day_restore(self) -> None:
         import asyncio
 
-        _install_stdlib_stubs()
-        mod = _load_mod(
-            "app.services.platform_tenant_lifecycle",
-            BACKEND_DIR / "app" / "services" / "platform_tenant_lifecycle.py",
-        )
+        _saved_modules = dict(sys.modules)
+        try:
+            _install_stdlib_stubs()
+            mod = _load_mod(
+                "app.services.platform_tenant_lifecycle",
+                BACKEND_DIR / "app" / "services" / "platform_tenant_lifecycle.py",
+            )
+        finally:
+            for _m in list(sys.modules):
+                if _m not in _saved_modules:
+                    sys.modules.pop(_m, None)
+            sys.modules.update(_saved_modules)
         from app.core.errors import ConflictError
         from app.core.security import Principal, Role
 
@@ -456,11 +463,18 @@ class ManagementLifecycleUnittest(unittest.TestCase):
     def test_domain_and_group_delete_refuse_when_non_empty_and_allow_reassign(self) -> None:
         import asyncio
 
-        _install_stdlib_stubs()
-        dom_mod = _load_mod(
-            "app.services.org_hierarchy_lifecycle",
-            BACKEND_DIR / "app" / "services" / "org_hierarchy_lifecycle.py",
-        )
+        _saved_modules = dict(sys.modules)
+        try:
+            _install_stdlib_stubs()
+            dom_mod = _load_mod(
+                "app.services.org_hierarchy_lifecycle",
+                BACKEND_DIR / "app" / "services" / "org_hierarchy_lifecycle.py",
+            )
+        finally:
+            for _m in list(sys.modules):
+                if _m not in _saved_modules:
+                    sys.modules.pop(_m, None)
+            sys.modules.update(_saved_modules)
         grp_mod = _load_mod(
             "app.services.org_group_lifecycle",
             BACKEND_DIR / "app" / "services" / "org_group_lifecycle.py",

@@ -570,7 +570,13 @@ async def test_suspension_blocks_user_login_refresh_and_agent_checkins_while_ret
         async def bind_tenant_rls(self, _tid: UUID) -> None:
             return None
 
-    agent_svc = AgentService(repo=_FakeAgentRepo(), ops=SimpleNamespace(), settings=test_settings)  # type: ignore[arg-type]
+    agent_svc = AgentService(
+        agent_repo=_FakeAgentRepo(),  # type: ignore[arg-type]
+        connector_repo=SimpleNamespace(),  # type: ignore[arg-type]
+        audit_repo=FakeAuditRepository(store),  # type: ignore[arg-type]
+        rate_limiter=AuthRateLimiter(redis_client=None),
+        settings=test_settings,
+    )
     with pytest.raises(AuthorizationError, match="suspended"):
         await agent_svc.enroll(
             payload=AgentEnrollRequest(enrollment_token="tok-1234567890", hostname="web-1")

@@ -168,7 +168,8 @@ class _StubResumableConnector:
 
 @pytest.fixture(autouse=True)
 def register_stub_connector():
-    _CONNECTOR_REGISTRY["stub_scheduler"] = _StubResumableConnector()
+    _stub_instance = _StubResumableConnector()
+    _CONNECTOR_REGISTRY["stub_scheduler"] = lambda: _stub_instance
     try:
         yield
     finally:

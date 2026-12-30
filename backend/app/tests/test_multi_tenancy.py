@@ -528,7 +528,7 @@ async def test_within_tenant_domain_group_hierarchy_and_per_membership_roles(
     )
     assert login_resp.status_code == 200
     token = login_resp.json()["access_token"]
-    claims = decode_jwt_token(token, settings=test_settings)
+    claims = decode_jwt_token(token, settings=test_settings, expected_type="access")
     assert claims.tenant_id == org_id
     assert set(claims.group_ids) == {grp_pay_api.id, grp_pay_ledger.id, grp_hr_portal.id}
     assert claims.domain_roles[bu_payments.id] == "analyst"

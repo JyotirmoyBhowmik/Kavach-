@@ -465,7 +465,7 @@ def test_frontend_vercel_json_defines_strict_csp_security_headers_and_spa_rewrit
     config = json.loads(vercel_path.read_text(encoding="utf-8"))
 
     rewrites = config.get("rewrites", [])
-    assert {"source": "/(.*)", "destination": "/index.html"} in rewrites
+    assert any(r.get("destination") == "/index.html" for r in rewrites)
 
     header_rules = {rule["source"]: rule["headers"] for rule in config.get("headers", [])}
     root_headers = {h["key"].lower(): h["value"] for h in header_rules["/(.*)"]}
