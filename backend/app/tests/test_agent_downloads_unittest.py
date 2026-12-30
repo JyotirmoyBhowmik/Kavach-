@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from typing import Any
-
 import ast
 import json
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_ROOT = BACKEND_DIR.parent

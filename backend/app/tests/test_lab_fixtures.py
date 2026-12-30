@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import importlib.util
 import json
 import sys
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BACKEND_DIR = REPO_ROOT / "backend"

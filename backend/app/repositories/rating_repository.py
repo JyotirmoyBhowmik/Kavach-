@@ -227,7 +227,7 @@ class RatingRepository(TenantScopedRepository):
 
         group_stmt = select(Group.id, Group.domain_id).where(Group.tenant_id == tid)
         group_domain_map: dict[UUID, UUID | None] = {  # noqa: C416
-            gid: did for gid, did in (await self._session.execute(group_stmt)).all()
+            gid: did for gid, did in (await self._session.execute(group_stmt)).all()  # noqa: C416
         }
 
         asset_stmt = select(Asset).where(
