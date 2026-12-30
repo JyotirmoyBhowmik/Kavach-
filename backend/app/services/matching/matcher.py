@@ -285,13 +285,25 @@ def normalize_endpoint_distro(ctx: EndpointContext) -> str | None:
     fam = (ctx.os_family or "").strip().lower()
 
     if fam == "windows" or "windows" in name:
-        combined = f"{ctx.os_name or ''} {ctx.os_version or ''}".strip()
+        combined = f"{ctx.os_name or ''} {ctx.os_version or ''}".replace("_", " ").strip()
         for pat, tmpl in _WIN_SLUG_RULES:
             m = pat.search(combined)
             if m:
                 if m.groups():
                     return tmpl.format(re.sub(r"\s+", "_", m.group(1).strip().lower()))
-                return tmpl
+                slug = tmpl
+                if slug == "windows:11":
+                    if ".26200" in combined:
+                        return "windows:11_25h2"
+                    if ".26100" in combined:
+                        return "windows:11_24h2"
+                    if ".22631" in combined:
+                        return "windows:11_23h2"
+                    if ".22621" in combined:
+                        return "windows:11_22h2"
+                    if ".22000" in combined:
+                        return "windows:11_21h2"
+                return slug
         return "windows"
 
     if "debian" in name:
@@ -549,7 +561,7 @@ def _windows_target_matches_endpoint(
             return False
     # If no fixed_version and target_products exist, check os_name compatibility when available
     if rng.target_products and ctx.os_name:
-        os_low = ctx.os_name.lower()
+        os_low = ctx.os_name.lower().replace("_", " ")
         targets_low = " ".join(rng.target_products).lower()
         if "server" in os_low and "server" not in targets_low and "windows 1" in targets_low:
             return False
