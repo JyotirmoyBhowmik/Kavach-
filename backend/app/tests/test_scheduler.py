@@ -191,9 +191,7 @@ def _seed_connector(
     next_retry_at: datetime | None = None,
 ) -> FakeConnectorRecord:
     enc = CredentialEncryptionService.from_settings(settings)
-    encrypted, key_id = enc.encrypt_dict(
-        {"api_token": "stub-secret-token"}, tenant_id=str(tenant_id)
-    )
+    encrypted, key_id = enc.encrypt_dict({"api_token": "stub-secret-token"}, tenant_id=str(tenant_id))
     connector = FakeConnectorRecord(
         id=uuid4(),
         tenant_id=tenant_id,
@@ -252,9 +250,7 @@ async def test_internal_job_signature_failures_and_replay_protection(
     assert resp_stale.json()["code"] == "INTERNAL_JOB_SIGNATURE_INVALID"
 
     # 5. Valid signed call succeeds -> 200, then exact replay with same nonce -> 401 REPLAY_DETECTED
-    replay_headers = _signed_headers(
-        body, secret=job_secret, nonce="unique-replay-test-nonce-0001"
-    )
+    replay_headers = _signed_headers(body, secret=job_secret, nonce="unique-replay-test-nonce-0001")
     resp_ok = await client.post("/internal/jobs/run", content=body, headers=replay_headers)
     assert resp_ok.status_code == 200
 

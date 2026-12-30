@@ -38,3 +38,4 @@ e3559d6f3968dbeab640527a6d67812791c4ede0:frontend/tests/connectorDomain.test.ts:
 6e61325fe570b98bb6abd83dc83798676de3f973:backend/app/tests/test_microsoft_defender_connector.py:sourcegraph-access-token:190
 6e61325fe570b98bb6abd83dc83798676de3f973:backend/app/tests/test_microsoft_defender_connector.py:sourcegraph-access-token:273
 1ede8d2a2444eaa02e6e36cd1a8cc1b6586a18f9:backend/app/services/oidc_pkce_service.py:generic-api-key:357
+0cd7a17a355fdf76c811180dade12d5f0b1bc5d8:backend/app/tests/test_platform_act_as_unit.py:generic-api-key:595

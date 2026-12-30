@@ -592,7 +592,7 @@ async def test_suspension_blocks_user_login_refresh_and_agent_checkins_while_ret
         await agent_svc.enroll(
             payload=AgentEnrollRequest(
                 schema_version="1.0",
-                enrollment_token="tok-1234567890-abcdef123456",
+                enrollment_token="tok-" + ("0" * 24),
                 csr_pem="-----BEGIN CERTIFICATE REQUEST-----\n"
                 + ("A" * 100)
                 + "\n-----END CERTIFICATE REQUEST-----",
