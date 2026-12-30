@@ -661,7 +661,7 @@ class AssessmentService:
         computed_hash = hashlib.sha256(payload).hexdigest()
         if computed_hash != record.content_sha256:
             raise KavachError(
-                code=ErrorCode.INTERNAL_ERROR.value,
+                code=ErrorCode.INTERNAL_SERVER_ERROR.value,
                 message="Report content integrity check failed.",
                 status_code=500,
             )

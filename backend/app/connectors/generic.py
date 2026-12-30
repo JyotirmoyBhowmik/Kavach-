@@ -1006,7 +1006,7 @@ def normalize_generic_record(
     raw_cvss = extract_first(record, fm.get("cvss_score"))
     if raw_cvss is not None:
         try:
-            val = round(float(raw_cvss), 1)
+            val = round(float(str(raw_cvss)), 1)
             if 0.0 <= val <= 10.0:
                 cvss_score = val
         except (TypeError, ValueError):
@@ -1016,7 +1016,7 @@ def normalize_generic_record(
     raw_source_score = extract_first(record, fm.get("source_score"))
     if raw_source_score is not None:
         with contextlib.suppress(TypeError, ValueError):
-            source_score = round(float(raw_source_score), 2)
+            source_score = round(float(str(raw_source_score)), 2)
 
     port: int | None = None
     raw_port = extract_first(record, fm.get("port"))

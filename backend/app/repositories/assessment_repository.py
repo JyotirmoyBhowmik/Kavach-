@@ -206,16 +206,16 @@ class AssessmentRepository(TenantScopedRepository):
                     Finding.asset_id.in_(target_asset_ids),
                 )
             )
-            for row in (await self._session.execute(finding_stmt)).all():
-                f: Finding = row[0]
+            for finding_row in (await self._session.execute(finding_stmt)).all():
+                f: Finding = finding_row[0]
                 findings.append(
                     AssessmentFindingInput(
                         id=f.id,
                         asset_id=f.asset_id,
                         vulnerability_id=f.vulnerability_id,
-                        external_id=row.external_id,
-                        cve_id=row.cve_id,
-                        title=row.title,
+                        external_id=finding_row.external_id,
+                        cve_id=finding_row.cve_id,
+                        title=finding_row.title,
                         severity=f.severity,
                         status=f.status,
                         risk_score=float(f.risk_score),

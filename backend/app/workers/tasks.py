@@ -17,7 +17,11 @@ from app.workers.celery_app import celery_app
 logger = logging.getLogger("kavach.worker.scans")
 
 
-async def _run_scan_ingestion(scan_id: UUID, raw_bytes: bytes | None = None) -> dict[str, Any]:
+async def _run_scan_ingestion(
+    scan_id: UUID,
+    tenant_id: UUID,
+    raw_bytes: bytes | None = None,
+) -> dict[str, Any]:
     settings = get_settings()
     session_factory = get_session_factory()
     async with session_factory() as session:
@@ -28,7 +32,7 @@ async def _run_scan_ingestion(scan_id: UUID, raw_bytes: bytes | None = None) -> 
             audit_repo=AuditRepository(session),
             max_upload_bytes=settings.scan_max_upload_bytes,
         )
-        result = await service.process_scan(scan_id, raw_bytes=raw_bytes)
+        result = await service.process_scan(scan_id, raw_bytes=raw_bytes, tenant_id=tenant_id)
         await session.commit()
         return {
             "scan_id": str(result.id),
@@ -42,13 +46,15 @@ async def _run_scan_ingestion(scan_id: UUID, raw_bytes: bytes | None = None) -> 
         }
 
 
-def ingest_scan_task(self: Any, scan_id: str) -> dict[str, Any]:
+def ingest_scan_task(self: Any, scan_id: str, tenant_id: str | None = None) -> dict[str, Any]:
     """Optional Celery worker task hook for future external-worker + object-storage deployments."""
     logger.info(
         "Starting scan ingestion job", extra={"scan_id": scan_id, "task_id": self.request.id}
     )
+    if not tenant_id:
+        raise ValueError("tenant_id is required for tenant-scoped scan ingestion.")
     try:
-        summary = asyncio.run(_run_scan_ingestion(UUID(scan_id)))
+        summary = asyncio.run(_run_scan_ingestion(UUID(scan_id), UUID(tenant_id)))
         logger.info("Completed scan ingestion job", extra=summary)
         return summary
     except Exception as exc:

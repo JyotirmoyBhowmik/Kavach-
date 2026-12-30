@@ -49,7 +49,7 @@ def _verify_metrics_access(
         presented.encode("utf-8"), expected.encode("utf-8")
     ):
         raise KavachError(
-            code=ErrorCode.AUTHORIZATION_ERROR,
+            code=ErrorCode.FORBIDDEN,
             message="Invalid or missing metrics scrape credentials.",
             status_code=403,
         )

@@ -25,6 +25,8 @@ agent/dist/
 agent/dist-win/
 .antigravity/
 .vscode/
+.agents/
+graphify-out/
 
 
 .vercel

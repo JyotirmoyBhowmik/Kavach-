@@ -396,14 +396,19 @@ class MatchingService:
 
         kernel_info = (snapshot.kernel_info if snapshot else None) or {}
         os_info = (snapshot.os_info if snapshot else None) or {}
+        tags = asset.tags if isinstance(asset.tags, dict) else {}
+        asset_os_raw = tags.get("os") or tags.get("os_name")
+        asset_os = str(asset_os_raw) if asset_os_raw is not None else None
+        asset_os_ver_raw = tags.get("os_version")
+        asset_os_ver = str(asset_os_ver_raw) if asset_os_ver_raw is not None else None
         os_family = (
             (agent.os_family if agent else None)
             or os_info.get("family")
-            or ("windows" if asset.os and "windows" in asset.os.lower() else None)
+            or ("windows" if asset_os and "windows" in asset_os.lower() else None)
         )
-        os_name = (agent.os_name if agent else None) or os_info.get("name") or asset.os
+        os_name = (agent.os_name if agent else None) or os_info.get("name") or asset_os
         os_version = (
-            (agent.os_version if agent else None) or os_info.get("version") or asset.os_version
+            (agent.os_version if agent else None) or os_info.get("version") or asset_os_ver
         )
         os_arch = (agent.os_arch if agent else None) or os_info.get("arch")
         kernel_rel = (agent.kernel_release if agent else None) or kernel_info.get("release")

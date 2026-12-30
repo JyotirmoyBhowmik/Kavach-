@@ -186,7 +186,7 @@ def _resource_domain_id(resource: Any) -> UUID | None:
     return getattr(resource, "domain_id", None)
 
 
-AuditDenialCallback = Callable[..., Awaitable[None]]
+AuditDenialCallback = Callable[..., Awaitable[Any]]
 ApiKeyAuthenticatorCallback = Callable[[str, str | None], Awaitable[Principal]]
 ActingSessionVerifierCallback = Callable[[UUID, UUID, UUID, bool], Awaitable[tuple[bool, bool]]]
 

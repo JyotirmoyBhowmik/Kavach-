@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, TypeVar
 from uuid import UUID
 
 from app.core.errors import AuthorizationError, ConflictError, KavachError, NotFoundError
@@ -12,9 +13,10 @@ from app.repositories.tenant_repository import TenantRepository
 from app.schemas.tenant import (
     GroupDeleteResponse,
     GroupMemberRoleUpdateRequest,
-    GroupResponse,
     GroupUpdateRequest,
 )
+
+_GroupResponseT = TypeVar("_GroupResponseT")
 
 
 async def execute_update_group(
@@ -24,9 +26,9 @@ async def execute_update_group(
     group_id: UUID,
     payload: GroupUpdateRequest,
     principal: Principal,
-    group_to_response: Any,
+    group_to_response: Callable[[Any], _GroupResponseT],
     ip_address: str | None = None,
-) -> GroupResponse:
+) -> _GroupResponseT:
     group = await tenant_repo.get_group_by_id(
         tenant_id=principal.tenant_id,
         group_id=group_id,
@@ -100,9 +102,9 @@ async def execute_update_group_member_role(
     user_id: UUID,
     payload: GroupMemberRoleUpdateRequest,
     principal: Principal,
-    group_to_response: Any,
+    group_to_response: Callable[[Any], _GroupResponseT],
     ip_address: str | None = None,
-) -> GroupResponse:
+) -> _GroupResponseT:
     if payload.role == Role.PLATFORM_ADMIN and not principal.is_platform_admin:
         raise AuthorizationError("Cannot assign platform_admin role at group scope.")
     group = await tenant_repo.get_group_by_id(
@@ -149,9 +151,9 @@ async def execute_remove_group_member(
     group_id: UUID,
     user_id: UUID,
     principal: Principal,
-    group_to_response: Any,
+    group_to_response: Callable[[Any], _GroupResponseT],
     ip_address: str | None = None,
-) -> GroupResponse:
+) -> _GroupResponseT:
     group = await tenant_repo.get_group_by_id(
         tenant_id=principal.tenant_id,
         group_id=group_id,

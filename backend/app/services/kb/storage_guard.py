@@ -166,7 +166,7 @@ def compact_advisory_for_storage(
     if summary and len(summary) > max_summary_chars:
         summary = summary[: max_summary_chars - 3].rstrip() + "..."
 
-    refs = list(adv.references[:max_references]) if max_references > 0 else []
+    refs = tuple(adv.references[:max_references]) if max_references > 0 else ()
 
     compacted_ranges: list[NormalizedAffectedRange] = []
     for rng in adv.affected_ranges:

@@ -101,7 +101,7 @@ def get_agent_release_machine_service(
     )
 
 
-def _parse_json_model(raw_bytes: bytes, model_cls: type):  # type: ignore[type-arg]
+def _parse_json_model(raw_bytes: bytes, model_cls: type[Any]) -> Any:
     try:
         parsed = json.loads(raw_bytes.decode("utf-8"))
     except Exception as exc:

@@ -11,9 +11,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends build-essential
 
 COPY requirements.txt pyproject.toml ./
 RUN python -m venv /opt/venv \
-    && /opt/venv/bin/pip install --upgrade pip \
+    && /opt/venv/bin/pip install --upgrade pip setuptools wheel \
     && /opt/venv/bin/pip install -r requirements.txt \
-    && /opt/venv/bin/pip install --no-deps .
+    && /opt/venv/bin/pip install --no-deps . \
+    && /opt/venv/bin/pip uninstall -y pip setuptools wheel
 
 FROM python:3.12-slim AS runtime
 
@@ -24,6 +25,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y pip setuptools wheel \
     && groupadd --gid 10001 kavach \
     && useradd --uid 10001 --gid kavach --shell /sbin/nologin --create-home kavach
 

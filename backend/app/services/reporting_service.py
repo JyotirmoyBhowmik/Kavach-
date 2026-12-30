@@ -577,7 +577,7 @@ class ReportingService:
         if hashlib.sha256(record.payload_bytes).hexdigest() != record.sha256:
             raise KavachError(
                 status_code=500,
-                code=ErrorCode.INTERNAL_ERROR,
+                code=ErrorCode.INTERNAL_SERVER_ERROR,
                 message="Report integrity verification failed.",
             )
         await self._audit.create_event(

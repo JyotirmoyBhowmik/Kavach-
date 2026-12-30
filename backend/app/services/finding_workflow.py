@@ -249,13 +249,13 @@ def validate_transition_or_raise(
             message=f"Invalid transition from '{src}' to '{dst}'. Allowed: {', '.join(allowed) or 'none'}.",
             status_code=422,
         )
-    allowed, reason = can_role_perform_transition(
+    role_allowed, reason = can_role_perform_transition(
         role,
         src,
         dst,
         via_exception_approval=via_exception_approval,
     )
-    if not allowed:
+    if not role_allowed:
         raise AuthorizationError(reason or "Not permitted to perform this status transition.")
 
 
