@@ -60444,6 +60444,70 @@
         "tags": ["exposure"]
       }
     },
+    "/api/v1/remediation/chatops/card": {
+      "post": {
+        "operationId": "buildChatopsCard",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "Generate Slack Block Kit or Teams Adaptive Card with Approve/Snooze/Exception",
+        "tags": ["programmable"]
+      }
+    },
+    "/api/v1/remediation/mttr": {
+      "post": {
+        "operationId": "computeMttrReport",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "Compute mean time to remediate (hours) grouped by team and severity",
+        "tags": ["programmable"]
+      }
+    },
+    "/api/v1/remediation/patch/authorize": {
+      "post": {
+        "operationId": "authorizePatchExecution",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "Evaluate hard safety gates for Intune/WSUS/AUM/Ansible/AWS SSM patch execution",
+        "tags": ["programmable"]
+      }
+    },
+    "/api/v1/remediation/tickets/preview": {
+      "post": {
+        "operationId": "previewPatchPlanTicket",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "Build one grouped ticket payload per patch-plan item for Jira/SNOW/GitHub/ADO",
+        "tags": ["programmable"]
+      }
+    },
+    "/api/v1/remediation/webhooks/{provider}": {
+      "post": {
+        "operationId": "receiveRemediationWebhook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "Signature-verified webhook receiver with timestamp skew & nonce replay protection",
+        "tags": ["programmable"]
+      }
+    },
+    "/api/v1/rules/evaluate": {
+      "post": {
+        "operationId": "evaluateAutomationRules",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "Evaluate declarative tenant automation rules with dry-run mode and audit trail",
+        "tags": ["programmable"]
+      }
+    },
+    "/api/v1/webhooks/event-types": {
+      "get": {
+        "operationId": "listWebhookEventTypes",
+        "responses": { "200": { "description": "Successful Response" } },
+        "summary": "List canonical outbound webhook event types and retry backoff policy",
+        "tags": ["programmable"]
+      }
+    },
     "/api/v1/vex-suppressions": {
       "get": {
         "operationId": "listVexSuppressions",

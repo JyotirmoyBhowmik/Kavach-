@@ -5,6 +5,7 @@ import {
   BarChart3,
   Building2,
   ClipboardList,
+  Code2,
   FileCheck2,
   FileClock,
   Flame,
@@ -42,6 +43,7 @@ import { AuditLogsSection } from './components/AuditLogsSection';
 import { CollectorsSection } from './components/CollectorsSection';
 import { ComplianceSection } from './components/ComplianceSection';
 import { ConnectorsSection } from './components/ConnectorsSection';
+import { DeveloperPortalSection } from './components/DeveloperPortalSection';
 import { ExecutiveDashboardSection } from './components/ExecutiveDashboardSection';
 import { ExposureSection } from './components/ExposureSection';
 import { FindingsSection } from './components/FindingsSection';
@@ -101,6 +103,7 @@ const ROUTE_ICONS: Record<AppRouteId, LucideIcon> = {
   'audit-logs': FileClock,
   'access-control': ShieldCheck,
   'mfa-security': KeyRound,
+  'developer-portal': Code2,
   architecture: Layers,
 };
 
@@ -409,6 +412,7 @@ export default function App() {
                 {resolvedSection === 'audit-logs' && <AuditLogsSection />}
                 {resolvedSection === 'access-control' && <AccessControlSection />}
                 {resolvedSection === 'mfa-security' && <MfaSetupSection />}
+                {resolvedSection === 'developer-portal' && <DeveloperPortalSection />}
                 {resolvedSection === 'architecture' && <ArchitectureSection />}
               </ProtectedRoute>
             </div>

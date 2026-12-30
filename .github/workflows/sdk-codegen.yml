@@ -1,0 +1,36 @@
+name: Generate Typed SDKs from OpenAPI
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - backend/openapi.json
+
+jobs:
+  generate-sdks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate TypeScript types
+        run: npx --yes openapi-typescript backend/openapi.json -o sdk/typescript/schema.d.ts
+
+      - name: Generate Python & Go SDKs
+        uses: openapitools/openapi-generator-action@v2
+        with:
+          openapi_file: backend/openapi.json
+          generator: python
+          output: sdk/python
+
+      - name: Generate Go SDK
+        uses: openapitools/openapi-generator-action@v2
+        with:
+          openapi_file: backend/openapi.json
+          generator: go
+          output: sdk/go
+
+      - name: Upload generated SDK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kavach-sdks
+          path: sdk/

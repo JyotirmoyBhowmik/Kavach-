@@ -22,6 +22,7 @@ from app.api.matching import matching_v1_router
 from app.api.notifications import notifications_v1_router
 from app.api.onboarding import onboarding_v1_router
 from app.api.platform import platform_v1_router
+from app.api.programmable import programmable_v1_router
 from app.api.ratings import ratings_v1_router
 from app.api.reporting import reporting_v1_router
 from app.api.retention import retention_v1_router
@@ -35,6 +36,7 @@ from app.api.webhooks import webhooks_v1_router
 api_v1_router = APIRouter()
 api_v1_router.include_router(tenants_v1_router)
 api_v1_router.include_router(platform_v1_router)
+api_v1_router.include_router(programmable_v1_router)
 api_v1_router.include_router(assets_v1_router)
 api_v1_router.include_router(auth_v1_router)
 api_v1_router.include_router(sessions_v1_router)
