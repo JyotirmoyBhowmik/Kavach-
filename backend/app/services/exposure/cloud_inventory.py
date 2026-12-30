@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -59,11 +60,11 @@ def _finding(
 def evaluate_cloud_inventory(
     *,
     provider: str,
-    buckets: list[dict[str, Any]] = (),
-    security_groups: list[dict[str, Any]] = (),
-    volumes: list[dict[str, Any]] = (),
-    compute_instances: list[dict[str, Any]] = (),
-    load_balancers: list[dict[str, Any]] = (),
+    buckets: Sequence[dict[str, Any]] = (),
+    security_groups: Sequence[dict[str, Any]] = (),
+    volumes: Sequence[dict[str, Any]] = (),
+    compute_instances: Sequence[dict[str, Any]] = (),
+    load_balancers: Sequence[dict[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     """Flag public storage, open management ports, unencrypted storage, and public exposure."""
     src = f"cloud_{provider.strip().lower()}"

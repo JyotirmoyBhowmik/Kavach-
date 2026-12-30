@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -41,7 +42,7 @@ def is_exception_active(exc: ComplianceException, *, now: datetime | None = None
 
 def evaluate_compliance_dashboard(
     results: list[ComplianceResult],
-    exceptions: list[ComplianceException] = (),
+    exceptions: Sequence[ComplianceException] = (),
     *,
     now: datetime | None = None,
 ) -> dict[str, Any]:

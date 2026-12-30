@@ -29,7 +29,16 @@ test('dashboard route RBAC exposes executive read-only and analyst-dashboard acc
   assert.equal(isRoleAllowedOnRoute('remediator', 'analyst-dashboard'), false);
 
   const execNav = getNavRoutesForRole('executive').map((r) => r.id);
-  assert.deepEqual(execNav, ['executive', 'assessments', 'mfa-security']);
+  assert.deepEqual(execNav, [
+    'executive',
+    'assessments',
+    'fix-first',
+    'accuracy',
+    'compliance',
+    'exposure-graph',
+    'mfa-security',
+    'assistant',
+  ]);
 });
 
 test('computeDashboardMetricsClient calculates all 10 metrics deterministically', () => {

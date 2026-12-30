@@ -118,7 +118,7 @@ async def get_onboarding_status(
             await session.execute(
                 select(func.count())
                 .select_from(Agent)
-                .where(Agent.tenant_id == tenant_id, Agent.status == AgentStatus.ONLINE.value)
+                .where(Agent.tenant_id == tenant_id, Agent.status == AgentStatus.ACTIVE.value)
             )
         ).scalar()
         or 0

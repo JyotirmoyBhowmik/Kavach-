@@ -6,6 +6,8 @@ and the official FIRST cvss-v4-calculator `cvss_lookup.js`.
 
 from __future__ import annotations
 
+from typing import Any
+
 CVSS40_LOOKUP: dict[str, float] = {
     "000000": 10.0,
     "000001": 9.9,
@@ -279,7 +281,7 @@ CVSS40_LOOKUP: dict[str, float] = {
     "212221": 0.1,
 }
 
-MAX_COMPOSED: dict[str, dict[int, list[str]]] = {
+MAX_COMPOSED: dict[str, dict[int, Any]] = {
     "eq1": {
         0: ["AV:N/PR:N/UI:N/"],
         1: ["AV:A/PR:N/UI:N/", "AV:N/PR:L/UI:N/", "AV:N/PR:N/UI:P/"],

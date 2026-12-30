@@ -223,7 +223,8 @@ def import_csaf_vex(doc: dict[str, Any]) -> list[dict[str, Any]]:
         cve = str(vuln.get("cve") or "").strip().upper()
         if not cve:
             continue
-        ps = vuln.get("product_status") if isinstance(vuln.get("product_status"), dict) else {}
+        raw_ps = vuln.get("product_status")
+        ps: dict[str, Any] = raw_ps if isinstance(raw_ps, dict) else {}
         if ps.get("known_not_affected"):
             state = "not_affected"
             prods = ps["known_not_affected"]

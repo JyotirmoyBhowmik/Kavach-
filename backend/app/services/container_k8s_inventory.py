@@ -101,14 +101,17 @@ def parse_k8s_workload_inventory(resources: list[dict[str, Any]]) -> list[Contai
         kind = str(res.get("kind") or "")
         if kind not in ("Pod", "Deployment", "StatefulSet", "DaemonSet", "CronJob", "Job"):
             continue
-        meta = res.get("metadata") if isinstance(res.get("metadata"), dict) else {}
+        raw_meta = res.get("metadata")
+        meta: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
         namespace = str(meta.get("namespace") or "default")
         name = str(meta.get("name") or "unknown")
-        spec = res.get("spec") if isinstance(res.get("spec"), dict) else {}
+        raw_spec = res.get("spec")
+        spec: dict[str, Any] = raw_spec if isinstance(raw_spec, dict) else {}
 
         if kind == "Pod":
             pod_spec = spec
-            pod_status = res.get("status") if isinstance(res.get("status"), dict) else {}
+            raw_pod_status = res.get("status")
+            pod_status: dict[str, Any] = raw_pod_status if isinstance(raw_pod_status, dict) else {}
             host_id = str(pod_spec.get("nodeName") or namespace)
             statuses = {
                 str(s.get("name") or ""): s
@@ -136,12 +139,17 @@ def parse_k8s_workload_inventory(resources: list[dict[str, Any]]) -> list[Contai
                     )
                 )
         else:
-            tmpl = spec.get("template") if isinstance(spec.get("template"), dict) else {}
+            raw_tmpl = spec.get("template")
+            tmpl: dict[str, Any] = raw_tmpl if isinstance(raw_tmpl, dict) else {}
             if kind == "CronJob":
-                jt = spec.get("jobTemplate") if isinstance(spec.get("jobTemplate"), dict) else {}
-                js = jt.get("spec") if isinstance(jt.get("spec"), dict) else {}
-                tmpl = js.get("template") if isinstance(js.get("template"), dict) else {}
-            t_spec = tmpl.get("spec") if isinstance(tmpl.get("spec"), dict) else {}
+                raw_jt = spec.get("jobTemplate")
+                jt: dict[str, Any] = raw_jt if isinstance(raw_jt, dict) else {}
+                raw_js = jt.get("spec")
+                js: dict[str, Any] = raw_js if isinstance(raw_js, dict) else {}
+                raw_jt_tmpl = js.get("template")
+                tmpl = raw_jt_tmpl if isinstance(raw_jt_tmpl, dict) else {}
+            raw_t_spec = tmpl.get("spec")
+            t_spec: dict[str, Any] = raw_t_spec if isinstance(raw_t_spec, dict) else {}
             for ctr in t_spec.get("containers") or []:
                 if not isinstance(ctr, dict):
                     continue
