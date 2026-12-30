@@ -79,13 +79,72 @@ export function ExposureGraphSection() {
 
       <section className="rounded-lg border border-slate-200 bg-white p-6 text-xs text-slate-600">
         {viewMode === 'graph' ? (
-          <div
-            role="img"
-            aria-label="Exposure graph visualization"
-            className="flex min-h-48 items-center justify-center rounded border border-dashed border-slate-300 bg-slate-50 p-6 text-center"
-          >
-            <p>{SAMPLE_NOTICE}</p>
-          </div>
+          filtered.length === 0 ? (
+            <div
+              role="img"
+              aria-label="Exposure graph visualization"
+              className="flex min-h-48 items-center justify-center rounded border border-dashed border-slate-300 bg-slate-50 p-6 text-center"
+            >
+              <p>{SAMPLE_NOTICE}</p>
+            </div>
+          ) : (
+            <svg
+              role="img"
+              aria-label="Interactive exposure path graph"
+              viewBox={`0 0 720 ${String(Math.max(180, filtered.length * 90 + 40))}`}
+              className="w-full rounded border border-slate-200 bg-slate-50"
+            >
+              {filtered.map((row, rIdx) => {
+                const y = 60 + rIdx * 90;
+                const stepX = Math.max(120, Math.floor(600 / Math.max(1, row.chain.length - 1)));
+                const stroke =
+                  row.confidence === 'high'
+                    ? '#047857'
+                    : row.confidence === 'medium'
+                      ? '#b45309'
+                      : '#b91c1c';
+                return (
+                  <g key={row.id}>
+                    {row.chain.map((label, nIdx) => {
+                      const x = 60 + nIdx * stepX;
+                      return (
+                        <g key={`${row.id}-${String(nIdx)}`}>
+                          {nIdx > 0 && (
+                            <line
+                              x1={x - stepX + 36}
+                              y1={y}
+                              x2={x - 36}
+                              y2={y}
+                              stroke={stroke}
+                              strokeWidth="2"
+                            />
+                          )}
+                          <rect
+                            x={x - 42}
+                            y={y - 16}
+                            width="84"
+                            height="32"
+                            rx="6"
+                            fill="#ffffff"
+                            stroke="#334155"
+                          />
+                          <text
+                            x={x}
+                            y={y + 4}
+                            textAnchor="middle"
+                            fontSize="10"
+                            fill="#0f172a"
+                          >
+                            {label.slice(0, 14)}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </g>
+                );
+              })}
+            </svg>
+          )
         ) : filtered.length === 0 ? (
           <p className="py-6 text-center">{SAMPLE_NOTICE}</p>
         ) : (
