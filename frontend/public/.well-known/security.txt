@@ -1,5 +1,4 @@
 Contact: mailto:security@kavach.jyotirmoyb.com
-Expires: 2027-12-20T00:00:00.000Z
+Expires: 2027-12-31T23:59:59.000Z
 Preferred-Languages: en
-Canonical: https://kavach.jyotirmoyb.com/.well-known/security.txt
-Policy: https://kavach.jyotirmoyb.com/.well-known/vulnerability-disclosure
+Policy: https://kavach.jyotirmoyb.com/docs/security/vulnerability-disclosure-policy.md

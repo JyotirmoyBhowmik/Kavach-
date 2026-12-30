@@ -1,0 +1,38 @@
+name: Supply Chain (SBOM, Cosign & Provenance)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  packages: write
+  attestations: write
+
+jobs:
+  sbom-and-sign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Syft (Apache-2.0)
+        uses: anchore/sbom-action/download-syft@v0
+
+      - name: Generate CycloneDX SBOM for Kavach repo & agent
+        run: |
+          mkdir -p artifacts
+          syft dir:. -o cyclonedx-json=artifacts/kavach-sbom.cdx.json
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-path: artifacts/kavach-sbom.cdx.json
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kavach-supply-chain-sbom
+          path: artifacts/kavach-sbom.cdx.json
