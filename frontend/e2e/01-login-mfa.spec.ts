@@ -14,7 +14,7 @@ test.describe('Journey 01: Login with MFA (TOTP)', () => {
     // Step 1: Submit primary credentials
     await page.locator('#login-email').fill(account.email);
     await page.locator('#login-password').fill(account.password);
-    await page.getByRole('button', { name: /sign in/i }).click();
+    await page.getByRole('button', { name: /continue|sign in/i }).click();
 
     // Step 2: Verify MFA challenge screen appears
     const mfaInput = page.locator('#mfa-code-input');

@@ -199,7 +199,7 @@ def main() -> int:
             f"{API_BASE}/api/v1/findings/match",
             expected_status=200,
             token=ctx["token_a"],
-            json_body={"asset_ids": [ctx["asset_id"]], "force_full": True},
+            json_body={"asset_ids": [ctx["asset_id"]], "full_rescan": True},
         )
 
         def _find_cve_finding() -> dict[str, Any] | None:
@@ -304,7 +304,7 @@ def main() -> int:
             f"{API_BASE}/api/v1/findings/match",
             expected_status=200,
             token=ctx["token_a"],
-            json_body={"asset_ids": [ctx["asset_id"]], "force_full": True},
+            json_body={"asset_ids": [ctx["asset_id"]], "full_rescan": True},
         )
 
         def _is_closed() -> dict[str, Any] | None:

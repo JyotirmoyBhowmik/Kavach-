@@ -45,7 +45,7 @@ export async function loginWithMfa(page: Page, account: E2ECredentials): Promise
 
   await page.locator('#login-email').fill(account.email);
   await page.locator('#login-password').fill(account.password);
-  await page.getByRole('button', { name: /sign in/i }).click();
+  await page.getByRole('button', { name: /continue|sign in/i }).click();
 
   // Wait for MFA verification step when MFA is required for the account
   const mfaInput = page.locator('#mfa-code-input');
