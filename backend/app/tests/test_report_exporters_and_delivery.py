@@ -932,6 +932,8 @@ class ReportExportersAndDeliveryTests(unittest.TestCase):
                 "status",
                 "risk_score",
                 "cvss_score",
+                "adjusted_cvss_score",
+                "adjusted_cvss_vector",
                 "cvss_vector",
                 "cvss_source",
                 "epss_score",

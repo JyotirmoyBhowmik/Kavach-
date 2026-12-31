@@ -242,7 +242,16 @@ class SecurityVerificationTests(unittest.TestCase):
                     ]
                     if has_gcp:
                         direct_gcp.append(f"{path.name}:{node.lineno} {method} {route_path}")
-                    if not (has_rr or has_rs) and path.name not in allowed_unscoped_files:
+                    is_hmac_webhook = (
+                        path.name == "programmable.py"
+                        and method == "POST"
+                        and route_path == "/remediation/webhooks/{provider}"
+                        and "verify_webhook_signature" in fn_seg
+                    )
+                    if (
+                        not (has_rr or has_rs or is_hmac_webhook)
+                        and path.name not in allowed_unscoped_files
+                    ):
                         unexpected_unprotected.append(
                             f"{path.name}:{node.lineno} {method} {route_path}"
                         )

@@ -277,8 +277,8 @@ class ManagementLifecycleUnittest(unittest.TestCase):
         heads = sorted(set(revisions.keys()) - referenced_parents)
         self.assertEqual(
             heads,
-            ["0036_drop_legacy_asset_id_ck"],
-            f"Expected single alembic head 0036, got {heads}",
+            ["0042_scale_indexes_and_rollups"],
+            f"Expected single alembic head 0042_scale_indexes_and_rollups, got {heads}",
         )
 
         m35_src = (VERSIONS_DIR / "0035_management_gaps_lifecycle.py").read_text(encoding="utf-8")
