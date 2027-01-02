@@ -7,7 +7,7 @@ interface ChartPanelProps {
   title: string;
   subtitle?: string;
   headerRight?: ReactNode;
-  exportData?: readonly Record<string, unknown>[];
+  exportData?: readonly object[];
   chart: ReactNode;
   table: ReactNode;
 }

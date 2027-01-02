@@ -7,6 +7,12 @@ import {
   filterVisibleAssets,
   queryAssets,
 } from '../lib/assetDomain';
+import {
+  getShareableFilterUrl,
+  readAssetFiltersFromSearch,
+  syncUrlQuerySilently,
+  writeAssetFiltersToSearch,
+} from '../lib/filterUrlSync';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import type {
   AssetEnvironment,
@@ -48,16 +54,49 @@ export function AssetsSection() {
   const [error, setError] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
-  const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState<AssetType | 'all'>('all');
-  const [envFilter, setEnvFilter] = useState<AssetEnvironment | 'all'>('all');
-  const [critFilter, setCritFilter] = useState<number | 'all'>('all');
-  const [exposureFilter, setExposureFilter] = useState<'all' | 'exposed' | 'internal'>('all');
-  const [teamFilter, setTeamFilter] = useState<string>('all');
+  const [initialUrlFilters] = useState(() => readAssetFiltersFromSearch(window.location.search));
+  const [search, setSearch] = useState(initialUrlFilters.search);
+  const [typeFilter, setTypeFilter] = useState<AssetType | 'all'>(initialUrlFilters.type);
+  const [envFilter, setEnvFilter] = useState<AssetEnvironment | 'all'>(initialUrlFilters.env);
+  const [critFilter, setCritFilter] = useState<number | 'all'>(initialUrlFilters.crit);
+  const [exposureFilter, setExposureFilter] = useState<'all' | 'exposed' | 'internal'>(
+    initialUrlFilters.exposure,
+  );
+  const [teamFilter, setTeamFilter] = useState<string>(initialUrlFilters.team);
   const [sortBy, setSortBy] = useState<AssetSortField>('updated_at');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  useEffect(() => {
+    const nextSearch = writeAssetFiltersToSearch(window.location.search, {
+      search,
+      type: typeFilter,
+      env: envFilter,
+      crit: critFilter,
+      exposure: exposureFilter,
+      team: teamFilter,
+    });
+    syncUrlQuerySilently(nextSearch);
+  }, [search, typeFilter, envFilter, critFilter, exposureFilter, teamFilter]);
+
+  const handleCopyShareLink = useCallback(async () => {
+    const nextSearch = writeAssetFiltersToSearch(window.location.search, {
+      search,
+      type: typeFilter,
+      env: envFilter,
+      crit: critFilter,
+      exposure: exposureFilter,
+      team: teamFilter,
+    });
+    syncUrlQuerySilently(nextSearch);
+    try {
+      await navigator.clipboard.writeText(getShareableFilterUrl(nextSearch));
+      setStatusBanner('Copied shareable assets filter URL to clipboard.');
+    } catch {
+      setError('Unable to copy filter link to clipboard.');
+    }
+  }, [search, typeFilter, envFilter, critFilter, exposureFilter, teamFilter]);
 
   const loadInventory = useCallback(async () => {
     setLoading(true);
@@ -336,6 +375,7 @@ export function AssetsSection() {
           setTeamFilter(val);
           setPage(1);
         }}
+        onCopyShareLink={handleCopyShareLink}
         onReset={handleResetFilters}
       />
 

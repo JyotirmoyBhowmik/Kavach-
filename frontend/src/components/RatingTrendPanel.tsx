@@ -34,6 +34,7 @@ export function RatingTrendPanel({
     <ChartPanel
       id={`${idPrefix}-rating-trend-chart`}
       title="Security Rating Trend (0–100)"
+      exportData={points}
       subtitle={
         currentRating
           ? `Current posture: ${currentRating.score.toFixed(1)} (${currentRating.grade}) across ${String(currentRating.asset_count)} active asset(s)`

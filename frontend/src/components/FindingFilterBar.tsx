@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Bookmark, Search, Trash2 } from 'lucide-react';
+import { Bookmark, Check, Link2, Search, Trash2 } from 'lucide-react';
 import { FILTER_SEVERITIES_LIST, FINDING_STATUS_LABELS } from '../lib/findingDomain';
 import type {
   FindingFilterCriteria,
@@ -29,6 +29,7 @@ interface FindingFilterBarProps {
   onApplyPreset: (filters: FindingFilterCriteria, presetId: string) => void;
   onDeletePreset: (presetId: string) => Promise<void>;
   onSavePreset: (name: string, isShared: boolean) => Promise<void>;
+  onCopyShareLink?: () => Promise<void>;
   onResetAll: () => void;
 }
 
@@ -53,11 +54,22 @@ export function FindingFilterBar({
   onApplyPreset,
   onDeletePreset,
   onSavePreset,
+  onCopyShareLink,
   onResetAll,
 }: FindingFilterBarProps) {
   const [showSaveFilterForm, setShowSaveFilterForm] = useState(false);
   const [newFilterName, setNewFilterName] = useState('');
   const [newFilterShared, setNewFilterShared] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  const handleCopyLink = async () => {
+    if (!onCopyShareLink) return;
+    await onCopyShareLink();
+    setLinkCopied(true);
+    window.setTimeout(() => {
+      setLinkCopied(false);
+    }, 2000);
+  };
 
   const handleSave = async (event: FormEvent) => {
     event.preventDefault();
@@ -112,6 +124,20 @@ export function FindingFilterBar({
         </div>
 
         <div className="flex items-center gap-2">
+          {onCopyShareLink && (
+            <button
+              type="button"
+              onClick={() => void handleCopyLink()}
+              className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              {linkCopied ? (
+                <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              ) : (
+                <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{linkCopied ? 'Link Copied' : 'Copy Link'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

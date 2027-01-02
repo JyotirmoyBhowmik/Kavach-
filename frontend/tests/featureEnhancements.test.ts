@@ -5,6 +5,18 @@ import {
 } from '../src/lib/assistantPlaybooks';
 import { exportRowsToCsv, slugifyFilename } from '../src/lib/chartExport';
 import {
+  clampGraphZoom,
+  filterExposurePaths,
+  MAX_GRAPH_ZOOM,
+  MIN_GRAPH_ZOOM,
+} from '../src/lib/exposureGraphUi';
+import {
+  readAssetFiltersFromSearch,
+  readFindingFiltersFromSearch,
+  writeAssetFiltersToSearch,
+  writeFindingFiltersToSearch,
+} from '../src/lib/filterUrlSync';
+import {
   buildPaletteItems,
   filterPaletteItems,
   orderPaletteItems,
@@ -182,6 +194,88 @@ describe('assistantPlaybooks', () => {
     expect(md).toContain('**Prompt:** Morning triage');
     expect(md).toContain('Patch OpenSSL first.');
     expect(md).toContain('"list_findings"');
+  });
+});
+
+describe('exposureGraphUi', () => {
+  it('clamps zoom bounds and filters paths by confidence and multi-token search', () => {
+    expect(clampGraphZoom(0.1)).toBe(MIN_GRAPH_ZOOM);
+    expect(clampGraphZoom(5)).toBe(MAX_GRAPH_ZOOM);
+    expect(clampGraphZoom(1.25)).toBe(1.25);
+
+    const rows = [
+      {
+        chain: ['internet', 'api-gw-01', 'db-prod'],
+        sources: 'aws_sg',
+        confidence: 'high' as const,
+        toxicReason: 'public ingress + critical CVE',
+      },
+      {
+        chain: ['vpn', 'bastion', 'ci-runner'],
+        sources: 'nmap',
+        confidence: 'low' as const,
+        toxicReason: null,
+      },
+    ];
+    expect(filterExposurePaths(rows, 'all', 'api aws')).toHaveLength(1);
+    expect(filterExposurePaths(rows, 'high', '')).toHaveLength(1);
+    expect(filterExposurePaths(rows, 'low', 'api')).toEqual([]);
+  });
+});
+
+describe('filterUrlSync', () => {
+  it('round-trips finding and asset filters safely and ignores invalid enum values', () => {
+    const fSearch = writeFindingFiltersToSearch('?keep=1', {
+      search: 'CVE-2026-1234',
+      status: 'open',
+      severity: 'critical',
+      kevOnly: true,
+      overdueOnly: false,
+      unassignedOnly: true,
+    });
+    expect(fSearch).toContain('keep=1');
+    expect(readFindingFiltersFromSearch(fSearch)).toEqual({
+      search: 'CVE-2026-1234',
+      status: 'open',
+      severity: 'critical',
+      kevOnly: true,
+      overdueOnly: false,
+      unassignedOnly: true,
+    });
+    expect(readFindingFiltersFromSearch('?f_status=bogus&f_sev=nope')).toEqual({
+      search: '',
+      status: '',
+      severity: '',
+      kevOnly: false,
+      overdueOnly: false,
+      unassignedOnly: false,
+    });
+
+    const aSearch = writeAssetFiltersToSearch('?f_kev=1', {
+      search: 'web-01',
+      type: 'host',
+      env: 'prod',
+      crit: 5,
+      exposure: 'exposed',
+      team: 'team-1',
+    });
+    expect(aSearch).toContain('f_kev=1');
+    expect(readAssetFiltersFromSearch(aSearch)).toEqual({
+      search: 'web-01',
+      type: 'host',
+      env: 'prod',
+      crit: 5,
+      exposure: 'exposed',
+      team: 'team-1',
+    });
+    expect(readAssetFiltersFromSearch('?a_crit=99&a_env=qa&a_exp=weird')).toEqual({
+      search: '',
+      type: 'all',
+      env: 'all',
+      crit: 'all',
+      exposure: 'all',
+      team: 'all',
+    });
   });
 });
 

@@ -2,6 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getMatchingStatusApi, triggerVulnerabilityMatchingApi } from '../api/matchingApi';
 import { useAuth } from '../context/AuthContext';
 import { canAssignFindings, filterFindingsClient } from '../lib/findingDomain';
+import {
+  getShareableFilterUrl,
+  readFindingFiltersFromSearch,
+  syncUrlQuerySilently,
+  writeFindingFiltersToSearch,
+} from '../lib/filterUrlSync';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import { formatMatchRunSummary } from '../lib/matchingDomain';
 import type { FindingFilterCriteria, FindingStatus, MatchJobStatus, Severity } from '../types/api';
@@ -66,13 +72,44 @@ export function FindingsSection() {
   const [selectedFindingId, setSelectedFindingId] = useState<string | null>(null);
   const [loadingList, setLoadingList] = useState(false);
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<FindingStatus | ''>('');
-  const [severityFilter, setSeverityFilter] = useState<Severity | ''>('');
-  const [kevOnly, setKevOnly] = useState(false);
-  const [overdueOnly, setOverdueOnly] = useState(false);
-  const [unassignedOnly, setUnassignedOnly] = useState(false);
+  const [initialUrlFilters] = useState(() => readFindingFiltersFromSearch(window.location.search));
+  const [searchQuery, setSearchQuery] = useState(initialUrlFilters.search);
+  const [statusFilter, setStatusFilter] = useState<FindingStatus | ''>(initialUrlFilters.status);
+  const [severityFilter, setSeverityFilter] = useState<Severity | ''>(initialUrlFilters.severity);
+  const [kevOnly, setKevOnly] = useState(initialUrlFilters.kevOnly);
+  const [overdueOnly, setOverdueOnly] = useState(initialUrlFilters.overdueOnly);
+  const [unassignedOnly, setUnassignedOnly] = useState(initialUrlFilters.unassignedOnly);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const nextSearch = writeFindingFiltersToSearch(window.location.search, {
+      search: searchQuery,
+      status: statusFilter,
+      severity: severityFilter,
+      kevOnly,
+      overdueOnly,
+      unassignedOnly,
+    });
+    syncUrlQuerySilently(nextSearch);
+  }, [searchQuery, statusFilter, severityFilter, kevOnly, overdueOnly, unassignedOnly]);
+
+  const handleCopyShareLink = useCallback(async () => {
+    const nextSearch = writeFindingFiltersToSearch(window.location.search, {
+      search: searchQuery,
+      status: statusFilter,
+      severity: severityFilter,
+      kevOnly,
+      overdueOnly,
+      unassignedOnly,
+    });
+    syncUrlQuerySilently(nextSearch);
+    try {
+      await navigator.clipboard.writeText(getShareableFilterUrl(nextSearch));
+      setStatusMessage('Copied shareable findings filter URL to clipboard.');
+    } catch {
+      setErrorMessage('Unable to copy filter link to clipboard.');
+    }
+  }, [searchQuery, statusFilter, severityFilter, kevOnly, overdueOnly, unassignedOnly]);
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkStatus, setBulkStatus] = useState<FindingStatus>('in_progress');
@@ -323,6 +360,7 @@ export function FindingsSection() {
               setErrorMessage(extractApiErrorMessage(err));
             }
           }}
+          onCopyShareLink={handleCopyShareLink}
           onSavePreset={async (name, isShared) => {
             setErrorMessage(null);
             setStatusMessage(null);

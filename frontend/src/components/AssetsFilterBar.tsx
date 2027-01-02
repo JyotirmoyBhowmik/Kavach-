@@ -1,4 +1,5 @@
-import { RotateCcw, Search } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Link2, RotateCcw, Search } from 'lucide-react';
 import { ASSET_ENVIRONMENTS, ASSET_TYPES } from '../lib/assetDomain';
 import type { AssetEnvironment, AssetType, TeamRecord } from '../types/api';
 
@@ -17,6 +18,7 @@ interface AssetsFilterBarProps {
   onCritChange: (val: number | 'all') => void;
   onExposureChange: (val: 'all' | 'exposed' | 'internal') => void;
   onTeamChange: (val: string) => void;
+  onCopyShareLink?: () => Promise<void>;
   onReset: () => void;
 }
 
@@ -35,8 +37,20 @@ export function AssetsFilterBar({
   onCritChange,
   onExposureChange,
   onTeamChange,
+  onCopyShareLink,
   onReset,
 }: AssetsFilterBarProps) {
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  const handleCopyLink = async () => {
+    if (!onCopyShareLink) return;
+    await onCopyShareLink();
+    setLinkCopied(true);
+    window.setTimeout(() => {
+      setLinkCopied(false);
+    }, 2000);
+  };
+
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-6">
@@ -166,16 +180,32 @@ export function AssetsFilterBar({
           </select>
         </div>
 
-        {hasActiveFilters && (
-          <button
-            type="button"
-            onClick={onReset}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-          >
-            <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Reset Filters</span>
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {onCopyShareLink && (
+            <button
+              type="button"
+              onClick={() => void handleCopyLink()}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              {linkCopied ? (
+                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
+              ) : (
+                <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span>{linkCopied ? 'Link Copied' : 'Copy Link'}</span>
+            </button>
+          )}
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={onReset}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Reset Filters</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

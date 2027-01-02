@@ -271,6 +271,7 @@ export function AnalystDashboardSection() {
           id="analyst-mttr-chart"
           title="MTTR by Severity (Hours)"
           subtitle="Mean time from first discovery to fixed/verified remediation"
+          exportData={mttrChartData}
           chart={
             <div className="h-64 w-full" role="img" aria-label="Bar chart of MTTR by severity">
               <ResponsiveContainer width="100%" height="100%">
@@ -339,6 +340,7 @@ export function AnalystDashboardSection() {
           id="analyst-coverage-chart"
           title="Coverage by Source"
           subtitle="Distinct assets and findings reported across ingestion sources"
+          exportData={coverage?.items ?? []}
           chart={
             <div className="h-64 w-full" role="img" aria-label="Bar chart of coverage by source">
               <ResponsiveContainer width="100%" height="100%">

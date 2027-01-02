@@ -38,6 +38,7 @@ export function SeverityDistributionPanel({
       id={`${idPrefix}-severity-chart`}
       title="Open Findings by Severity"
       subtitle={`Total active findings: ${String(metrics?.open_findings_by_severity.total_open ?? 0)}`}
+      exportData={severityItems}
       chart={
         <div className="h-64 w-full" role="img" aria-label="Bar chart of open findings by severity">
           <ResponsiveContainer width="100%" height="100%">
@@ -111,6 +112,7 @@ export function FindingsTrendPanel({
       id={`${idPrefix}-trend-chart`}
       title="New vs Closed Findings Trend"
       subtitle={`${String(metrics?.trend_90d.total_new ?? 0)} newly discovered · ${String(metrics?.trend_90d.total_closed ?? 0)} closed in 90 days`}
+      exportData={trendItems}
       headerRight={
         <div
           role="group"
@@ -224,6 +226,7 @@ export function GroupBacklogPanel({
       id={`${idPrefix}-group-chart`}
       title="Risk & Backlog by Group"
       subtitle="Open findings and overdue counts segmented by owning team"
+      exportData={groupItems}
       chart={
         <div
           className="h-64 w-full"
