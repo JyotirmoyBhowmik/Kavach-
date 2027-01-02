@@ -158,6 +158,7 @@ from app.models.reporting import (
     ReportType,
 )
 from app.models.retention import TenantRetentionPolicy
+from app.models.rollups import GroupDailyRollup, PackagePatchRollup
 from app.models.scan import (
     EnrichmentFeed,
     EnrichmentSyncState,
@@ -236,6 +237,7 @@ __all__ = [
     "FindingTicket",
     "FindingVerification",
     "Group",
+    "GroupDailyRollup",
     "GroupMembership",
     "InAppNotification",
     "InternalJobNonce",
@@ -264,6 +266,7 @@ __all__ = [
     "OutboundWebhook",
     "OutboundWebhookDelivery",
     "PackageEcosystem",
+    "PackagePatchRollup",
     "PlatformActingSession",
     "PlatformAlert",
     "PlatformAuditLog",
