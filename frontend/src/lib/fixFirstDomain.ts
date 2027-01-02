@@ -117,8 +117,70 @@ export function fixFirstRowsToCsv(rows: readonly FixFirstRow[]): string {
       r.reasons,
       r.suggestedCommand,
     ]
-      .map(csvCell)
-      .join(','),
+    .map(csvCell)
+    .join(','),
   );
   return [header, ...lines].join('\n');
+}
+
+export interface FixFirstWhatIfSummary {
+  selectedCount: number;
+  remainingCount: number;
+  riskReduced: number;
+  totalRisk: number;
+  reductionPct: number;
+  kevResolved: number;
+  totalKev: number;
+  cvesResolved: number;
+  hostsTouched: number;
+  rebootCount: number;
+}
+
+export function fixFirstRowKey(row: Pick<FixFirstRow, 'ecosystem' | 'packageName'>): string {
+  return `${row.ecosystem}:${row.packageName}`;
+}
+
+export function computeWhatIfSummary(
+  rows: readonly FixFirstRow[],
+  selectedKeys: ReadonlySet<string>,
+): FixFirstWhatIfSummary {
+  let totalRisk = 0;
+  let riskReduced = 0;
+  let totalKev = 0;
+  let kevResolved = 0;
+  let selectedCount = 0;
+  let cvesResolved = 0;
+  let hostsTouched = 0;
+  let rebootCount = 0;
+
+  for (const row of rows) {
+    totalRisk += row.riskReduction;
+    if (row.hasKev) totalKev += 1;
+    if (selectedKeys.has(fixFirstRowKey(row))) {
+      selectedCount += 1;
+      riskReduced += row.riskReduction;
+      if (row.hasKev) kevResolved += 1;
+      cvesResolved += row.cvesResolvedCount;
+      hostsTouched += row.hostsAffected;
+      if (row.rebootRequired) rebootCount += 1;
+    }
+  }
+
+  const roundedTotal = Number(totalRisk.toFixed(1));
+  const roundedReduced = Number(riskReduced.toFixed(1));
+  const reductionPct =
+    roundedTotal > 0 ? Number(((roundedReduced / roundedTotal) * 100).toFixed(1)) : 0;
+
+  return {
+    selectedCount,
+    remainingCount: Math.max(0, rows.length - selectedCount),
+    riskReduced: roundedReduced,
+    totalRisk: roundedTotal,
+    reductionPct,
+    kevResolved,
+    totalKev,
+    cvesResolved,
+    hostsTouched,
+    rebootCount,
+  };
 }

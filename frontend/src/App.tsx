@@ -23,6 +23,7 @@ import {
   Radar,
   Rocket,
   ScanSearch,
+  Search,
   Server,
   ShieldAlert,
   ShieldCheck,
@@ -44,6 +45,7 @@ import { AssistantSection } from './components/AssistantSection';
 import { AssetsSection } from './components/AssetsSection';
 import { AuditLogsSection } from './components/AuditLogsSection';
 import { CollectorsSection } from './components/CollectorsSection';
+import { CommandPalette } from './components/CommandPalette';
 import { ComplianceSection } from './components/ComplianceSection';
 import { ConnectorsSection } from './components/ConnectorsSection';
 import { DeveloperPortalSection } from './components/DeveloperPortalSection';
@@ -120,6 +122,7 @@ export default function App() {
     user ? getDefaultRouteForRole(user.role, Boolean(user.is_platform_admin)) : 'overview',
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const navStorageKey = getNavLayoutStorageKey(user?.id ?? 'default');
   const [navPreferences, setNavPreferences] = useState<NavLayoutPreferences>(() =>
     loadNavPreferences(navStorageKey),
@@ -177,6 +180,19 @@ export default function App() {
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [mobileNavOpen]);
+
+  useEffect(() => {
+    const handleGlobalShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalShortcut);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalShortcut);
+    };
+  }, []);
 
   if (isBootstrapping) {
     return (
@@ -347,7 +363,21 @@ export default function App() {
               </nav>
             </div>
 
-            <div className="flex items-center gap-4 shrink-0">
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setPaletteOpen(true);
+                }}
+                aria-label="Open command palette"
+                className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0"
+              >
+                <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Jump to...</span>
+                <kbd className="hidden sm:inline rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                  ⌘K
+                </kbd>
+              </button>
               <span className="hidden md:inline font-mono text-xs text-slate-600 whitespace-nowrap">
                 {actingSession
                   ? `acting:${actingSession.target_tenant_slug}`
@@ -427,6 +457,16 @@ export default function App() {
           </main>
         </div>
       </div>
+
+      <CommandPalette
+        groups={navGroups}
+        routeIcons={ROUTE_ICONS}
+        isOpen={paletteOpen}
+        onClose={() => {
+          setPaletteOpen(false);
+        }}
+        onSelectRoute={handleSelectSection}
+      />
     </div>
   );
 }
