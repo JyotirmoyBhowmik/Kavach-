@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { CornerDownLeft, Search, X, type LucideIcon } from 'lucide-react';
-import { buildPaletteItems, filterPaletteItems } from '../lib/commandPalette';
+import { Clock, CornerDownLeft, Pin, Search, X, type LucideIcon } from 'lucide-react';
+import {
+  buildPaletteItems,
+  filterPaletteItems,
+  orderPaletteItems,
+  type CommandPalettePrefs,
+} from '../lib/commandPalette';
 import type { ResolvedNavGroup } from '../lib/navLayout';
 import type { AppRouteId } from '../types/api';
 
@@ -8,6 +13,8 @@ interface CommandPaletteProps {
   groups: readonly ResolvedNavGroup[];
   routeIcons: Record<AppRouteId, LucideIcon>;
   isOpen: boolean;
+  prefs: CommandPalettePrefs;
+  onTogglePin: (routeId: AppRouteId) => void;
   onClose: () => void;
   onSelectRoute: (routeId: AppRouteId) => void;
 }
@@ -16,6 +23,8 @@ export function CommandPalette({
   groups,
   routeIcons,
   isOpen,
+  prefs,
+  onTogglePin,
   onClose,
   onSelectRoute,
 }: CommandPaletteProps) {
@@ -24,7 +33,10 @@ export function CommandPalette({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const allItems = useMemo(() => buildPaletteItems(groups), [groups]);
-  const filtered = useMemo(() => filterPaletteItems(allItems, query), [allItems, query]);
+  const filtered = useMemo(() => {
+    const matched = filterPaletteItems(allItems, query);
+    return query.trim() ? matched : orderPaletteItems(matched, prefs);
+  }, [allItems, query, prefs]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -133,42 +145,89 @@ export function CommandPalette({
             filtered.map((item, idx) => {
               const Icon = routeIcons[item.id];
               const isActive = idx === activeIndex;
+              const isPinned = prefs.pinnedIds.includes(item.id);
+              const isRecent = !isPinned && prefs.recentIds.includes(item.id);
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  role="option"
-                  aria-selected={isActive}
                   onMouseEnter={() => {
                     setActiveIndex(idx);
                   }}
-                  onClick={() => {
-                    selectItem(item.id);
-                  }}
-                  className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                  className={`flex items-center gap-1 rounded-lg px-2 py-1 transition-colors ${
                     isActive
                       ? 'bg-slate-900 text-white'
                       : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon
-                      className={`h-4 w-4 shrink-0 ${isActive ? 'text-slate-200' : 'text-slate-400'}`}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate font-medium">{item.label}</span>
-                  </span>
-                  <span className="flex items-center gap-2 shrink-0">
-                    <span
-                      className={`text-[11px] ${isActive ? 'text-slate-300' : 'text-slate-400'}`}
-                    >
-                      {item.groupLabel}
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={isActive}
+                    onClick={() => {
+                      selectItem(item.id);
+                    }}
+                    className="flex flex-1 items-center justify-between gap-3 px-1.5 py-1.5 text-left text-sm min-w-0"
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon
+                        className={`h-4 w-4 shrink-0 ${isActive ? 'text-slate-200' : 'text-slate-400'}`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate font-medium">{item.label}</span>
+                      {isPinned && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            isActive
+                              ? 'bg-slate-700 text-amber-300'
+                              : 'bg-amber-50 text-amber-700'
+                          }`}
+                        >
+                          Pinned
+                        </span>
+                      )}
+                      {isRecent && (
+                        <span
+                          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            isActive
+                              ? 'bg-slate-700 text-slate-200'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          <Clock className="h-2.5 w-2.5" aria-hidden="true" />
+                          <span>Recent</span>
+                        </span>
+                      )}
                     </span>
-                    {isActive && (
-                      <CornerDownLeft className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
-                    )}
-                  </span>
-                </button>
+                    <span className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`text-[11px] ${isActive ? 'text-slate-300' : 'text-slate-400'}`}
+                      >
+                        {item.groupLabel}
+                      </span>
+                      {isActive && (
+                        <CornerDownLeft className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
+                      )}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={isPinned ? `Unpin ${item.label}` : `Pin ${item.label}`}
+                    onClick={() => {
+                      onTogglePin(item.id);
+                    }}
+                    className={`rounded p-1.5 transition-colors ${
+                      isPinned
+                        ? isActive
+                          ? 'text-amber-300 hover:bg-slate-800'
+                          : 'text-amber-600 hover:bg-amber-50'
+                        : isActive
+                          ? 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                          : 'text-slate-300 hover:bg-slate-200 hover:text-slate-700'
+                    }`}
+                  >
+                    <Pin className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               );
             })
           )}

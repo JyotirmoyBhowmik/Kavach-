@@ -13,6 +13,7 @@ import {
   GitFork,
   Globe,
   HardDrive,
+  Keyboard,
   KeyRound,
   Laptop,
   Layers,
@@ -55,6 +56,7 @@ import { ExposureGraphSection } from './components/ExposureGraphSection';
 import { FindingsSection } from './components/FindingsSection';
 import { FixFirstSection } from './components/FixFirstSection';
 import { IntegrationsSection } from './components/IntegrationsSection';
+import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { LoginPage } from './components/LoginPage';
 import { MfaSetupSection } from './components/MfaSetupSection';
 import { MfaVerifyStep } from './components/MfaVerifyStep';
@@ -74,6 +76,13 @@ import {
   getNavRoutesForRole,
   isRoleAllowedOnRoute,
 } from './lib/authDomain';
+import {
+  loadPalettePrefs,
+  recordRecentRoute,
+  savePalettePrefs,
+  togglePinnedRoute,
+  type CommandPalettePrefs,
+} from './lib/commandPalette';
 import {
   buildNavLayout,
   clearNavPreferences,
@@ -123,6 +132,8 @@ export default function App() {
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [palettePrefs, setPalettePrefs] = useState<CommandPalettePrefs>(() => loadPalettePrefs());
   const navStorageKey = getNavLayoutStorageKey(user?.id ?? 'default');
   const [navPreferences, setNavPreferences] = useState<NavLayoutPreferences>(() =>
     loadNavPreferences(navStorageKey),
@@ -186,6 +197,17 @@ export default function App() {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setPaletteOpen((prev) => !prev);
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        Boolean(target?.isContentEditable);
+      if (event.key === '?' && !event.metaKey && !event.ctrlKey && !isTyping) {
+        event.preventDefault();
+        setShortcutsOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleGlobalShortcut);
@@ -218,6 +240,19 @@ export default function App() {
   const handleSelectSection = (id: AppRouteId) => {
     setActiveSection(id);
     setMobileNavOpen(false);
+    setPalettePrefs((prev) => {
+      const next = recordRecentRoute(prev, id);
+      savePalettePrefs(next);
+      return next;
+    });
+  };
+
+  const handleTogglePinRoute = (id: AppRouteId) => {
+    setPalettePrefs((prev) => {
+      const next = togglePinnedRoute(prev, id);
+      savePalettePrefs(next);
+      return next;
+    });
   };
 
   const handleUpdateNavPreferences = (next: NavLayoutPreferences) => {
@@ -378,6 +413,16 @@ export default function App() {
                   ⌘K
                 </kbd>
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShortcutsOpen(true);
+                }}
+                aria-label="Open keyboard shortcuts"
+                className="hidden sm:inline-flex h-10 w-10 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 shrink-0"
+              >
+                <Keyboard className="h-4 w-4" aria-hidden="true" />
+              </button>
               <span className="hidden md:inline font-mono text-xs text-slate-600 whitespace-nowrap">
                 {actingSession
                   ? `acting:${actingSession.target_tenant_slug}`
@@ -462,10 +507,18 @@ export default function App() {
         groups={navGroups}
         routeIcons={ROUTE_ICONS}
         isOpen={paletteOpen}
+        prefs={palettePrefs}
+        onTogglePin={handleTogglePinRoute}
         onClose={() => {
           setPaletteOpen(false);
         }}
         onSelectRoute={handleSelectSection}
+      />
+      <KeyboardShortcutsModal
+        isOpen={shortcutsOpen}
+        onClose={() => {
+          setShortcutsOpen(false);
+        }}
       />
     </div>
   );

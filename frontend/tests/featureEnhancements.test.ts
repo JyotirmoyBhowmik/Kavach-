@@ -3,7 +3,14 @@ import {
   ASSISTANT_PLAYBOOKS,
   formatAssistantResponseMarkdown,
 } from '../src/lib/assistantPlaybooks';
-import { buildPaletteItems, filterPaletteItems } from '../src/lib/commandPalette';
+import { exportRowsToCsv, slugifyFilename } from '../src/lib/chartExport';
+import {
+  buildPaletteItems,
+  filterPaletteItems,
+  orderPaletteItems,
+  recordRecentRoute,
+  togglePinnedRoute,
+} from '../src/lib/commandPalette';
 import {
   buildRunbookMarkdown,
   computeWhatIfSummary,
@@ -40,6 +47,28 @@ describe('commandPalette', () => {
     expect(filterPaletteItems(items, '')).toHaveLength(3);
     expect(filterPaletteItems(items, 'oper fix').map((i) => i.id)).toEqual(['fix-first']);
     expect(filterPaletteItems(items, 'nonexistent')).toEqual([]);
+
+    let prefs = { pinnedIds: [] as typeof items[number]['id'][], recentIds: [] as typeof items[number]['id'][] };
+    prefs = recordRecentRoute(prefs, 'findings');
+    prefs = recordRecentRoute(prefs, 'compliance');
+    prefs = togglePinnedRoute(prefs, 'compliance');
+    expect(orderPaletteItems(items, prefs).map((i) => i.id)).toEqual([
+      'compliance',
+      'findings',
+      'fix-first',
+    ]);
+  });
+});
+
+describe('chartExport', () => {
+  it('exports chart rows to escaped CSV and slugifies filenames', () => {
+    expect(slugifyFilename('MTTR by Severity (Hours)')).toBe('mttr-by-severity-hours');
+    const csv = exportRowsToCsv([
+      { severity: 'critical', avg_mttr_hours: 12.5, note: 'urgent, kev' },
+      { severity: 'low', avg_mttr_hours: 96, note: '' },
+    ]);
+    expect(csv).toBe('severity,avg_mttr_hours,note\ncritical,12.5,"urgent, kev"\nlow,96,');
+    expect(exportRowsToCsv([])).toBe('');
   });
 });
 
