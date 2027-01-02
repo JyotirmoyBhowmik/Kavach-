@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
+
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.rollups import GroupDailyRollup, PackagePatchRollup
 
 CLOSED_FINDING_STATUSES: frozenset[str] = frozenset(
     {"fixed", "verified", "risk_accepted", "accepted_risk", "false_positive"}
@@ -103,3 +108,62 @@ def normalize_fts_query(raw_query: str, *, max_length: int = 200) -> str:
     """Normalize user text for parameterized PostgreSQL websearch_to_tsquery('english', :q)."""
     collapsed = " ".join(raw_query.strip().split())
     return collapsed[:max_length]
+
+
+async def upsert_group_daily_rollup(
+    session: AsyncSession,
+    row: dict[str, Any],
+) -> None:
+    """Idempotently upsert one group_daily_rollups row using the tenant/group/day unique key."""
+    payload = {**row, "id": row.get("id") or uuid4(), "updated_at": datetime.now(UTC)}
+    stmt = pg_insert(GroupDailyRollup).values(**payload)
+    update_cols = {
+        k: stmt.excluded[k]
+        for k in (
+            "open_critical",
+            "open_high",
+            "open_medium",
+            "open_low",
+            "open_kev",
+            "overdue_count",
+            "closed_count",
+            "avg_risk_score",
+            "age_0_7d",
+            "age_8_30d",
+            "age_31_90d",
+            "age_90_plus_d",
+            "updated_at",
+        )
+    }
+    stmt = stmt.on_conflict_do_update(
+        constraint="uq_group_daily_rollups_tenant_group_day",
+        set_=update_cols,
+    )
+    await session.execute(stmt)
+
+
+async def upsert_package_patch_rollup(
+    session: AsyncSession,
+    row: dict[str, Any],
+) -> None:
+    """Idempotently upsert one package_patch_rollups row using tenant/ecosystem/package key."""
+    payload = {**row, "id": row.get("id") or uuid4(), "updated_at": datetime.now(UTC)}
+    stmt = pg_insert(PackagePatchRollup).values(**payload)
+    update_cols = {
+        k: stmt.excluded[k]
+        for k in (
+            "hosts_affected",
+            "cves_resolved_count",
+            "total_risk_reduction",
+            "highest_cvss",
+            "has_kev",
+            "reboot_required",
+            "suggested_command",
+            "updated_at",
+        )
+    }
+    stmt = stmt.on_conflict_do_update(
+        constraint="uq_package_patch_rollups_tenant_eco_pkg",
+        set_=update_cols,
+    )
+    await session.execute(stmt)

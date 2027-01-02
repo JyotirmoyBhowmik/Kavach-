@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FileSpreadsheet, FileText, RefreshCw } from 'lucide-react';
+import { FileSpreadsheet, FileText, Printer, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
 import { getGradeStyles } from '../lib/ratingDomain';
@@ -119,7 +119,17 @@ export function ExecutiveDashboardSection() {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="print-hidden flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              window.print();
+            }}
+            className="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
+          >
+            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Print Brief</span>
+          </button>
           <button
             type="button"
             onClick={() => {

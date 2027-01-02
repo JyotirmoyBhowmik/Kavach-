@@ -1,7 +1,32 @@
+import { useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Globe, Lock, Trash2 } from 'lucide-react';
 import { formatInventoryFreshness, freshnessTextClass } from '../lib/agentOperations';
 import { ASSET_TYPES, canMutateAssetForTeam, type AssetQueryResult } from '../lib/assetDomain';
+import {
+  loadHiddenColumns,
+  saveHiddenColumns,
+  toggleHiddenColumn,
+  type OptionalColumnDef,
+} from '../lib/columnVisibility';
+import {
+  densityCellClass,
+  loadTableDensity,
+  saveTableDensity,
+  type TableDensity,
+} from '../lib/tableDensity';
 import type { AssetSortField, SortDirection, TeamRecord, UserSummary } from '../types/api';
+import { TableViewControls } from './TableViewControls';
+
+const ASSETS_COLS_KEY = 'kavach.assetsTable.hiddenCols.v1';
+const ASSETS_OPTIONAL_COLS: readonly OptionalColumnDef[] = [
+  { id: 'type', label: 'Type' },
+  { id: 'host_ip', label: 'Host / IP' },
+  { id: 'env', label: 'Env' },
+  { id: 'crit', label: 'Crit' },
+  { id: 'exposure', label: 'Exposure' },
+  { id: 'team', label: 'Owner Team' },
+  { id: 'inventory', label: 'Last Inventory' },
+];
 
 interface AssetsTableProps {
   user: UserSummary;
@@ -42,6 +67,29 @@ export function AssetsTable({
   onPageSizeChange,
   onPageChange,
 }: AssetsTableProps) {
+  const [density, setDensity] = useState<TableDensity>(() => loadTableDensity());
+  const [hiddenCols, setHiddenCols] = useState<string[]>(() => loadHiddenColumns(ASSETS_COLS_KEY));
+  const cellPad = densityCellClass(density);
+  const showCol = (id: string) => !hiddenCols.includes(id);
+
+  const handleDensityChange = (next: TableDensity) => {
+    setDensity(next);
+    saveTableDensity(next);
+  };
+
+  const handleToggleCol = (id: string) => {
+    setHiddenCols((prev) => {
+      const next = toggleHiddenColumn(prev, id);
+      saveHiddenColumns(ASSETS_COLS_KEY, next);
+      return next;
+    });
+  };
+
+  const handleResetCols = () => {
+    setHiddenCols([]);
+    saveHiddenColumns(ASSETS_COLS_KEY, []);
+  };
+
   const renderSortIcon = (field: AssetSortField) => {
     if (sortBy !== field)
       return <ArrowUpDown className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />;
@@ -84,6 +132,19 @@ export function AssetsTable({
       )}
 
       <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2 text-xs text-slate-500">
+          <span className="font-mono tabular-nums">
+            Showing {String(startIndex)}–{String(endIndex)} of {String(queryResult.total)}
+          </span>
+          <TableViewControls
+            density={density}
+            onDensityChange={handleDensityChange}
+            columns={ASSETS_OPTIONAL_COLS}
+            hiddenColumns={hiddenCols}
+            onToggleColumn={handleToggleCol}
+            onResetColumns={handleResetCols}
+          />
+        </div>
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
             <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-600">
@@ -110,63 +171,77 @@ export function AssetsTable({
                     {renderSortIcon('name')}
                   </button>
                 </th>
-                <th scope="col" aria-sort={getAriaSort('type')} className="px-3 py-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSortToggle('type');
-                    }}
-                    className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-slate-600 hover:text-slate-900 whitespace-nowrap"
-                  >
-                    <span>Type</span>
-                    {renderSortIcon('type')}
-                  </button>
-                </th>
-                <th scope="col" className="px-3 py-3 whitespace-nowrap">
-                  Host / IP
-                </th>
-                <th scope="col" aria-sort={getAriaSort('environment')} className="px-3 py-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSortToggle('environment');
-                    }}
-                    className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-slate-600 hover:text-slate-900 whitespace-nowrap"
-                  >
-                    <span>Env</span>
-                    {renderSortIcon('environment')}
-                  </button>
-                </th>
-                <th scope="col" aria-sort={getAriaSort('criticality')} className="px-3 py-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSortToggle('criticality');
-                    }}
-                    className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-slate-600 hover:text-slate-900 whitespace-nowrap"
-                  >
-                    <span>Crit</span>
-                    {renderSortIcon('criticality')}
-                  </button>
-                </th>
-                <th scope="col" aria-sort={getAriaSort('internet_exposed')} className="px-3 py-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSortToggle('internet_exposed');
-                    }}
-                    className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-slate-600 hover:text-slate-900 whitespace-nowrap"
-                  >
-                    <span>Exposure</span>
-                    {renderSortIcon('internet_exposed')}
-                  </button>
-                </th>
-                <th scope="col" className="px-3 py-3 whitespace-nowrap">
-                  Owner Team
-                </th>
-                <th scope="col" className="px-3 py-3 whitespace-nowrap">
-                  Last Inventory
-                </th>
+                {showCol('type') && (
+                  <th scope="col" aria-sort={getAriaSort('type')} className="px-3 py-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSortToggle('type');
+                      }}
+                      className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-slate-600 hover:text-slate-900 whitespace-nowrap"
+                    >
+                      <span>Type</span>
+                      {renderSortIcon('type')}
+                    </button>
+                  </th>
+                )}
+                {showCol('host_ip') && (
+                  <th scope="col" className="px-3 py-3 whitespace-nowrap">
+                    Host / IP
+                  </th>
+                )}
+                {showCol('env') && (
+                  <th scope="col" aria-sort={getAriaSort('environment')} className="px-3 py-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSortToggle('environment');
+                      }}
+                      className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-slate-600 hover:text-slate-900 whitespace-nowrap"
+                    >
+                      <span>Env</span>
+                      {renderSortIcon('environment')}
+                    </button>
+                  </th>
+                )}
+                {showCol('crit') && (
+                  <th scope="col" aria-sort={getAriaSort('criticality')} className="px-3 py-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSortToggle('criticality');
+                      }}
+                      className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-slate-600 hover:text-slate-900 whitespace-nowrap"
+                    >
+                      <span>Crit</span>
+                      {renderSortIcon('criticality')}
+                    </button>
+                  </th>
+                )}
+                {showCol('exposure') && (
+                  <th scope="col" aria-sort={getAriaSort('internet_exposed')} className="px-3 py-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSortToggle('internet_exposed');
+                      }}
+                      className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-slate-600 hover:text-slate-900 whitespace-nowrap"
+                    >
+                      <span>Exposure</span>
+                      {renderSortIcon('internet_exposed')}
+                    </button>
+                  </th>
+                )}
+                {showCol('team') && (
+                  <th scope="col" className="px-3 py-3 whitespace-nowrap">
+                    Owner Team
+                  </th>
+                )}
+                {showCol('inventory') && (
+                  <th scope="col" className="px-3 py-3 whitespace-nowrap">
+                    Last Inventory
+                  </th>
+                )}
                 <th scope="col" className="px-3 py-3 text-right whitespace-nowrap">
                   Actions
                 </th>
@@ -196,7 +271,7 @@ export function AssetsTable({
 
                   return (
                     <tr key={asset.id} className="hover:bg-slate-50/70">
-                      <td className="px-3 py-3">
+                      <td className={cellPad}>
                         <input
                           type="checkbox"
                           aria-label={`Select asset ${asset.name}`}
@@ -208,7 +283,7 @@ export function AssetsTable({
                           className="h-4 w-4 rounded border-slate-300 disabled:opacity-40"
                         />
                       </td>
-                      <td className="px-3 py-3">
+                      <td className={cellPad}>
                         <button
                           type="button"
                           onClick={() => {
@@ -228,48 +303,69 @@ export function AssetsTable({
                           </p>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-xs text-slate-700 whitespace-nowrap">
-                        {typeLabel}
-                      </td>
-                      <td className="px-3 py-3 font-mono text-xs text-slate-700">
-                        <div className="truncate max-w-[200px]" title={asset.hostname ?? undefined}>
-                          {asset.hostname ?? '—'}
-                        </div>
-                        <div className="text-slate-500 tabular-nums">{asset.ip ?? '—'}</div>
-                      </td>
-                      <td className="px-3 py-3 font-mono text-xs font-medium text-slate-800 whitespace-nowrap">
-                        {asset.environment}
-                      </td>
-                      <td className="px-3 py-3 font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
-                        <span
-                          className={asset.criticality >= 4 ? 'text-red-700' : 'text-slate-800'}
+                      {showCol('type') && (
+                        <td className={`${cellPad} text-xs text-slate-700 whitespace-nowrap`}>
+                          {typeLabel}
+                        </td>
+                      )}
+                      {showCol('host_ip') && (
+                        <td className={`${cellPad} font-mono text-xs text-slate-700`}>
+                          <div
+                            className="truncate max-w-[200px]"
+                            title={asset.hostname ?? undefined}
+                          >
+                            {asset.hostname ?? '—'}
+                          </div>
+                          <div className="text-slate-500 tabular-nums">{asset.ip ?? '—'}</div>
+                        </td>
+                      )}
+                      {showCol('env') && (
+                        <td
+                          className={`${cellPad} font-mono text-xs font-medium text-slate-800 whitespace-nowrap`}
                         >
-                          {asset.criticality}/5
-                        </span>
-                      </td>
-                      <td className="px-3 py-3 text-xs whitespace-nowrap">
-                        {asset.internet_exposed ? (
-                          <span className="inline-flex items-center gap-1 font-medium text-amber-800">
-                            <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            <span>Exposed</span>
+                          {asset.environment}
+                        </td>
+                      )}
+                      {showCol('crit') && (
+                        <td
+                          className={`${cellPad} font-mono text-xs font-semibold tabular-nums whitespace-nowrap`}
+                        >
+                          <span
+                            className={asset.criticality >= 4 ? 'text-red-700' : 'text-slate-800'}
+                          >
+                            {asset.criticality}/5
                           </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-slate-600">
-                            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            <span>Internal</span>
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-3 text-xs text-slate-700 whitespace-nowrap">
-                        {team?.name ?? asset.owner_team_id}
-                      </td>
-                      <td
-                        className={`px-3 py-3 font-mono text-xs tabular-nums whitespace-nowrap ${freshnessTextClass(freshness.level)}`}
-                        title={freshness.title}
-                      >
-                        {freshness.label}
-                      </td>
-                      <td className="px-3 py-3 text-right whitespace-nowrap">
+                        </td>
+                      )}
+                      {showCol('exposure') && (
+                        <td className={`${cellPad} text-xs whitespace-nowrap`}>
+                          {asset.internet_exposed ? (
+                            <span className="inline-flex items-center gap-1 font-medium text-amber-800">
+                              <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              <span>Exposed</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-slate-600">
+                              <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              <span>Internal</span>
+                            </span>
+                          )}
+                        </td>
+                      )}
+                      {showCol('team') && (
+                        <td className={`${cellPad} text-xs text-slate-700 whitespace-nowrap`}>
+                          {team?.name ?? asset.owner_team_id}
+                        </td>
+                      )}
+                      {showCol('inventory') && (
+                        <td
+                          className={`${cellPad} font-mono text-xs tabular-nums whitespace-nowrap ${freshnessTextClass(freshness.level)}`}
+                          title={freshness.title}
+                        >
+                          {freshness.label}
+                        </td>
+                      )}
+                      <td className={`${cellPad} text-right whitespace-nowrap`}>
                         <div className="inline-flex items-center gap-2">
                           <button
                             type="button"

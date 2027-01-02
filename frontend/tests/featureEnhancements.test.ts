@@ -4,6 +4,7 @@ import {
   formatAssistantResponseMarkdown,
 } from '../src/lib/assistantPlaybooks';
 import { exportRowsToCsv, slugifyFilename } from '../src/lib/chartExport';
+import { toggleHiddenColumn } from '../src/lib/columnVisibility';
 import {
   clampGraphZoom,
   filterExposurePaths,
@@ -311,6 +312,15 @@ describe('tableDensity and scheduleTimeline', () => {
     expect(slots[0]).toBe(2);
     expect(slots[6]).toBe(2);
     expect(slots[1]).toBe(0);
+  });
+});
+
+describe('columnVisibility', () => {
+  it('toggles column IDs cleanly without mutating the source array', () => {
+    const initial: readonly string[] = ['cvss'];
+    expect(toggleHiddenColumn(initial, 'epss')).toEqual(['cvss', 'epss']);
+    expect(toggleHiddenColumn(['cvss', 'epss'], 'cvss')).toEqual(['epss']);
+    expect(initial).toEqual(['cvss']);
   });
 });
 

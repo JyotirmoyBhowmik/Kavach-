@@ -112,3 +112,12 @@ def test_aging_buckets_and_group_daily_rollup_aggregation() -> None:
 def test_normalize_fts_query_collapses_whitespace_and_bounds_length() -> None:
     assert normalize_fts_query("  openssl   buffer\noverflow  ") == "openssl buffer overflow"
     assert len(normalize_fts_query("a" * 500)) == 200
+
+
+def test_rollup_upsert_helpers_reference_exact_0043_constraints() -> None:
+    service_src = (Path(__file__).resolve().parents[1] / "services" / "db_rollups.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'constraint="uq_group_daily_rollups_tenant_group_day"' in service_src
+    assert 'constraint="uq_package_patch_rollups_tenant_eco_pkg"' in service_src
+    assert 'payload = {**row, "id": row.get("id") or uuid4()' in service_src
