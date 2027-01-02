@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { confidenceBadgeClasses } from '../lib/accuracyDomain';
 import { formatInventoryFreshness, freshnessTextClass } from '../lib/agentOperations';
 import {
@@ -7,6 +8,12 @@ import {
   VERIFICATION_STATUS_LABELS,
   WORKFLOW_KANBAN_STATUSES,
 } from '../lib/findingDomain';
+import {
+  densityCellClass,
+  loadTableDensity,
+  saveTableDensity,
+  type TableDensity,
+} from '../lib/tableDensity';
 import type {
   FindingListItem,
   FindingStatus,
@@ -84,8 +91,88 @@ export function FindingListView({
   onBulkAssign,
   onSelectFinding,
 }: FindingListViewProps) {
+  const [density, setDensity] = useState<TableDensity>(() => loadTableDensity());
+  const [focusedIndex, setFocusedIndex] = useState<number>(-1);
+  const cellPad = densityCellClass(density);
+
+  useEffect(() => {
+    setFocusedIndex((prev) => {
+      if (filteredFindings.length === 0) return -1;
+      return prev >= filteredFindings.length ? filteredFindings.length - 1 : prev;
+    });
+  }, [filteredFindings.length]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (filteredFindings.length === 0 || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        Boolean(target?.isContentEditable);
+      if (isTyping) return;
+
+      const key = event.key.toLowerCase();
+      if (key === 'j') {
+        event.preventDefault();
+        setFocusedIndex((prev) => Math.min(filteredFindings.length - 1, prev + 1));
+      } else if (key === 'k') {
+        event.preventDefault();
+        setFocusedIndex((prev) => (prev <= 0 ? 0 : prev - 1));
+      } else if (event.key === 'Enter' && focusedIndex >= 0) {
+        const active = filteredFindings[focusedIndex];
+        if (active) {
+          event.preventDefault();
+          onSelectFinding(active.id);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [filteredFindings, focusedIndex, onSelectFinding]);
+
+  const handleDensityChange = (next: TableDensity) => {
+    setDensity(next);
+    saveTableDensity(next);
+  };
+
   return (
     <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2 text-xs text-slate-500">
+        <span>
+          Tip: press <kbd className="rounded border border-slate-300 px-1 font-mono">j</kbd>/
+          <kbd className="rounded border border-slate-300 px-1 font-mono">k</kbd> to step rows and{' '}
+          <kbd className="rounded border border-slate-300 px-1 font-mono">Enter</kbd> to open
+        </span>
+        <div
+          role="group"
+          aria-label="Table density"
+          className="inline-flex rounded-md border border-slate-300 bg-slate-50 p-0.5"
+        >
+          {(['comfortable', 'compact'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={density === mode}
+              onClick={() => {
+                handleDensityChange(mode);
+              }}
+              className={`rounded px-2 py-0.5 text-[11px] font-medium capitalize ${
+                density === mode
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+      </div>
       {selectedIds.size > 0 && canAssign && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
           <span className="font-mono text-xs font-semibold tabular-nums text-slate-900">
@@ -190,9 +277,17 @@ export function FindingListView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {filteredFindings.map((item) => (
-                <tr key={item.id} className="transition-colors hover:bg-slate-50">
-                  <td className="px-4 py-3 align-top">
+              {filteredFindings.map((item, idx) => (
+                <tr
+                  key={item.id}
+                  onMouseEnter={() => {
+                    setFocusedIndex(idx);
+                  }}
+                  className={`transition-colors hover:bg-slate-50 ${
+                    idx === focusedIndex ? 'bg-slate-50 ring-2 ring-inset ring-slate-900/20' : ''
+                  }`}
+                >
+                  <td className={`${cellPad} align-top`}>
                     <input
                       type="checkbox"
                       aria-label={`Select ${item.cve_id ?? item.external_id}`}
@@ -202,7 +297,7 @@ export function FindingListView({
                       }}
                     />
                   </td>
-                  <td className="px-4 py-3">
+                  <td className={cellPad}>
                     <button
                       type="button"
                       onClick={() => {
@@ -288,7 +383,7 @@ export function FindingListView({
                       </p>
                     </button>
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-slate-900">
+                  <td className={`whitespace-nowrap ${cellPad} text-xs font-medium text-slate-900`}>
                     <p>{FINDING_STATUS_LABELS[item.status]}</p>
                     {item.verification_status && item.verification_status !== 'none' && (
                       <p
@@ -307,21 +402,21 @@ export function FindingListView({
                       </p>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-xs text-slate-700">
+                  <td className={`${cellPad} text-xs text-slate-700`}>
                     <p>{item.assigned_to_email ?? 'Unassigned'}</p>
                     {item.assigned_to_group_name && (
                       <p className="text-slate-500">{item.assigned_to_group_name}</p>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-900">
+                  <td className={`whitespace-nowrap ${cellPad} text-right font-mono font-semibold tabular-nums text-slate-900`}>
                     {item.risk_score.toFixed(1)}
                   </td>
                   <td
-                    className={`whitespace-nowrap px-4 py-3 font-mono text-xs tabular-nums ${SLA_TEXT_STYLES[item.sla_status] ?? 'text-slate-500'}`}
+                    className={`whitespace-nowrap ${cellPad} font-mono text-xs tabular-nums ${SLA_TEXT_STYLES[item.sla_status] ?? 'text-slate-500'}`}
                   >
                     {formatSlaCountdown(item)}
                   </td>
-                  <td className="px-4 py-3 text-xs text-slate-600">
+                  <td className={`${cellPad} text-xs text-slate-600`}>
                     <span>{item.seen_by_label}</span>
                     {item.match_confidence && (
                       <p

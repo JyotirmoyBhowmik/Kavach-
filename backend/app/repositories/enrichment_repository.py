@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import Asset
@@ -20,6 +21,7 @@ from app.models.scan import (
     Vulnerability,
 )
 from app.services.cvss import should_replace_cvss
+from app.services.db_rollups import normalize_fts_query
 from app.services.enrichment_clients import (
     EpssScoreEntry,
     KevCatalogEntry,
@@ -519,12 +521,25 @@ class EnrichmentRepository:
             v_stmt = v_stmt.where(Vulnerability.severity == severity)
         if search and search.strip():
             term = f"%{search.strip()}%"
-            v_stmt = v_stmt.where(
+            search_clause = (
                 Vulnerability.external_id.ilike(term)
                 | Vulnerability.cve_id.ilike(term)
                 | Vulnerability.title.ilike(term)
                 | Vulnerability.cwe.ilike(term)
             )
+            fts_q = normalize_fts_query(search)
+            if fts_q:
+                try:
+                    bind = self._session.get_bind()
+                    is_pg = bind.dialect.name == "postgresql"
+                except (AttributeError, InvalidRequestError):
+                    is_pg = False
+                if is_pg:
+                    fts_clause = text(
+                        "vulnerabilities.search_vector @@ websearch_to_tsquery('english', :fts_q)"
+                    ).bindparams(fts_q=fts_q)
+                    search_clause = search_clause | fts_clause
+            v_stmt = v_stmt.where(search_clause)
         vulns = list((await self._session.execute(v_stmt)).scalars().all())
         if not vulns:
             return [], 0, 0

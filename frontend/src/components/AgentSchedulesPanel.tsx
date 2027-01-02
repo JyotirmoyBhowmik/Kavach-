@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { CalendarClock, Check, Save } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Check, Save } from 'lucide-react';
 import {
   computeJitterRangeSeconds,
   formatIntervalLabel,
   validateGroupScheduleUpdate,
 } from '../lib/agentOperations';
+import { buildHourlyCheckinSlots, detectScheduleOverlaps } from '../lib/scheduleTimeline';
 import type { AgentGroupSchedule, AgentGroupScheduleUpdate } from '../types/agentOperations';
 
 interface AgentSchedulesPanelProps {
@@ -23,6 +24,9 @@ export function AgentSchedulesPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedGroupId, setSavedGroupId] = useState<string | null>(null);
+  const overlapWarnings = detectScheduleOverlaps(schedules);
+  const hourlySlots = buildHourlyCheckinSlots(schedules);
+  const maxSlot = Math.max(1, ...hourlySlots);
 
   const startEdit = (row: AgentGroupSchedule) => {
     setError(null);
@@ -82,6 +86,21 @@ export function AgentSchedulesPanel({
           className="rounded-md border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800"
         >
           {error}
+        </div>
+      )}
+
+      {overlapWarnings.length > 0 && (
+        <div
+          role="status"
+          className="space-y-1 rounded-md border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
+        >
+          <p className="flex items-center gap-1.5 font-semibold">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Schedule Overlap Notice</span>
+          </p>
+          {overlapWarnings.map((w) => (
+            <p key={w.intervalSeconds}>{w.message}</p>
+          ))}
         </div>
       )}
 
@@ -293,6 +312,44 @@ export function AgentSchedulesPanel({
           </div>
         )}
       </div>
+
+      {schedules.some((s) => s.enabled) && (
+        <section
+          aria-label="24-hour fleet check-in distribution"
+          className="rounded-lg border border-slate-200 bg-white p-4 text-xs"
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="font-semibold text-slate-900">24-Hour Check-In Distribution (UTC)</h3>
+            <span className="font-mono text-[11px] text-slate-500">
+              Peak: {String(maxSlot)} group(s)/hr
+            </span>
+          </div>
+          <div className="grid grid-cols-12 gap-1 sm:grid-cols-[repeat(24,minmax(0,1fr))]">
+            {hourlySlots.map((count, hour) => {
+              const pct = Math.round((count / maxSlot) * 100);
+              return (
+                <div
+                  key={hour}
+                  className="flex flex-col items-center gap-1"
+                  title={`${String(hour).padStart(2, '0')}:00 — ${String(count)} group(s)`}
+                >
+                  <div className="flex h-12 w-full items-end overflow-hidden rounded-xs bg-slate-100">
+                    <div
+                      className={`w-full rounded-xs ${
+                        count >= maxSlot && count > 1 ? 'bg-amber-500' : 'bg-slate-700'
+                      }`}
+                      style={{ height: `${String(count > 0 ? Math.max(12, pct) : 0)}%` }}
+                    />
+                  </div>
+                  <span className="font-mono text-[9px] text-slate-500">
+                    {String(hour).padStart(2, '0')}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

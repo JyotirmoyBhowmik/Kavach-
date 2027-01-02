@@ -31,6 +31,8 @@ import {
 } from '../src/lib/fixFirstDomain';
 import type { ResolvedNavGroup } from '../src/lib/navLayout';
 import { buildEvaluateRulesPayload } from '../src/lib/ruleBuilder';
+import { buildHourlyCheckinSlots, detectScheduleOverlaps } from '../src/lib/scheduleTimeline';
+import { densityCellClass } from '../src/lib/tableDensity';
 import { buildTeamLeaderboard } from '../src/lib/teamLeaderboard';
 
 describe('commandPalette', () => {
@@ -276,6 +278,39 @@ describe('filterUrlSync', () => {
       exposure: 'all',
       team: 'all',
     });
+  });
+});
+
+describe('tableDensity and scheduleTimeline', () => {
+  it('returns distinct density classes and flags overlapping enabled schedules', () => {
+    expect(densityCellClass('compact')).toBe('px-3 py-1.5');
+    expect(densityCellClass('comfortable')).toBe('px-4 py-3');
+
+    const baseSchedule = {
+      snapshot_interval_hours: 24,
+      heartbeat_interval_seconds: 60,
+      jitter_percent: 10,
+      offline_threshold_seconds: 300,
+      bulk_offline_min_count: 5,
+      bulk_offline_percent: 30,
+      is_custom: true,
+      config_version: 1,
+      updated_at: '2027-01-02T00:00:00Z',
+    };
+    const schedules = [
+      { ...baseSchedule, owner_group_id: 'g1', group_name: 'Core', inventory_interval_seconds: 21600, enabled: true },
+      { ...baseSchedule, owner_group_id: 'g2', group_name: 'Edge', inventory_interval_seconds: 21600, enabled: true },
+      { ...baseSchedule, owner_group_id: 'g3', group_name: 'Disabled', inventory_interval_seconds: 21600, enabled: false },
+    ];
+    const warnings = detectScheduleOverlaps(schedules);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.groupNames).toEqual(['Core', 'Edge']);
+
+    const slots = buildHourlyCheckinSlots(schedules);
+    expect(slots).toHaveLength(24);
+    expect(slots[0]).toBe(2);
+    expect(slots[6]).toBe(2);
+    expect(slots[1]).toBe(0);
   });
 });
 

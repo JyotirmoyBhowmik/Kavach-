@@ -9,7 +9,8 @@ interface KeyboardShortcutsModalProps {
 const SHORTCUTS: readonly { keys: string[]; description: string }[] = [
   { keys: ['⌘ / Ctrl', 'K'], description: 'Open global command palette' },
   { keys: ['↑', '↓'], description: 'Navigate command palette items' },
-  { keys: ['Enter'], description: 'Jump to highlighted page' },
+  { keys: ['j', 'k'], description: 'Step next / previous row in Findings list' },
+  { keys: ['Enter'], description: 'Open highlighted page or finding row' },
   { keys: ['Esc'], description: 'Close open dialog or drawer' },
   { keys: ['?'], description: 'Toggle this keyboard shortcuts sheet' },
 ];
