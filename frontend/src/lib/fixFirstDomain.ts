@@ -184,3 +184,40 @@ export function computeWhatIfSummary(
     rebootCount,
   };
 }
+
+export function buildRunbookMarkdown(
+  rows: readonly FixFirstRow[],
+  selectedKeys: ReadonlySet<string>,
+): string {
+  const chosen = rows.filter((row) => selectedKeys.has(fixFirstRowKey(row)));
+  const summary = computeWhatIfSummary(rows, selectedKeys);
+  const lines: string[] = [
+    '# Kavach Remediation Runbook',
+    '',
+    `- **Selected actions:** ${String(summary.selectedCount)}`,
+    `- **Projected risk reduction:** ${summary.riskReduced.toFixed(1)} (${summary.reductionPct.toFixed(1)}% of Top-${String(rows.length)})`,
+    `- **KEV actions cleared:** ${String(summary.kevResolved)} / ${String(summary.totalKev)}`,
+    `- **CVEs resolved:** ${String(summary.cvesResolved)}`,
+    `- **Reboots required:** ${String(summary.rebootCount)}`,
+    '',
+    '## Action Checklist',
+    '',
+  ];
+
+  for (const row of chosen) {
+    const rebootNote = row.rebootRequired ? ' (reboot required)' : '';
+    const kevNote = row.hasKev ? ' [KEV]' : '';
+    lines.push(
+      `### ${String(row.rank)}. \`${row.packageName}\` (${row.ecosystem})${kevNote}${rebootNote}`,
+    );
+    lines.push(`- **Owner:** ${row.owner} · **SLA:** ${row.sla}`);
+    lines.push(
+      `- **Impact:** Risk Δ ${row.riskReduction.toFixed(1)} · ${String(row.hostsAffected)} host(s) · ${String(row.cvesResolvedCount)} CVE(s)`,
+    );
+    lines.push(`- **CVEs:** ${row.cvesResolved.join(', ') || 'See finding details'}`);
+    lines.push(`- **Command:** \`${row.suggestedCommand}\``);
+    lines.push('');
+  }
+
+  return lines.join('\n').trimEnd() + '\n';
+}

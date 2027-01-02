@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import {
+  ASSISTANT_PLAYBOOKS,
+  formatAssistantResponseMarkdown,
+} from '../src/lib/assistantPlaybooks';
 import { buildPaletteItems, filterPaletteItems } from '../src/lib/commandPalette';
-import { computeWhatIfSummary, fixFirstRowKey, type FixFirstRow } from '../src/lib/fixFirstDomain';
+import {
+  buildRunbookMarkdown,
+  computeWhatIfSummary,
+  fixFirstRowKey,
+  type FixFirstRow,
+} from '../src/lib/fixFirstDomain';
 import type { ResolvedNavGroup } from '../src/lib/navLayout';
 import { buildEvaluateRulesPayload } from '../src/lib/ruleBuilder';
+import { buildTeamLeaderboard } from '../src/lib/teamLeaderboard';
 
 describe('commandPalette', () => {
   const groups: ResolvedNavGroup[] = [
@@ -90,6 +100,59 @@ describe('computeWhatIfSummary', () => {
     expect(firstOnly.cvesResolved).toBe(3);
     expect(firstOnly.hostsTouched).toBe(4);
     expect(firstOnly.rebootCount).toBe(1);
+
+    const runbook = buildRunbookMarkdown(sampleRows, new Set([fixFirstRowKey(firstRow)]));
+    expect(runbook).toContain('# Kavach Remediation Runbook');
+    expect(runbook).toContain('`openssl`');
+    expect(runbook).toContain('apt upgrade openssl');
+    expect(runbook).toContain('CVE-1, CVE-2, CVE-3');
+    expect(runbook).not.toContain('`curl`');
+  });
+});
+
+describe('buildTeamLeaderboard', () => {
+  it('ranks teams by on-time SLA percentage and computes exact metrics', () => {
+    const ranked = buildTeamLeaderboard([
+      {
+        group_id: 'g-1',
+        group_name: 'Legacy Ops',
+        open_count: 10,
+        critical_high_count: 4,
+        overdue_count: 4,
+        kev_count: 2,
+        avg_risk_score: 70.25,
+        rating_grade: 'C',
+      },
+      {
+        group_id: 'g-2',
+        group_name: 'Platform Core',
+        open_count: 20,
+        critical_high_count: 2,
+        overdue_count: 1,
+        kev_count: 0,
+        avg_risk_score: 42.8,
+        rating_grade: 'A',
+      },
+    ]);
+
+    expect(ranked.map((r) => r.groupName)).toEqual(['Platform Core', 'Legacy Ops']);
+    expect(ranked[0]?.rank).toBe(1);
+    expect(ranked[0]?.onTimePct).toBe(95);
+    expect(ranked[1]?.onTimePct).toBe(60);
+  });
+});
+
+describe('assistantPlaybooks', () => {
+  it('provides curated playbooks and formats markdown responses cleanly', () => {
+    expect(ASSISTANT_PLAYBOOKS.length).toBeGreaterThanOrEqual(4);
+    const md = formatAssistantResponseMarkdown({
+      query: 'Morning triage',
+      answer: 'Patch OpenSSL first.',
+      structuredQuery: { tool: 'list_findings', params: { is_kev: true }, read_only: true },
+    });
+    expect(md).toContain('**Prompt:** Morning triage');
+    expect(md).toContain('Patch OpenSSL first.');
+    expect(md).toContain('"list_findings"');
   });
 });
 

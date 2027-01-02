@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, FileSpreadsheet, FileText, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, FileSpreadsheet, FileText, RefreshCw, Trophy } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
 import { extractApiErrorMessage } from '../lib/kavachDomain';
+import { buildTeamLeaderboard } from '../lib/teamLeaderboard';
 import { AnalystQueuePanels } from './AnalystQueuePanels';
 import { ChartPanel } from './ChartPanel';
 import {
@@ -83,6 +84,10 @@ export function AnalystDashboardSection() {
   };
 
   const mttrItems = dashboardMetrics?.mttr_by_severity.items ?? [];
+  const leaderboard = useMemo(
+    () => buildTeamLeaderboard(dashboardMetrics?.findings_by_group ?? []),
+    [dashboardMetrics?.findings_by_group],
+  );
   const mttrChartData = mttrItems.map((item) => ({
     severity: item.severity,
     avg_mttr_hours: item.avg_mttr_hours ?? 0,
@@ -409,6 +414,92 @@ export function AnalystDashboardSection() {
       />
 
       <GroupBacklogPanel idPrefix="analyst" metrics={dashboardMetrics} />
+
+      {leaderboard.length > 0 && (
+        <section
+          aria-label="Team Remediation Leaderboard"
+          className="overflow-hidden rounded-lg border border-slate-200 bg-white"
+        >
+          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <Trophy className="h-4 w-4 text-amber-600" aria-hidden="true" />
+              <span>Team Remediation &amp; SLA Leaderboard</span>
+            </h2>
+            <span className="text-xs text-slate-500">Ranked by on-time SLA %</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                <tr>
+                  <th scope="col" className="px-4 py-2.5 font-medium">
+                    #
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">
+                    Team / Group
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 text-right font-medium">
+                    On-Time SLA
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 text-right font-medium">
+                    Open
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 text-right font-medium">
+                    Overdue
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 text-right font-medium">
+                    KEV
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 text-right font-medium">
+                    Avg Risk
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 text-center font-medium">
+                    Grade
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {leaderboard.map((team) => (
+                  <tr key={team.groupId} className="hover:bg-slate-50">
+                    <td className="px-4 py-2.5 font-mono tabular-nums text-slate-500">
+                      {team.rank}
+                    </td>
+                    <td className="px-4 py-2.5 font-medium text-slate-900">{team.groupName}</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                      <span
+                        className={
+                          team.onTimePct >= 90
+                            ? 'font-semibold text-emerald-700'
+                            : team.onTimePct >= 75
+                              ? 'font-semibold text-amber-700'
+                              : 'font-semibold text-red-700'
+                        }
+                      >
+                        {team.onTimePct.toFixed(1)}%
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                      {team.openCount}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-700">
+                      {team.overdueCount}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-700">
+                      {team.kevCount}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-700">
+                      {team.avgRiskScore.toFixed(1)}
+                    </td>
+                    <td className="px-4 py-2.5 text-center font-mono font-semibold text-slate-800">
+                      {team.ratingGrade ?? '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       <AnalystQueuePanels
         metrics={dashboardMetrics}
         queueFilter={queueFilter}

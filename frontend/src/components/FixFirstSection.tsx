@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckSquare, Download, Flame, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { Check, CheckSquare, Copy, Download, Flame, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { getFleetPatchPlanApi } from '../api/patchPlanApi';
 import { useAuth } from '../context/AuthContext';
 import {
   buildFixFirstRows,
+  buildRunbookMarkdown,
   computeWhatIfSummary,
   fixFirstRowKey,
   fixFirstRowsToCsv,
@@ -16,6 +17,7 @@ export function FixFirstSection() {
   const [plan, setPlan] = useState<FleetPatchPlanResponse | null>(null);
   const [topN, setTopN] = useState(25);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
+  const [runbookCopied, setRunbookCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,6 +63,32 @@ export function FixFirstSection() {
 
   const clearSelection = () => {
     setSelectedKeys(new Set());
+  };
+
+  const handleCopyRunbook = async () => {
+    const md = buildRunbookMarkdown(rows, selectedKeys);
+    try {
+      await navigator.clipboard.writeText(md);
+      setRunbookCopied(true);
+      window.setTimeout(() => {
+        setRunbookCopied(false);
+      }, 2000);
+    } catch {
+      setError('Unable to copy runbook to clipboard.');
+    }
+  };
+
+  const handleDownloadRunbook = () => {
+    const md = buildRunbookMarkdown(rows, selectedKeys);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `kavach-remediation-runbook-${String(whatIf.selectedCount)}-actions.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   const allSelected = rows.length > 0 && whatIf.selectedCount === rows.length;
@@ -173,13 +201,35 @@ export function FixFirstSection() {
                 Simulate All KEVs ({whatIf.totalKev})
               </button>
               {whatIf.selectedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={clearSelection}
-                  className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
-                >
-                  Clear
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyRunbook()}
+                    className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                  >
+                    {runbookCopied ? (
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>{runbookCopied ? 'Copied!' : 'Copy Runbook'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadRunbook}
+                    className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Runbook .md</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearSelection}
+                    className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                  >
+                    Clear
+                  </button>
+                </>
               )}
             </div>
           </div>
